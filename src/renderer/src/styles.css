@@ -1,0 +1,305 @@
+/*
+ * PixelPhantΩ Studio styles, adapted from ScribeForge. Rules (enforced by
+ * tests/unit/style-guard.test.ts): colours only from theme variables (--pp-*), Inter at weights
+ * 400 and 600, nothing smaller than 13px, no italics, all-caps, gradients or shadows.
+ * The text size (14, 16 or 18px) is set on <html> by appearance.ts.
+ */
+
+* { box-sizing: border-box; }
+
+html, body, #root { height: 100%; margin: 0; }
+
+body {
+  background: var(--pp-bg);
+  color: var(--pp-text);
+  font-family: 'Inter', 'Segoe UI', sans-serif;
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.5;
+  /* Inter's disambiguation set: 0/O, 1/l/I look different. */
+  font-feature-settings: 'ss02';
+}
+
+::selection { background: var(--pp-accent); color: var(--pp-on-accent); }
+
+em, i, cite, var, dfn, address { font-style: normal; }
+b, strong { font-weight: 600; }
+
+h1, h2, h3 { font-weight: 600; line-height: 1.25; margin: 0 0 0.5rem; }
+h1 { font-size: 1.6rem; }
+h2 { font-size: 1.2rem; }
+p { margin: 0 0 0.75rem; }
+a { color: var(--pp-link); text-decoration: underline; }
+
+:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+
+.pp-muted { color: var(--pp-muted); }
+.pp-accent { color: var(--pp-accent); font-weight: 600; }
+.pp-strong { font-weight: 600; }
+.pp-warning { color: var(--pp-warning); font-weight: 600; }
+.pp-danger { color: var(--pp-danger); }
+.pp-block { display: block; }
+
+/* ---------- controls ---------- */
+
+button, input, select, textarea { font: inherit; color: inherit; }
+
+.pp-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  padding: 0.35rem 0.9rem;
+  border: 1px solid var(--pp-border-strong);
+  border-radius: 6px;
+  background: var(--pp-surface);
+  color: var(--pp-text);
+  cursor: pointer;
+}
+.pp-button:hover:not(:disabled) { border-color: var(--pp-focus); }
+.pp-button:disabled { color: var(--pp-muted); cursor: default; }
+.pp-primary {
+  background: var(--pp-accent);
+  border-color: var(--pp-accent);
+  color: var(--pp-on-accent);
+  font-weight: 600;
+}
+.pp-primary:hover:not(:disabled) { border-color: var(--pp-text); }
+
+.pp-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+  padding: 0.25rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--pp-text);
+  cursor: pointer;
+}
+.pp-icon-button:hover:not(:disabled) { border-color: var(--pp-border-strong); }
+
+select, input[type='text'] {
+  min-height: 2.25rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--pp-border-strong);
+  border-radius: 6px;
+  background: var(--pp-surface);
+  color: var(--pp-text);
+}
+
+/* Radio buttons and checkboxes drawn in theme colours, so they meet the contrast rules in every
+   theme (Windows' own ones are too faint on black). */
+input[type='radio'], input[type='checkbox'] {
+  appearance: none;
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  border: 2px solid var(--pp-border-strong);
+  background: var(--pp-surface);
+  cursor: pointer;
+}
+input[type='radio'] { border-radius: 50%; }
+input[type='checkbox'] { border-radius: 4px; }
+input[type='radio']:checked, input[type='checkbox']:checked { border-color: var(--pp-focus); }
+input[type='radio']:checked::before {
+  content: '';
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--pp-focus);
+}
+input[type='checkbox']:checked { background: var(--pp-focus); }
+input[type='checkbox']:checked::before {
+  content: '';
+  width: 0.3rem;
+  height: 0.6rem;
+  border: solid var(--pp-bg);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-0.1rem) rotate(45deg);
+}
+
+.pp-icon { flex: none; }
+.pp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.pp-stack { display: flex; flex-direction: column; gap: 0.5rem; }
+.pp-choice { display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; }
+.pp-field { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin: 0 0 0.75rem; }
+
+/* ---------- layout ---------- */
+
+.pp-app { display: flex; height: 100%; }
+
+.pp-nav {
+  flex: none;
+  width: 14rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem 0.75rem;
+  background: var(--pp-surface);
+  border-right: 1px solid var(--pp-border);
+}
+.pp-brand { display: flex; align-items: center; gap: 0.6rem; padding: 0 0.25rem; }
+.pp-brand-logo { color: var(--pp-accent); display: inline-flex; }
+.pp-brand-name { font-weight: 600; font-size: 1.05rem; line-height: 1.25; }
+.pp-nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.pp-nav-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--pp-text);
+  text-align: left;
+  cursor: pointer;
+}
+.pp-nav-item:hover:not(:disabled) { border-color: var(--pp-border-strong); }
+.pp-nav-item[aria-current='page'] { color: var(--pp-accent); border-color: var(--pp-accent); font-weight: 600; }
+.pp-nav-item:disabled { color: var(--pp-muted); cursor: default; }
+.pp-trial {
+  margin-top: auto;
+  padding: 0.5rem;
+  border: 1px solid var(--pp-warning);
+  border-radius: 6px;
+  color: var(--pp-warning);
+  font-size: 0.95rem;
+}
+
+.pp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+
+.pp-screen { padding: 1.5rem 2rem; overflow: auto; flex: 1; max-width: 64rem; }
+
+.pp-section { margin: 1.5rem 0 0; padding: 0; border: 0; min-width: 0; }
+.pp-section legend { padding: 0; }
+.pp-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
+
+.pp-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin: 1rem 2rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--pp-accent);
+  border-radius: 6px;
+  background: var(--pp-surface);
+}
+.pp-message > div { flex: 1; }
+.pp-message p { margin: 0; }
+
+.pp-plain-list { margin: 0.25rem 0 0.75rem; padding-left: 1.25rem; }
+
+/* ---------- start ---------- */
+
+.pp-dropzone {
+  margin: 1.5rem 0;
+  padding: 2rem;
+  border: 2px dashed var(--pp-border-strong);
+  border-radius: 8px;
+  text-align: center;
+}
+.pp-dropzone .pp-row { justify-content: center; margin-bottom: 1rem; }
+.pp-dropzone p { margin: 0.25rem 0; }
+
+.pp-recent { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.pp-recent li { display: flex; align-items: center; gap: 0.5rem; }
+.pp-recent-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--pp-border);
+  border-radius: 6px;
+  background: var(--pp-surface);
+  color: var(--pp-text);
+  text-align: left;
+  cursor: pointer;
+}
+.pp-recent-open:hover:not(:disabled) { border-color: var(--pp-focus); }
+.pp-recent-open:disabled { cursor: default; color: var(--pp-muted); }
+.pp-recent-text { display: flex; flex-direction: column; min-width: 0; }
+.pp-recent-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-recent-name { font-weight: 600; }
+
+/* ---------- settings ---------- */
+
+.pp-theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.5rem; margin-top: 0.5rem; }
+.pp-theme-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--pp-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.pp-theme-choice:has(input:checked) { border-color: var(--pp-focus); }
+.pp-theme-preview {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  width: 3.5rem;
+  height: 2.25rem;
+  padding: 0 0.4rem;
+  border: 1px solid var(--pp-border-strong);
+  border-radius: 4px;
+  background: var(--pp-bg);
+  color: var(--pp-text);
+}
+.pp-theme-preview[data-system='true'] { justify-content: center; }
+.pp-theme-preview-accent { width: 0.8rem; height: 0.8rem; border-radius: 50%; background: var(--pp-accent); }
+.pp-theme-preview-text { font-weight: 600; }
+
+/* ---------- about ---------- */
+
+.pp-about-head { display: flex; align-items: center; gap: 1.5rem; margin-bottom: 1rem; }
+.pp-about-head h1 { margin: 0; }
+.pp-about-head p { margin: 0; }
+.pp-about-logo { color: var(--pp-accent); display: inline-flex; }
+.pp-notices pre {
+  max-height: 24rem;
+  overflow: auto;
+  padding: 0.75rem;
+  border: 1px solid var(--pp-border);
+  border-radius: 6px;
+  background: var(--pp-surface);
+  font-family: 'Inter', 'Segoe UI', sans-serif;
+  font-size: 0.95rem;
+  white-space: pre-wrap;
+}
+summary { cursor: pointer; }
+
+/* ---------- dialogs ---------- */
+
+.pp-scrim {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: color-mix(in srgb, var(--pp-bg) 80%, transparent);
+  z-index: 10;
+}
+.pp-dialog {
+  width: min(34rem, 100%);
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--pp-border-strong);
+  border-radius: 8px;
+  background: var(--pp-surface);
+}
+.pp-dialog-wide { width: min(52rem, 100%); }
+.pp-dialog-title { margin-bottom: 0.75rem; }
+.pp-dialog-buttons { display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem; }

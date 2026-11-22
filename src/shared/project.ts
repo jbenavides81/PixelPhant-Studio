@@ -1,0 +1,194 @@
+import { z } from 'zod';
+
+// The project file (.pphant), format version 1 (Phase 0 plan, section 6). It's JSON: a list of
+// edits that points at media files on disk. The app never changes those media files.
+//
+// Times on the timeline (`in`, `out`, `at`) are whole frames at the project's frame rate, never
+// seconds, so they can't drift. Frame rates are fractions: 29.97 is 30000/1001.
+
+export const PROJECT_FORMAT = 'pixelphant-project';
+export const PROJECT_VERSION = 1;
+export const PROJECT_EXTENSION = 'pphant';
+/** A project file bigger than this isn't a project (thousands of clips are a few MB). */
+export const MAX_PROJECT_BYTES = 50 * 1024 * 1024;
+
+const id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+const frame = z.number().int().min(0).max(2 ** 31 - 1);
+const rate = z.object({ num: z.number().int().min(1).max(1_000_000), den: z.number().int().min(1).max(1_000_000) }).strict();
+
+const settingsSchema = z
+  .object({
+    width: z.number().int().min(16).max(8192).multipleOf(2),
+    height: z.number().int().min(16).max(8192).multipleOf(2),
+    frameRate: rate,
+    sampleRate: z.union([z.literal(44100), z.literal(48000)]),
+  })
+  .strict();
+
+const mediaSchema = z
+  .object({
+    id,
+    path: z.string().min(1).max(4096),
+    relativePath: z.string().max(4096),
+    size: z.number().int().min(0),
+    modified: z.string().max(64),
+    fingerprint: z.string().max(128),
+    video: z
+      .object({ codec: z.string().max(64), width: z.number().int().min(1), height: z.number().int().min(1), frameRate: rate })
+      .strict()
+      .optional(),
+    audio: z
+      .object({ codec: z.string().max(64), channels: z.number().int().min(1).max(32), sampleRate: z.number().int().min(1) })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+const clipSchema = z
+  .object({ id, media: id, in: frame, out: frame, at: frame, linkedTo: id.optional() })
+  .strict()
+  .refine((c) => c.out > c.in, { message: 'a clip must end after it starts' });
+
+const trackSchema = z.object({ id, kind: z.enum(['video', 'audio']), clips: z.array(clipSchema) }).strict();
+
+export const projectSchema = z
+  .object({
+    format: z.literal(PROJECT_FORMAT),
+    version: z.literal(PROJECT_VERSION),
+    settings: settingsSchema,
+    media: z.array(mediaSchema),
+    tracks: z.array(trackSchema),
+  })
+  .strict();
+
+export type Project = z.infer<typeof projectSchema>;
+export type ProjectSettings = Project['settings'];
+export type FrameRate = ProjectSettings['frameRate'];
+
+export interface ProjectPreset {
+  id: string;
+  label: string;
+  width: number;
+  height: number;
+  frameRate: FrameRate;
+}
+
+/** The choices in New project. 1080p at 30 frames a second is the default. */
+export const PROJECT_PRESETS: readonly ProjectPreset[] = [
+  { id: '1080p30', label: '1080p, 30 frames a second', width: 1920, height: 1080, frameRate: { num: 30, den: 1 } },
+  { id: '1080p60', label: '1080p, 60 frames a second', width: 1920, height: 1080, frameRate: { num: 60, den: 1 } },
+  { id: '1080p2997', label: '1080p, 29.97 frames a second', width: 1920, height: 1080, frameRate: { num: 30000, den: 1001 } },
+  { id: '1080p25', label: '1080p, 25 frames a second', width: 1920, height: 1080, frameRate: { num: 25, den: 1 } },
+  { id: '1080p24', label: '1080p, 24 frames a second', width: 1920, height: 1080, frameRate: { num: 24, den: 1 } },
+  { id: '4k30', label: '4K, 30 frames a second', width: 3840, height: 2160, frameRate: { num: 30, den: 1 } },
+  { id: '4k60', label: '4K, 60 frames a second', width: 3840, height: 2160, frameRate: { num: 60, den: 1 } },
+  { id: '720p30', label: '720p, 30 frames a second', width: 1280, height: 720, frameRate: { num: 30, den: 1 } },
+  { id: 'vertical30', label: 'Vertical 1080 × 1920, 30 frames a second', width: 1080, height: 1920, frameRate: { num: 30, den: 1 } },
+];
+
+export const DEFAULT_PRESET = PROJECT_PRESETS[0];
+
+export function newProject(preset: ProjectPreset = DEFAULT_PRESET): Project {
+  return {
+    format: PROJECT_FORMAT,
+    version: PROJECT_VERSION,
+    settings: { width: preset.width, height: preset.height, frameRate: { ...preset.frameRate }, sampleRate: 48000 },
+    media: [],
+    tracks: [
+      { id: 'v1', kind: 'video', clips: [] },
+      { id: 'a1', kind: 'audio', clips: [] },
+    ],
+  };
+}
+
+/** The preset matching a project's settings, if any. */
+export function presetOf(settings: ProjectSettings): ProjectPreset | undefined {
+  return PROJECT_PRESETS.find(
+    (p) => p.width === settings.width && p.height === settings.height && p.frameRate.num === settings.frameRate.num && p.frameRate.den === settings.frameRate.den,
+  );
+}
+
+/** "29.97", "30", "23.976". */
+export function frameRateText(rate: FrameRate): string {
+  const value = rate.num / rate.den;
+  return Number.isInteger(value) ? String(value) : value.toFixed(3).replace(/0+$/, '');
+}
+
+export type ParseResult = { ok: true; project: Project } | { ok: false; problem: string; detail: string[] };
+
+/**
+ * Reads a project file's text. Never throws: a file that isn't a valid project gives a plain
+ * message, and the first few details for the curious.
+ */
+export function parseProject(text: string): ParseResult {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { ok: false, problem: "This file isn't a PixelPhantΩ Studio project, or it's damaged.", detail: ['It is not valid JSON.'] };
+  }
+  const head = raw as { format?: unknown; version?: unknown } | null;
+  if (typeof head !== 'object' || head === null || head.format !== PROJECT_FORMAT) {
+    return { ok: false, problem: "This file isn't a PixelPhantΩ Studio project.", detail: ['It has no project format marker.'] };
+  }
+  if (typeof head.version === 'number' && head.version > PROJECT_VERSION) {
+    return {
+      ok: false,
+      problem: 'This project was made by a newer version of PixelPhantΩ Studio. Install the newer version to open it.',
+      detail: [`Project format ${head.version}; this version reads format ${PROJECT_VERSION}.`],
+    };
+  }
+  const parsed = projectSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      problem: "This project file is damaged, so it can't be opened. The file hasn't been changed.",
+      detail: parsed.error.issues.slice(0, 5).map((i) => `${i.path.join('.') || 'file'}: ${i.message}`),
+    };
+  }
+  const links = crossCheck(parsed.data);
+  if (links.length > 0) {
+    return { ok: false, problem: "This project file is damaged, so it can't be opened. The file hasn't been changed.", detail: links.slice(0, 5) };
+  }
+  return { ok: true, project: parsed.data };
+}
+
+/** What the schema alone can't check: ids are unique, and clips point at things that exist. */
+function crossCheck(p: Project): string[] {
+  const problems: string[] = [];
+  const mediaIds = new Set<string>();
+  for (const m of p.media) {
+    if (mediaIds.has(m.id)) problems.push(`media ${m.id} is listed twice`);
+    mediaIds.add(m.id);
+  }
+  const trackIds = new Set<string>();
+  const clipIds = new Map<string, string>();
+  for (const t of p.tracks) {
+    if (trackIds.has(t.id)) problems.push(`track ${t.id} is listed twice`);
+    trackIds.add(t.id);
+    for (const c of t.clips) {
+      if (clipIds.has(c.id)) problems.push(`clip ${c.id} is listed twice`);
+      clipIds.set(c.id, t.id);
+      if (!mediaIds.has(c.media)) problems.push(`clip ${c.id} uses media ${c.media}, which isn't in the project`);
+    }
+  }
+  for (const t of p.tracks) {
+    for (const c of t.clips) {
+      if (c.linkedTo !== undefined && !clipIds.has(c.linkedTo)) problems.push(`clip ${c.id} is linked to clip ${c.linkedTo}, which doesn't exist`);
+    }
+  }
+  return problems;
+}
+
+/** The file's text: stable key order and 2-space indents, so projects compare well in git. */
+export function serializeProject(project: Project): string {
+  const checked = projectSchema.parse(project);
+  return `${JSON.stringify(checked, null, 2)}\n`;
+}
+
+/** The name shown for a project: its file name without the extension, or "Untitled project". */
+export function projectName(filePath: string | null): string {
+  if (!filePath) return 'Untitled project';
+  const base = filePath.split(/[\\/]/).pop() ?? filePath;
+  return base.replace(new RegExp(`\\.${PROJECT_EXTENSION}$`, 'i'), '');
+}

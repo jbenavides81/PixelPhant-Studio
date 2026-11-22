@@ -1,0 +1,10 @@
+node_modules/
+out/
+release/
+test-results/
+playwright-report/
+tests/fixtures/out/
+*.log
+
+# Local Claude desktop app settings
+.claude/launch.json

@@ -1,0 +1,75 @@
+// Screenshots of every screen in every theme, combined into a contact sheet
+// (test-results/screens/contact-sheet.png) for checking layout, colours and the logo. The sheet
+// is drawn in the app's own window, so no image package is needed.
+import { expect, test } from '@playwright/test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { THEME_CHOICES } from '../../src/shared/themes';
+import { answerDialogs, choose, goTo, launch, newProject, SCREENS, setTheme } from './helpers';
+
+const SCREEN_NAMES = ['Start', 'Project', 'Settings', 'About'] as const;
+const COLUMNS = SCREEN_NAMES.length + 2; // plus the New project dialog and a message
+
+test('screenshots of every screen in every theme', async ({}, info) => {
+  test.setTimeout(300_000);
+  mkdirSync(SCREENS, { recursive: true });
+  const { app, win } = await launch(info.project.name);
+  await win.setViewportSize({ width: 1280, height: 800 });
+  await newProject(win);
+  await win.getByTestId('project-preset').selectOption('4k30');
+
+  const shots: { theme: string; screen: string; png: Buffer }[] = [];
+  for (const theme of THEME_CHOICES.map((t) => t.id).filter((t) => t !== 'system')) {
+    await setTheme(win, theme);
+    for (const screen of SCREEN_NAMES) {
+      await goTo(win, screen);
+      const png = await win.screenshot();
+      writeFileSync(path.join(SCREENS, `${theme}-${screen.toLowerCase()}.png`), png);
+      shots.push({ theme, screen, png });
+    }
+    // The New project dialog (after "Continue without saving").
+    await answerDialogs(app, { messageResponse: 0 });
+    await goTo(win, 'Start');
+    await win.getByRole('button', { name: 'New project…' }).click();
+    const dialogShot = await win.screenshot();
+    shots.push({ theme, screen: 'new-project', png: dialogShot });
+    writeFileSync(path.join(SCREENS, `${theme}-new-project.png`), dialogShot);
+    await win.keyboard.press('Escape');
+    // A message with details.
+    await answerDialogs(app, { open: [path.join(info.outputDir, 'missing.pphant')], messageResponse: 0 });
+    await win.getByRole('button', { name: 'Open a project…' }).click();
+    await expect(win.getByTestId('message')).toBeVisible();
+    const messageShot = await win.screenshot();
+    shots.push({ theme, screen: 'message', png: messageShot });
+    writeFileSync(path.join(SCREENS, `${theme}-message.png`), messageShot);
+    await win.getByRole('button', { name: 'Dismiss the message' }).click();
+  }
+  // The largest text size, on the busiest screen.
+  await setTheme(win, 'megalopolis');
+  await choose(win.locator('input[name="text-size"][value="large"]'));
+  writeFileSync(path.join(SCREENS, 'megalopolis-settings-large.png'), await win.screenshot({ fullPage: true }));
+
+  // Contact sheet: one row per theme, one column per screen, at a quarter size.
+  const sheet = await win.evaluate(
+    async ({ images, columns }) => {
+      const W = 320;
+      const H = 200;
+      const c = document.createElement('canvas');
+      c.width = W * columns;
+      c.height = H * (images.length / columns);
+      const g = c.getContext('2d')!;
+      for (const [i, src] of images.entries()) {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        g.drawImage(img, (i % columns) * W, Math.floor(i / columns) * H, W, H);
+      }
+      return c.toDataURL('image/png');
+    },
+    { images: shots.map((s) => `data:image/png;base64,${s.png.toString('base64')}`), columns: COLUMNS },
+  );
+  writeFileSync(path.join(SCREENS, 'contact-sheet.png'), Buffer.from(sheet.split(',')[1], 'base64'));
+  expect(shots.length).toBe(9 * COLUMNS);
+  await answerDialogs(app, { messageResponse: 0 });
+  await app.close();
+});

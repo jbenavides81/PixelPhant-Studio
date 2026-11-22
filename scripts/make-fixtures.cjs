@@ -1,0 +1,194 @@
+// Makes the test media in tests/fixtures/out, inside Electron, with WebCodecs and Mediabunny
+// (no FFmpeg, and no real footage: the repo is public). Run with: npm run fixtures
+//
+// Every video frame shows its own number as 14 black and white blocks across the top, so tests
+// can read back exactly which frame they got. After writing, the script reads every video back
+// and checks every frame's number, so a broken fixture never reaches the tests.
+const { app, BrowserWindow, protocol } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.resolve(__dirname, '..');
+const OUT = path.join(ROOT, 'tests/fixtures/out');
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'fixtures', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+
+// Each video: name, container, size, frame rate (num/den), frames, first frame number, audio,
+// and for the variable-rate file, its frame durations in seconds (repeating).
+const VIDEOS = [
+  { name: 'a-1080p30.mp4', container: 'mp4', w: 1920, h: 1080, num: 30, den: 1, frames: 300, first: 0, audio: 440 },
+  { name: 'b-1080p60.mp4', container: 'mp4', w: 1920, h: 1080, num: 60, den: 1, frames: 120, first: 1000, audio: 550 },
+  { name: 'c-1080p2997.mp4', container: 'mp4', w: 1920, h: 1080, num: 30000, den: 1001, frames: 90, first: 2000, audio: 660 },
+  { name: 'd-4k30.mp4', container: 'mp4', w: 3840, h: 2160, num: 30, den: 1, frames: 90, first: 3000, audio: 330 },
+  { name: 'e-vfr.mp4', container: 'mp4', w: 1280, h: 720, num: 30, den: 1, frames: 90, first: 4000, audio: 880, vfr: [1 / 30, 1 / 20, 1 / 60, 1 / 30, 1 / 24] },
+  { name: 'f-1080p30-vp9.webm', container: 'webm', w: 1920, h: 1080, num: 30, den: 1, frames: 60, first: 5000, audio: 220 },
+];
+
+// ---- runs inside the page ----
+const PAGE = String.raw`
+import * as MB from 'fixtures://x/mediabunny.mjs';
+const BITS = 14;
+function paint(ctx, w, h, id, f) {
+  ctx.fillStyle = 'hsl(' + ((f * 7) % 360) + ' 55% 35%)';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#e0e0e0';
+  ctx.fillRect((f * 17) % w, h * 0.55, w / 10, h / 5);
+  ctx.font = Math.round(h / 8) + 'px sans-serif';
+  ctx.fillText(String(id), w * 0.05, h * 0.45);
+  const s = Math.floor(w / BITS);
+  for (let b = 0; b < BITS; b++) { ctx.fillStyle = (id >> b) & 1 ? '#fff' : '#000'; ctx.fillRect(b * s, 0, s, s); }
+}
+function readId(ctx, w) {
+  const s = Math.floor(w / BITS);
+  let id = 0;
+  for (let b = 0; b < BITS; b++) if (ctx.getImageData(b * s + s / 2, s / 2, 1, 1).data[0] > 128) id |= 1 << b;
+  return id;
+}
+function tone(seconds, freq, sr = 48000) {
+  const n = Math.round(seconds * sr);
+  const buf = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: sr });
+  for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) d[i] = 0.2 * Math.sin(2 * Math.PI * freq * i / sr); }
+  return buf;
+}
+window.makeVideo = async (v) => {
+  const target = new MB.BufferTarget();
+  const format = v.container === 'webm' ? new MB.WebMOutputFormat() : new MB.Mp4OutputFormat({ fastStart: 'in-memory' });
+  const output = new MB.Output({ format, target });
+  const canvas = new OffscreenCanvas(v.w, v.h);
+  const ctx = canvas.getContext('2d');
+  const codec = v.container === 'webm' ? 'vp9' : 'avc';
+  const video = new MB.CanvasSource(canvas, { codec, bitrate: MB.QUALITY_MEDIUM, latencyMode: 'quality' });
+  const audio = new MB.AudioBufferSource({ codec: v.container === 'webm' ? 'opus' : 'aac', bitrate: 128000 });
+  output.addVideoTrack(video, { frameRate: v.vfr ? undefined : v.num / v.den });
+  output.addAudioTrack(audio);
+  await output.start();
+  let t = 0;
+  const times = [];
+  for (let f = 0; f < v.frames; f++) {
+    const d = v.vfr ? v.vfr[f % v.vfr.length] : v.den / v.num;
+    paint(ctx, v.w, v.h, v.first + f, f);
+    await video.add(t, d);
+    times.push(t);
+    t += d;
+  }
+  await audio.add(tone(t, v.audio));
+  await output.finalize();
+  return { bytes: new Uint8Array(target.buffer), seconds: t, times };
+};
+window.makeAudioOnly = async (seconds, freq) => {
+  const target = new MB.BufferTarget();
+  const output = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'in-memory' }), target });
+  const audio = new MB.AudioBufferSource({ codec: 'aac', bitrate: 128000 });
+  output.addAudioTrack(audio);
+  await output.start();
+  await audio.add(tone(seconds, freq));
+  await output.finalize();
+  return new Uint8Array(target.buffer);
+};
+window.makePng = async (w, h) => {
+  const c = new OffscreenCanvas(w, h);
+  paint(c.getContext('2d'), w, h, 9999, 0);
+  return new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+};
+window.check = async (name, first, frames, times) => {
+  const input = new MB.Input({ source: new MB.UrlSource('fixtures://x/out/' + name), formats: MB.ALL_FORMATS });
+  const v = await input.getPrimaryVideoTrack();
+  const sink = new MB.VideoSampleSink(v);
+  const ctx = new OffscreenCanvas(v.displayWidth, v.displayHeight).getContext('2d', { willReadFrequently: true });
+  let n = 0, wrong = 0, wrongTimes = 0;
+  for await (const s of sink.samples()) {
+    s.draw(ctx, 0, 0);
+    if (readId(ctx, v.displayWidth) !== first + n) wrong++;
+    if (times && Math.abs(s.timestamp - times[n]) > 0.0015) wrongTimes++;
+    n++; s.close();
+  }
+  const a = await input.getPrimaryAudioTrack();
+  return { frames: n, wrong, ok: n === frames && wrong === 0 && wrongTimes === 0, wrongTimes, codec: await v.getCodecParameterString(), audio: a ? a.codec : null };
+};
+`;
+
+function wav(seconds, freq, sr = 48000) {
+  const n = Math.round(seconds * sr);
+  const data = Buffer.alloc(n * 4);
+  for (let i = 0; i < n; i++) {
+    const v = Math.round(0.2 * 32767 * Math.sin((2 * Math.PI * freq * i) / sr));
+    data.writeInt16LE(v, i * 4);
+    data.writeInt16LE(v, i * 4 + 2);
+  }
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0);
+  h.writeUInt32LE(36 + data.length, 4);
+  h.write('WAVEfmt ', 8);
+  h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20);
+  h.writeUInt16LE(2, 22);
+  h.writeUInt32LE(sr, 24);
+  h.writeUInt32LE(sr * 4, 28);
+  h.writeUInt16LE(4, 32);
+  h.writeUInt16LE(16, 34);
+  h.write('data', 36);
+  h.writeUInt32LE(data.length, 40);
+  return Buffer.concat([h, data]);
+}
+
+app.whenReady().then(async () => {
+  try {
+    fs.rmSync(OUT, { recursive: true, force: true });
+    fs.mkdirSync(OUT, { recursive: true });
+    protocol.handle('fixtures', (req) => {
+      const p = decodeURIComponent(new URL(req.url).pathname);
+      const type = { '.mjs': 'text/javascript', '.html': 'text/html' }[path.extname(p)] ?? 'application/octet-stream';
+      let file;
+      if (p === '/') return new Response('<html><script type="module" src="page.mjs"></script></html>', { headers: { 'content-type': 'text/html' } });
+      if (p === '/page.mjs') return new Response(PAGE, { headers: { 'content-type': 'text/javascript' } });
+      if (p === '/mediabunny.mjs') file = path.join(ROOT, 'node_modules/mediabunny/dist/bundles/mediabunny.mjs');
+      else if (p.startsWith('/out/')) file = path.join(OUT, path.basename(p));
+      else return new Response('Not found', { status: 404 });
+      return new Response(fs.readFileSync(file), { headers: { 'content-type': type } });
+    });
+    const win = new BrowserWindow({ show: false });
+    await win.loadURL('fixtures://x/');
+    await win.webContents.executeJavaScript('new Promise(r => { const t = () => window.check ? r() : setTimeout(t, 20); t(); })');
+    const call = (expr) => win.webContents.executeJavaScript(expr);
+
+    const manifest = { made: 'by scripts/make-fixtures.cjs', videos: {}, other: {} };
+    for (const v of VIDEOS) {
+      const r = await call(`window.makeVideo(${JSON.stringify(v)})`);
+      fs.writeFileSync(path.join(OUT, v.name), Buffer.from(r.bytes));
+      manifest.videos[v.name] = { width: v.w, height: v.h, frameRate: { num: v.num, den: v.den }, frames: v.frames, firstFrameNumber: v.first, seconds: +r.seconds.toFixed(6), variable: !!v.vfr, frameTimes: v.vfr ? r.times.map((t) => +t.toFixed(6)) : undefined };
+    }
+    fs.writeFileSync(path.join(OUT, 'g-tone.wav'), wav(3, 440));
+    fs.writeFileSync(path.join(OUT, 'h-tone.m4a'), Buffer.from(await call('window.makeAudioOnly(3, 523.25)')));
+    fs.writeFileSync(path.join(OUT, 'i-still.png'), Buffer.from(await call('window.makePng(1920, 1080)')));
+    // Damaged and misleading files.
+    const a = fs.readFileSync(path.join(OUT, 'a-1080p30.mp4'));
+    fs.writeFileSync(path.join(OUT, 'x-truncated.mp4'), a.subarray(0, Math.floor(a.length * 0.6)));
+    fs.writeFileSync(path.join(OUT, 'y-not-video.mp4'), 'This is a text file with a video file name. It is not a video.\n');
+    fs.writeFileSync(path.join(OUT, 'z-empty.mp4'), Buffer.alloc(0));
+    manifest.other = {
+      'g-tone.wav': 'WAV, 3 s, 440 Hz, 48 kHz stereo',
+      'h-tone.m4a': 'AAC in MP4, audio only, 3 s',
+      'i-still.png': 'PNG, 1920 x 1080, shows frame number 9999',
+      'x-truncated.mp4': 'the first 60% of a-1080p30.mp4 (damaged)',
+      'y-not-video.mp4': 'a text file with a video name',
+      'z-empty.mp4': 'zero bytes',
+    };
+
+    // Read every video back and check every frame's number.
+    let bad = 0;
+    for (const v of VIDEOS) {
+      const times = manifest.videos[v.name].frameTimes ?? null;
+      const c = await call(`window.check(${JSON.stringify(v.name)}, ${v.first}, ${v.frames}, ${JSON.stringify(times)})`);
+      Object.assign(manifest.videos[v.name], { codec: c.codec, audioCodec: c.audio });
+      console.log(`${c.ok ? 'ok  ' : 'BAD '} ${v.name}: ${c.frames}/${v.frames} frames, ${c.wrong} wrong${times ? `, ${c.wrongTimes} at the wrong time` : ''}, ${c.codec} + ${c.audio}`);
+      if (!c.ok) bad++;
+    }
+    fs.writeFileSync(path.join(OUT, 'manifest.json'), JSON.stringify(manifest, null, 2));
+    if (bad) throw new Error(`${bad} fixture videos failed their check`);
+    console.log(`Test media written to ${path.relative(ROOT, OUT)}`);
+  } catch (error) {
+    console.error(error);
+    process.exitCode = 1;
+  }
+  app.quit();
+});

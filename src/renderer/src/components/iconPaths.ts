@@ -1,0 +1,27 @@
+// Line icons on a 64 × 64 grid, drawn in the current text colour. Shapes marked `fill` are solid.
+// The logo is the PixelPhantΩ mask (Phase 0 plan, section 9): an oval face, two solid eyes and
+// three slits. Below 32 px the small version has one thicker slit, because three blur together.
+
+export interface IconShape {
+  d: string;
+  fill?: boolean;
+}
+
+const circle = (cx: number, cy: number, r: number) => `M${cx - r} ${cy} a${r} ${r} 0 1 0 ${r * 2} 0 a${r} ${r} 0 1 0 ${-r * 2} 0 Z`;
+
+const FACE = 'M32 5 C46 5 53 16 53 29 C53 44 43 55 32 59 C21 55 11 44 11 29 C11 16 18 5 32 5 Z';
+
+export const PATHS = {
+  logo: [{ d: FACE }, { d: circle(23, 26, 6.5), fill: true }, { d: circle(41, 26, 6.5), fill: true }, { d: 'M32 39 V51' }, { d: 'M26.5 42 V49' }, { d: 'M37.5 42 V49' }],
+  logoSmall: [{ d: FACE }, { d: circle(23, 26, 7.5), fill: true }, { d: circle(41, 26, 7.5), fill: true }, { d: 'M32 40 V50' }],
+  start: [{ d: 'M10 30 L32 12 L54 30' }, { d: 'M16 26 V52 H48 V26' }, { d: 'M27 52 V38 H37 V52' }],
+  project: [{ d: 'M8 14 H56 V50 H8 Z' }, { d: 'M8 22 H56' }, { d: 'M8 42 H56' }, { d: 'M18 14 V22 M30 14 V22 M42 14 V22 M18 42 V50 M30 42 V50 M42 42 V50' }],
+  settings: [{ d: circle(32, 32, 8) }, { d: 'M32 8 V16 M32 48 V56 M8 32 H16 M48 32 H56 M15 15 L21 21 M43 43 L49 49 M15 49 L21 43 M43 21 L49 15' }],
+  about: [{ d: circle(32, 32, 23) }, { d: 'M32 29 V45' }, { d: 'M32 20 V21' }],
+  new: [{ d: 'M32 12 V52' }, { d: 'M12 32 H52' }],
+  open: [{ d: 'M8 18 H26 L31 24 H56 V50 H8 Z' }],
+  save: [{ d: 'M12 10 H44 L54 20 V54 H12 Z' }, { d: 'M20 10 V24 H42 V10' }, { d: 'M20 54 V38 H44 V54' }],
+  remove: [{ d: 'M18 18 L46 46' }, { d: 'M46 18 L18 46' }],
+} satisfies Record<string, IconShape[]>;
+
+export type IconName = keyof typeof PATHS;

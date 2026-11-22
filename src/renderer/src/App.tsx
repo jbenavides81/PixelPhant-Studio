@@ -1,0 +1,280 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { AppInfo, MenuCommand, OpenProjectResult, RecentProject } from '../../shared/api';
+import { DEFAULT_PRESET, newProject, PROJECT_EXTENSION, PROJECT_PRESETS, projectName, type Project } from '../../shared/project';
+import type { Settings as SettingsType, SettingsChange } from '../../shared/settings';
+import { applyAppearance, onSystemThemeChange } from './appearance';
+import { Dialog } from './components/Dialog';
+import { Icon, type IconName } from './components/Icon';
+import { About } from './screens/About';
+import { ProjectScreen } from './screens/ProjectScreen';
+import { Settings } from './screens/Settings';
+import { Start } from './screens/Start';
+
+const api = window.pixelphant;
+
+type Screen = 'start' | 'project' | 'settings' | 'about';
+
+interface OpenProject {
+  data: Project;
+  path: string | null;
+  unsaved: boolean;
+}
+
+interface Message {
+  text: string;
+  detail?: string[];
+}
+
+const NAV: { id: Screen; label: string; icon: IconName }[] = [
+  { id: 'start', label: 'Start', icon: 'start' },
+  { id: 'project', label: 'Project', icon: 'project' },
+  { id: 'settings', label: 'Settings', icon: 'settings' },
+  { id: 'about', label: 'About', icon: 'about' },
+];
+
+export function App() {
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  const [settings, setSettings] = useState<SettingsType | null>(null);
+  const [recent, setRecent] = useState<RecentProject[]>([]);
+  const [screen, setScreen] = useState<Screen>('start');
+  const [project, setProject] = useState<OpenProject | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
+  const [choosingPreset, setChoosingPreset] = useState(false);
+  const projectRef = useRef<OpenProject | null>(null);
+  projectRef.current = project;
+
+  useEffect(() => {
+    void (async () => {
+      const [i, s, r] = await Promise.all([api.appInfo(), api.getSettings(), api.recentProjects()]);
+      setInfo(i);
+      setSettings(s);
+      setRecent(r);
+      applyAppearance(s);
+      if (i.settingsNotice) setMessage({ text: i.settingsNotice });
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!settings) return;
+    applyAppearance(settings);
+    return onSystemThemeChange(() => applyAppearance(settings));
+  }, [settings]);
+
+  useEffect(() => {
+    api.setUnsaved(project?.unsaved === true);
+  }, [project?.unsaved]);
+
+  const changeSettings = useCallback(async (change: SettingsChange) => {
+    setSettings(await api.changeSettings(change));
+    setRecent(await api.recentProjects());
+  }, []);
+
+  /** Asks first if the open project has unsaved changes. */
+  const mayReplace = useCallback(async () => {
+    if (!projectRef.current?.unsaved) return true;
+    return api.confirmDiscard();
+  }, []);
+
+  const startNew = useCallback(async () => {
+    if (!(await mayReplace())) return;
+    setChoosingPreset(true);
+  }, [mayReplace]);
+
+  const createProject = useCallback((presetId: string) => {
+    const preset = PROJECT_PRESETS.find((p) => p.id === presetId) ?? DEFAULT_PRESET;
+    setChoosingPreset(false);
+    setProject({ data: newProject(preset), path: null, unsaved: true });
+    setMessage(null);
+    setScreen('project');
+  }, []);
+
+  const showOpened = useCallback(async (result: OpenProjectResult) => {
+    setRecent(await api.recentProjects());
+    if (result.ok) {
+      setProject({ data: result.project, path: result.path, unsaved: false });
+      setMessage(null);
+      setScreen('project');
+    } else if (result.reason !== 'cancelled') {
+      setMessage({ text: result.message, detail: result.detail });
+    }
+  }, []);
+
+  const open = useCallback(async () => {
+    if (!(await mayReplace())) return;
+    await showOpened(await api.openProjectDialog());
+  }, [mayReplace, showOpened]);
+
+  const openPath = useCallback(
+    async (path: string) => {
+      if (!(await mayReplace())) return;
+      await showOpened(await api.openProjectPath(path));
+    },
+    [mayReplace, showOpened],
+  );
+
+  const save = useCallback(async (saveAs: boolean) => {
+    const current = projectRef.current;
+    if (!current) return;
+    const result = await api.saveProject({ project: current.data, path: current.path, saveAs });
+    if (result.ok) {
+      setProject((p) => (p && p.data === current.data ? { ...p, path: result.path, unsaved: false } : p && { ...p, path: result.path }));
+      setMessage({ text: `Saved ${projectName(result.path)}.` });
+      setRecent(await api.recentProjects());
+    } else if (result.reason === 'failed') {
+      setMessage({ text: result.message });
+    }
+  }, []);
+
+  const close = useCallback(async () => {
+    if (!projectRef.current || !(await mayReplace())) return;
+    setProject(null);
+    setScreen('start');
+  }, [mayReplace]);
+
+  const changePreset = useCallback((presetId: string) => {
+    const preset = PROJECT_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    setProject((p) =>
+      p && {
+        ...p,
+        unsaved: true,
+        data: { ...p.data, settings: { ...p.data.settings, width: preset.width, height: preset.height, frameRate: { ...preset.frameRate } } },
+      },
+    );
+  }, []);
+
+  useEffect(
+    () =>
+      api.onMenu((command: MenuCommand) => {
+        if (command === 'new-project') void startNew();
+        else if (command === 'open-project') void open();
+        else if (command === 'save-project') void save(false);
+        else if (command === 'save-project-as') void save(true);
+        else if (command === 'close-project') void close();
+        else if (command === 'show-settings') setScreen('settings');
+        else if (command === 'show-about') setScreen('about');
+      }),
+    [startNew, open, save, close],
+  );
+
+  const onDrop = (event: React.DragEvent) => {
+    event.preventDefault();
+    const file = event.dataTransfer.files[0];
+    if (!file) return;
+    const path = api.pathForFile(file);
+    if (path) void openPath(path);
+  };
+
+  if (!info || !settings) return <div className="pp-app" />;
+
+  return (
+    <div className="pp-app" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+      <nav className="pp-nav" aria-label="Main">
+        <div className="pp-brand">
+          <span className="pp-brand-logo">
+            <Icon name="logo" size={48} />
+          </span>
+          <span className="pp-brand-name">PixelPhantΩ Studio</span>
+        </div>
+        <ul>
+          {NAV.map((item) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                className="pp-nav-item"
+                aria-current={screen === item.id ? 'page' : undefined}
+                disabled={item.id === 'project' && !project}
+                onClick={() => setScreen(item.id)}
+              >
+                <Icon name={item.icon} />
+                {item.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {info.trial && (
+          <p className="pp-trial" data-testid="trial-badge">
+            Trial mode: separate test data
+          </p>
+        )}
+      </nav>
+
+      <main className="pp-main">
+        {message && (
+          <div className="pp-message" role="status" data-testid="message">
+            <div>
+              <p>{message.text}</p>
+              {message.detail && message.detail.length > 0 && (
+                <details>
+                  <summary>Details</summary>
+                  <ul className="pp-plain-list">
+                    {message.detail.map((d) => (
+                      <li key={d}>{d}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
+            <button type="button" className="pp-icon-button" aria-label="Dismiss the message" onClick={() => setMessage(null)}>
+              <Icon name="remove" size={18} />
+            </button>
+          </div>
+        )}
+
+        {screen === 'start' && (
+          <Start
+            recent={recent}
+            rememberRecent={settings.rememberRecent}
+            onNew={() => void startNew()}
+            onOpen={() => void open()}
+            onOpenRecent={(p) => void openPath(p)}
+            onRemoveRecent={(p) => void api.removeRecent(p).then(setRecent)}
+            onClearRecent={() => void api.clearRecent().then(setRecent)}
+          />
+        )}
+        {screen === 'project' && project && (
+          <ProjectScreen
+            project={project.data}
+            name={projectName(project.path)}
+            path={project.path}
+            unsaved={project.unsaved}
+            onChangePreset={changePreset}
+            onSave={() => void save(false)}
+          />
+        )}
+        {screen === 'settings' && <Settings settings={settings} onChange={(c) => void changeSettings(c)} />}
+        {screen === 'about' && <About version={info.version} trial={info.trial} />}
+      </main>
+
+      {choosingPreset && <NewProjectDialog onCreate={createProject} onCancel={() => setChoosingPreset(false)} />}
+    </div>
+  );
+}
+
+function NewProjectDialog({ onCreate, onCancel }: { onCreate: (presetId: string) => void; onCancel: () => void }) {
+  const [choice, setChoice] = useState(DEFAULT_PRESET.id);
+  return (
+    <Dialog title="New project" onCancel={onCancel} testId="new-project-dialog">
+      <p className="pp-muted">Choose the size and frame rate the project works in. You can change it later. It's saved as a .{PROJECT_EXTENSION} file when you first save.</p>
+      <fieldset className="pp-section">
+        <legend className="pp-strong">Size and frame rate</legend>
+        <div className="pp-stack">
+          {PROJECT_PRESETS.map((p) => (
+            <label key={p.id} className="pp-choice">
+              <input type="radio" name="new-preset" value={p.id} checked={choice === p.id} onChange={() => setChoice(p.id)} />
+              {p.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div className="pp-dialog-buttons">
+        <button type="button" className="pp-button" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="button" className="pp-button pp-primary" onClick={() => onCreate(choice)}>
+          Create project
+        </button>
+      </div>
+    </Dialog>
+  );
+}
