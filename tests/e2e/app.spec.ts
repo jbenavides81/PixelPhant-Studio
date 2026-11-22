@@ -114,3 +114,24 @@ test('trial mode says so in the title bar and the navigation, and uses its own d
   expect(existsSync(userData)).toBe(true);
   await app.close();
 });
+
+test('About reports the graphics card and processor, and on an AMD card, that video runs on it', async ({}, info) => {
+  const { app, win } = await launch(info.project.name);
+  const gpu = await win.evaluate(() => window.pixelphant.gpuInfo());
+  console.log(`Graphics: ${gpu.device} (${gpu.vendor}), driver ${gpu.driver}; decode ${gpu.videoDecode}, encode ${gpu.videoEncode}; ${gpu.processorName}, ${gpu.processors} threads`);
+  await goTo(win, 'About');
+  await expect(win.getByTestId('gpu-name')).not.toHaveText('Checking…');
+  await expect(win.getByTestId('gpu-decode')).not.toHaveText('checking…');
+  expect(gpu.processors).toBeGreaterThan(0);
+  if (gpu.vendor === 'AMD') {
+    // The build PC (Ryzen 9 5900X, Radeon RX 7900 XTX): decoding and encoding on the Radeon.
+    await expect(win.getByTestId('gpu-name')).toContainText('AMD Radeon');
+    expect(gpu.videoDecode).toMatch(/^enabled/);
+    expect(gpu.videoEncode).toMatch(/^enabled/);
+    await expect(win.getByTestId('gpu-decode')).toHaveText('on the graphics card');
+    await expect(win.getByTestId('gpu-encode')).toHaveText('on the graphics card, including HEVC');
+    await expect(win.getByTestId('hardware')).toBeVisible();
+    await expect(win.getByText('AMD graphics card found')).toBeVisible();
+  }
+  await app.close();
+});

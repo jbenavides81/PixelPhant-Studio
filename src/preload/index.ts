@@ -4,6 +4,7 @@ import type { MenuCommand, PixelPhantApi, SaveProjectRequest, SettingsChange } f
 // The only things the screens can ask the rest of the app to do.
 const api: PixelPhantApi = {
   appInfo: () => ipcRenderer.invoke('app:info'),
+  gpuInfo: () => ipcRenderer.invoke('app:gpu'),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   changeSettings: (change: SettingsChange) => ipcRenderer.invoke('settings:change', change),
   openProjectDialog: () => ipcRenderer.invoke('project:open-dialog'),
@@ -22,6 +23,20 @@ const api: PixelPhantApi = {
       ipcRenderer.removeListener('menu', handler);
     };
   },
+  chooseMedia: () => ipcRenderer.invoke('media:choose'),
+  chooseReplacement: (missingName: string, startFolder: string) => ipcRenderer.invoke('media:choose-replacement', missingName, startFolder),
+  fileFacts: (paths: string[]) => ipcRenderer.invoke('media:facts', paths),
+  fingerprint: (path: string) => ipcRenderer.invoke('media:fingerprint', path),
+  openMedia: (path: string) => ipcRenderer.invoke('media:open', path),
+  readMedia: (handle: number, start: number, end: number) => ipcRenderer.invoke('media:read', handle, start, end),
+  closeMedia: (handle: number) => ipcRenderer.invoke('media:close', handle),
+  explorerPlaces: () => ipcRenderer.invoke('explorer:places'),
+  explorerList: (folder: string, showAll: boolean) => ipcRenderer.invoke('explorer:list', folder, showAll),
+  rememberExplorerFolder: (folder: string) => ipcRenderer.send('explorer:remember', folder),
+  cacheGet: (key: string) => ipcRenderer.invoke('cache:get', key),
+  cachePut: (key: string, bytes: Uint8Array) => ipcRenderer.invoke('cache:put', key, bytes),
+  cacheUsage: () => ipcRenderer.invoke('cache:usage'),
+  cacheClear: () => ipcRenderer.invoke('cache:clear'),
 };
 
 contextBridge.exposeInMainWorld('pixelphant', api);

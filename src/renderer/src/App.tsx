@@ -6,15 +6,19 @@ import { applyAppearance, onSystemThemeChange } from './appearance';
 import { Dialog } from './components/Dialog';
 import { Icon, type IconName } from './components/Icon';
 import { About } from './screens/About';
-import { ProjectScreen } from './screens/ProjectScreen';
+import { Editor } from './editor/Editor';
+import { forgetAll } from './media/thumbs';
 import { Settings } from './screens/Settings';
 import { Start } from './screens/Start';
 
 const api = window.pixelphant;
+let sessions = 0;
 
 type Screen = 'start' | 'project' | 'settings' | 'about';
 
 interface OpenProject {
+  /** A new number each time a project is created or opened (the editor starts fresh for it). */
+  session: number;
   data: Project;
   path: string | null;
   unsaved: boolean;
@@ -40,6 +44,8 @@ export function App() {
   const [project, setProject] = useState<OpenProject | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
   const [choosingPreset, setChoosingPreset] = useState(false);
+  const [importRequests, setImportRequests] = useState(0);
+  const [cacheGeneration, setCacheGeneration] = useState(0);
   const projectRef = useRef<OpenProject | null>(null);
   projectRef.current = project;
 
@@ -83,7 +89,7 @@ export function App() {
   const createProject = useCallback((presetId: string) => {
     const preset = PROJECT_PRESETS.find((p) => p.id === presetId) ?? DEFAULT_PRESET;
     setChoosingPreset(false);
-    setProject({ data: newProject(preset), path: null, unsaved: true });
+    setProject({ session: ++sessions, data: newProject(preset), path: null, unsaved: true });
     setMessage(null);
     setScreen('project');
   }, []);
@@ -91,7 +97,7 @@ export function App() {
   const showOpened = useCallback(async (result: OpenProjectResult) => {
     setRecent(await api.recentProjects());
     if (result.ok) {
-      setProject({ data: result.project, path: result.path, unsaved: false });
+      setProject({ session: ++sessions, data: result.project, path: result.path, unsaved: false });
       setMessage(null);
       setScreen('project');
     } else if (result.reason !== 'cancelled') {
@@ -117,7 +123,7 @@ export function App() {
     if (!current) return;
     const result = await api.saveProject({ project: current.data, path: current.path, saveAs });
     if (result.ok) {
-      setProject((p) => (p && p.data === current.data ? { ...p, path: result.path, unsaved: false } : p && { ...p, path: result.path }));
+      setProject((p) => (p && p.data === current.data ? { ...p, data: result.project, path: result.path, unsaved: false } : p && { ...p, path: result.path }));
       setMessage({ text: `Saved ${projectName(result.path)}.` });
       setRecent(await api.recentProjects());
     } else if (result.reason === 'failed') {
@@ -131,16 +137,19 @@ export function App() {
     setScreen('start');
   }, [mayReplace]);
 
-  const changePreset = useCallback((presetId: string) => {
-    const preset = PROJECT_PRESETS.find((p) => p.id === presetId);
-    if (!preset) return;
-    setProject((p) =>
-      p && {
-        ...p,
-        unsaved: true,
-        data: { ...p.data, settings: { ...p.data.settings, width: preset.width, height: preset.height, frameRate: { ...preset.frameRate } } },
-      },
-    );
+  /** Every change to the open project goes through here. */
+  const update = useCallback((change: (p: Project) => Project, note?: string) => {
+    setProject((p) => p && { ...p, unsaved: true, data: change(p.data) });
+    if (note) setMessage({ text: note });
+  }, []);
+
+  const importMedia = useCallback(() => {
+    if (!projectRef.current) {
+      setMessage({ text: 'Create or open a project first, then import media into it.' });
+      return;
+    }
+    setScreen('project');
+    setImportRequests((n) => n + 1);
   }, []);
 
   useEffect(
@@ -151,18 +160,20 @@ export function App() {
         else if (command === 'save-project') void save(false);
         else if (command === 'save-project-as') void save(true);
         else if (command === 'close-project') void close();
+        else if (command === 'import-media') importMedia();
         else if (command === 'show-settings') setScreen('settings');
         else if (command === 'show-about') setScreen('about');
       }),
-    [startNew, open, save, close],
+    [startNew, open, save, close, importMedia],
   );
 
+  // Drops the editor doesn't take itself: a project file opens; media needs a project first.
   const onDrop = (event: React.DragEvent) => {
     event.preventDefault();
-    const file = event.dataTransfer.files[0];
-    if (!file) return;
-    const path = api.pathForFile(file);
-    if (path) void openPath(path);
+    const paths = [...event.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
+    const projectFile = paths.find((p) => /\.pphant$/i.test(p));
+    if (projectFile) void openPath(projectFile);
+    else if (paths.length) setMessage({ text: projectRef.current ? 'To add media, go to the Project screen and drop it there.' : 'Create or open a project first, then drag media into it.' });
   };
 
   if (!info || !settings) return <div className="pp-app" />;
@@ -232,17 +243,35 @@ export function App() {
             onClearRecent={() => void api.clearRecent().then(setRecent)}
           />
         )}
-        {screen === 'project' && project && (
-          <ProjectScreen
+        {/* The editor stays loaded on other screens, so its preview and tabs are as you left them. */}
+        {project && (
+          <Editor
+            key={project.session}
+            visible={screen === 'project'}
             project={project.data}
             name={projectName(project.path)}
             path={project.path}
             unsaved={project.unsaved}
-            onChangePreset={changePreset}
+            explorerFolder={settings.explorerFolder}
+            importRequests={importRequests}
+            cacheGeneration={cacheGeneration}
+            update={update}
             onSave={() => void save(false)}
+            onMessage={setMessage}
           />
         )}
-        {screen === 'settings' && <Settings settings={settings} onChange={(c) => void changeSettings(c)} />}
+        {screen === 'settings' && (
+          <Settings
+            settings={settings}
+            onChange={(c) => void changeSettings(c)}
+            onClearCache={async () => {
+              await api.cacheClear();
+              forgetAll();
+              setCacheGeneration((n) => n + 1);
+              setMessage({ text: 'The cache is cleared. Thumbnails and waveforms are made again when they are next needed.' });
+            }}
+          />
+        )}
         {screen === 'about' && <About version={info.version} trial={info.trial} />}
       </main>
 

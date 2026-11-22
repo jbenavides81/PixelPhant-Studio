@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+import { sizeText } from '../../../shared/media';
 import { AUTOSAVE_MINUTES, CACHE_LIMIT_GB, type Settings as SettingsType, type SettingsChange } from '../../../shared/settings';
 import { cssVariables, PRESETS, THEME_CHOICES, type TextSize } from '../../../shared/themes';
 
@@ -7,7 +9,21 @@ const TEXT_SIZES: { value: TextSize; label: string }[] = [
   { value: 'large', label: 'Large' },
 ];
 
-export function Settings({ settings, onChange }: { settings: SettingsType; onChange: (change: SettingsChange) => void }) {
+const api = window.pixelphant;
+
+export function Settings({
+  settings,
+  onChange,
+  onClearCache,
+}: {
+  settings: SettingsType;
+  onChange: (change: SettingsChange) => void;
+  onClearCache: () => Promise<void>;
+}) {
+  const [usage, setUsage] = useState<{ bytes: number; items: number } | null>(null);
+  useEffect(() => {
+    void api.cacheUsage().then(setUsage);
+  }, []);
   return (
     <div className="pp-screen pp-settings">
       <h1>Settings</h1>
@@ -91,6 +107,20 @@ export function Settings({ settings, onChange }: { settings: SettingsType; onCha
           </select>
         </label>
         <p className="pp-muted">Recovery copies are kept apart from your project files and never replace them.</p>
+        <div className="pp-row">
+          <span data-testid="cache-usage">
+            {usage === null ? 'Working out the cache size…' : usage.items === 0 ? 'The cache is empty.' : `The cache holds ${usage.items} thumbnails and waveforms (${sizeText(usage.bytes)}).`}
+          </span>
+          <button
+            type="button"
+            className="pp-button"
+            disabled={!usage || usage.items === 0}
+            onClick={() => void onClearCache().then(() => api.cacheUsage().then(setUsage))}
+          >
+            Clear cache
+          </button>
+        </div>
+        <p className="pp-muted">Clearing the cache never changes a project or your media. Thumbnails and waveforms are simply made again.</p>
       </fieldset>
     </div>
   );

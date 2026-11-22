@@ -22,6 +22,22 @@ export const PATHS = {
   open: [{ d: 'M8 18 H26 L31 24 H56 V50 H8 Z' }],
   save: [{ d: 'M12 10 H44 L54 20 V54 H12 Z' }, { d: 'M20 10 V24 H42 V10' }, { d: 'M20 54 V38 H44 V54' }],
   remove: [{ d: 'M18 18 L46 46' }, { d: 'M46 18 L18 46' }],
+  import: [{ d: 'M32 8 V38' }, { d: 'M20 26 L32 38 L44 26' }, { d: 'M10 42 V54 H54 V42' }],
+  folder: [{ d: 'M8 16 H26 L31 22 H56 V50 H8 Z' }],
+  drive: [{ d: 'M8 22 H56 V44 H8 Z' }, { d: 'M44 33 H48' }],
+  up: [{ d: 'M32 52 V14' }, { d: 'M18 28 L32 14 L46 28' }],
+  video: [{ d: 'M8 18 H42 V46 H8 Z' }, { d: 'M42 28 L56 20 V44 L42 36' }],
+  audio: [{ d: 'M26 46 V14 L50 9 V40' }, { d: circle(20, 46, 6) }, { d: circle(44, 40, 6) }],
+  image: [{ d: 'M8 12 H56 V52 H8 Z' }, { d: 'M8 44 L24 30 L36 40 L44 33 L56 44' }, { d: circle(42, 22, 4) }],
+  file: [{ d: 'M16 8 H38 L48 18 V56 H16 Z' }, { d: 'M38 8 V18 H48' }],
+  play: [{ d: 'M20 12 L52 32 L20 52 Z', fill: true }],
+  pause: [{ d: 'M18 12 H28 V52 H18 Z', fill: true }, { d: 'M36 12 H46 V52 H36 Z', fill: true }],
+  stepBack: [{ d: 'M46 14 L24 32 L46 50 Z', fill: true }, { d: 'M18 14 V50' }],
+  stepForward: [{ d: 'M18 14 L40 32 L18 50 Z', fill: true }, { d: 'M46 14 V50' }],
+  toStart: [{ d: 'M14 12 V52' }, { d: 'M52 14 L22 32 L52 50 Z', fill: true }],
+  toEnd: [{ d: 'M50 12 V52' }, { d: 'M12 14 L42 32 L12 50 Z', fill: true }],
+  warning: [{ d: 'M32 8 L58 54 H6 Z' }, { d: 'M32 24 V38' }, { d: 'M32 46 V47' }],
+  find: [{ d: circle(27, 27, 15) }, { d: 'M38 38 L54 54' }],
 } satisfies Record<string, IconShape[]>;
 
 export type IconName = keyof typeof PATHS;

@@ -2,10 +2,13 @@ import { isTrial } from './paths';
 import { dataDir } from './paths';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme } from 'electron';
 import { existsSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import type { AppInfo, SaveProjectRequest, SettingsChange } from '../shared/api';
+import type { AppInfo, GpuInfo, SaveProjectRequest, SettingsChange } from '../shared/api';
 import { applyChange } from '../shared/settings';
 import { presetFor } from '../shared/themes';
+import { Cache } from './cache';
+import { chooseMedia, chooseOne, closeMedia, facts, fingerprint, listFolder, openCount, openMedia, places, readMedia } from './media';
 import { buildMenu } from './menu';
 import { APP_ORIGIN, blockNetwork, registerAppScheme, serveApp } from './network';
 import { isTestWindow, placeAndShow } from './placement';
@@ -18,6 +21,7 @@ const devServer = process.env.ELECTRON_RENDERER_URL;
 const TITLE = isTrial ? 'PixelPhantΩ Studio (trial)' : 'PixelPhantΩ Studio';
 
 let store: SettingsStore;
+let cache: Cache;
 let mainWindow: BrowserWindow | null = null;
 /** The project has changes that aren't saved: closing the window asks first. */
 let unsaved = false;
@@ -111,6 +115,55 @@ function registerHandlers(): void {
   ipcMain.handle('recent:list', () => recentProjects(store));
   ipcMain.handle('recent:remove', (_e, filePath: string) => forgetRecent(store, filePath));
   ipcMain.handle('recent:clear', () => clearRecent(store));
+
+  ipcMain.handle('app:gpu', () => gpuInfo());
+  ipcMain.handle('media:choose', () => chooseMedia(win()));
+  ipcMain.handle('media:choose-replacement', (_e, missingName: unknown, startFolder: unknown) =>
+    chooseOne(win(), `Find ${String(missingName).slice(0, 200)}`, typeof startFolder === 'string' && existsSync(startFolder) ? startFolder : undefined),
+  );
+  ipcMain.handle('media:facts', (_e, paths: unknown) => facts(paths));
+  ipcMain.handle('media:fingerprint', (_e, p: unknown) => fingerprint(p));
+  ipcMain.handle('media:open', (_e, p: unknown) => openMedia(p));
+  ipcMain.handle('media:read', (_e, handle: unknown, start: unknown, end: unknown) => readMedia(handle, start, end));
+  ipcMain.handle('media:close', (_e, handle: unknown) => closeMedia(handle));
+  ipcMain.handle('explorer:places', () => places());
+  ipcMain.handle('explorer:list', (_e, folder: unknown, showAll: unknown) => listFolder(folder, showAll));
+  ipcMain.on('explorer:remember', (_e, folder: unknown) => {
+    const settings = store.get();
+    if (settings.rememberRecent && typeof folder === 'string' && folder.length < 4096) store.set({ ...settings, explorerFolder: folder });
+  });
+  ipcMain.handle('cache:get', (_e, key: unknown) => cache.get(key));
+  ipcMain.handle('cache:put', (_e, key: unknown, bytes: unknown) => cache.put(key, bytes));
+  ipcMain.handle('cache:usage', () => cache.usage());
+  ipcMain.handle('cache:clear', () => cache.clear());
+  // For the whole-app tests: how many media files are open now.
+  (globalThis as Record<string, unknown>).__pixelphantOpenFiles = openCount;
+}
+
+async function gpuInfo(): Promise<GpuInfo> {
+  const status = app.getGPUFeatureStatus() as unknown as Record<string, string>;
+  let device: string | null = null;
+  let driver: string | null = null;
+  let vendorId: number | null = null;
+  try {
+    const info = (await app.getGPUInfo('complete')) as { gpuDevice?: { active?: boolean; vendorId?: number; deviceString?: string; driverVersion?: string }[] };
+    const active = info.gpuDevice?.find((d) => d.active) ?? info.gpuDevice?.[0];
+    device = active?.deviceString ?? null;
+    driver = active?.driverVersion ?? null;
+    vendorId = active?.vendorId ?? null;
+  } catch {
+    // Reported as unknown.
+  }
+  const vendor = vendorId === null ? null : vendorId === 0x1002 ? 'AMD' : vendorId === 0x10de ? 'NVIDIA' : vendorId === 0x8086 ? 'Intel' : 'other';
+  return {
+    device,
+    vendor,
+    driver,
+    videoDecode: status.video_decode ?? 'unknown',
+    videoEncode: status.video_encode ?? 'unknown',
+    processors: os.cpus().length,
+    processorName: os.cpus()[0]?.model.trim() ?? '',
+  };
 }
 
 // One window per data folder. Test runs each have their own folder.
@@ -122,6 +175,7 @@ if (!onlyInstance) {
 
   app.whenReady().then(() => {
     store = new SettingsStore(dataDir());
+    cache = new Cache(dataDir(), () => store.get().cacheLimitGb * 1024 ** 3);
     blockNetwork(rendererDir, devServer);
     serveApp(rendererDir);
     registerHandlers();

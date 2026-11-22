@@ -1,0 +1,180 @@
+import { useEffect, useRef, useState } from 'react';
+import { durationText, fileName, sizeText } from '../../../shared/media';
+import { frameRateText, type Project } from '../../../shared/project';
+import { isUsed, type MediaItem } from '../../../shared/projectMedia';
+import { Icon } from '../components/Icon';
+import { codecName } from '../media/probe';
+import { carriesFiles, droppedPaths } from './drag';
+import type { MediaView } from './useProjectMedia';
+
+export function MediaPanel({
+  project,
+  views,
+  selectedId,
+  busy,
+  onSelect,
+  onImport,
+  onAddPaths,
+  onRemove,
+  onFind,
+}: {
+  project: Project;
+  views: Record<string, MediaView>;
+  selectedId: string | null;
+  busy: string | null;
+  onSelect: (item: MediaItem) => void;
+  onImport: () => void;
+  onAddPaths: (paths: string[]) => void;
+  onRemove: (item: MediaItem) => void;
+  onFind: (item: MediaItem) => void;
+}) {
+  const [dropping, setDropping] = useState(false);
+  return (
+    <div
+      className="pp-media-panel"
+      data-dropping={dropping ? 'true' : undefined}
+      data-testid="media-panel"
+      onDragOver={(e) => {
+        if (!carriesFiles(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'copy';
+        setDropping(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setDropping(false);
+        const paths = droppedPaths(e);
+        if (paths.length) onAddPaths(paths);
+      }}
+    >
+      <div className="pp-panel-bar">
+        <button type="button" className="pp-button" onClick={onImport}>
+          <Icon name="import" />
+          Import media…
+        </button>
+        <span className="pp-muted" data-testid="media-count">
+          {project.media.length === 1 ? '1 file' : `${project.media.length} files`}
+        </span>
+      </div>
+      {busy && (
+        <p className="pp-muted pp-busy" data-testid="media-busy">
+          {busy}
+        </p>
+      )}
+      {project.media.length === 0 ? (
+        <div className="pp-drop-hint" data-testid="media-empty">
+          <Icon name="import" size={40} />
+          <p>Drag videos, sound and pictures here, from Windows' File Explorer or the Explorer tab.</p>
+          <p className="pp-muted">Or use Import media (Ctrl+I). Your files are never changed or copied.</p>
+        </div>
+      ) : (
+        <ul className="pp-media-list" aria-label="Project media" data-testid="media-list">
+          {project.media.map((item) => (
+            <MediaRow
+              key={item.id}
+              item={item}
+              view={views[item.id]}
+              selected={item.id === selectedId}
+              used={isUsed(project, item.id)}
+              onSelect={() => onSelect(item)}
+              onRemove={() => onRemove(item)}
+              onFind={() => onFind(item)}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function MediaRow({
+  item,
+  view,
+  selected,
+  used,
+  onSelect,
+  onRemove,
+  onFind,
+}: {
+  item: MediaItem;
+  view: MediaView | undefined;
+  selected: boolean;
+  used: boolean;
+  onSelect: () => void;
+  onRemove: () => void;
+  onFind: () => void;
+}) {
+  const state = view?.state ?? 'checking';
+  const name = fileName(item.path);
+  const details: string[] = [];
+  if (item.duration !== null) details.push(durationText(item.duration));
+  if (item.video) details.push(`${item.video.width} × ${item.video.height}`);
+  if (item.kind === 'video' && item.video) details.push(`${frameRateText(item.video.frameRate)} fps${item.video.variableRate ? ' (varies)' : ''}`);
+  if (item.kind !== 'image' && item.video) details.push(codecName(item.video.codec));
+  if (item.kind === 'audio' && item.audio) details.push(codecName(item.audio.codec));
+  details.push(sizeText(item.size));
+  return (
+    <li className="pp-media-row" data-state={state} data-selected={selected ? 'true' : undefined} data-testid="media-row" data-name={name}>
+      <button type="button" className="pp-media-main" onClick={onSelect} aria-pressed={selected} title={item.path} disabled={state !== 'ready'}>
+        <span className="pp-thumb">
+          {item.kind === 'audio' ? <Wave peaks={view?.wave ?? null} /> : view?.thumb ? <img src={view.thumb} alt="" data-testid="thumb" /> : <Icon name={item.kind} size={32} />}
+        </span>
+        <span className="pp-media-text">
+          <span className="pp-media-name">{name}</span>
+          <span className="pp-muted">{details.join(' · ')}</span>
+          {state === 'offline' && (
+            <span className="pp-warning" data-testid="media-offline">
+              Offline: this file isn't at {item.path}
+            </span>
+          )}
+          {state === 'changed' && (
+            <span className="pp-warning" data-testid="media-changed">
+              This file has changed since it was added
+            </span>
+          )}
+        </span>
+      </button>
+      <span className="pp-media-actions">
+        {(state === 'offline' || state === 'changed') && (
+          <button type="button" className="pp-button" onClick={onFind}>
+            <Icon name="find" size={18} />
+            {state === 'offline' ? 'Find file…' : 'Check the file…'}
+          </button>
+        )}
+        <button
+          type="button"
+          className="pp-icon-button"
+          aria-label={`Remove ${name} from the project`}
+          title={used ? "It's used on the timeline, so it can't be removed" : 'Remove from the project (the file itself is not touched)'}
+          disabled={used}
+          onClick={onRemove}
+        >
+          <Icon name="remove" size={18} />
+        </button>
+      </span>
+    </li>
+  );
+}
+
+/** A small waveform, drawn in the theme's text colour. */
+export function Wave({ peaks }: { peaks: Uint8Array | null }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current;
+    if (!c || !peaks) return;
+    const g = c.getContext('2d')!;
+    g.clearRect(0, 0, c.width, c.height);
+    g.fillStyle = getComputedStyle(c).color;
+    for (let x = 0; x < c.width; x++) {
+      const v = peaks[Math.floor((x / c.width) * peaks.length)] / 255;
+      const h = Math.max(1, v * c.height * 0.9);
+      g.fillRect(x, (c.height - h) / 2, 1, h);
+    }
+  }, [peaks]);
+  return peaks ? <canvas ref={ref} className="pp-wave" width={160} height={90} data-testid="wave" /> : <Icon name="audio" size={32} />;
+}

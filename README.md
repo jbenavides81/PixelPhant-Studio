@@ -6,13 +6,24 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Status:** version 0.1.0, stop 1a of Phase 1. You can create, save and open projects and choose their size and frame rate. Importing media, the preview, the timeline and exporting come in the next stops (see [docs/Roadmap.md](docs/Roadmap.md)).
+**Status:** version 0.2.0, stop 1b of Phase 1. You can:
+
+- create, save and open projects, and choose their size and frame rate;
+- import video, sound and pictures by Import media (Ctrl+I), by dragging them in from Windows' File Explorer, or from the built-in **Explorer** tab, which shows your folders and previews a file before you add it;
+- see each file's thumbnail or waveform, length, size, frame rate and format in **Project media**, with missing files shown as offline and **Find file** to link them again;
+- preview any file: play and pause (Space), J/K/L to shuttle backwards, pause and forwards, the arrow keys to step one frame, Home and End, and a timecode.
+
+The timeline and exporting come in the next stops (see [docs/Roadmap.md](docs/Roadmap.md)). Dragging is the main way to work, and every drag also has a keyboard way.
+
+**AMD:** video is decoded and encoded on the graphics card where it can be; on the build PC (Ryzen 9 5900X, Radeon RX 7900 XTX) that's H.264, HEVC, VP9 and AV1 decoding and H.264 and HEVC encoding. About shows what your PC uses. Other graphics cards, and PCs without one, work too.
 
 ## How it works
 
 PixelPhantΩ Studio is an Electron app (React and TypeScript). Video is decoded and encoded by WebCodecs, which is built into Electron and uses your graphics card where it can. [Mediabunny](https://github.com/Vanilagy/mediabunny) reads and writes the video files. There is no separate FFmpeg program; the reasons and the measurements are in [docs/Phase0_Plan.md](docs/Phase0_Plan.md).
 
-Projects are `.pphant` files: readable JSON, with times on the timeline counted in whole frames so they can't drift.
+Projects are `.pphant` files: readable JSON, with times on the timeline counted in whole frames so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
+
+Media files are only ever read. The app's main process opens them read-only and hands the window the pieces it asks for, so a 20 GB file is never loaded whole. Thumbnails and waveforms are kept in a cache (`%APPDATA%\PixelPhant Studio\Cache`, 5 GB by default) that can be cleared in Settings.
 
 ## Running it from source
 

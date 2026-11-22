@@ -1,5 +1,6 @@
 // The bridge between the screens and the rest of the app (src/preload/index.ts). The screens
 // can ask for these things and nothing else.
+import type { ExplorerListing, ExplorerPlace, FileFacts, OpenMediaResult } from './media';
 import type { Project } from './project';
 import type { Settings, SettingsChange } from './settings';
 
@@ -10,6 +11,20 @@ export interface AppInfo {
   trial: boolean;
   /** Set when settings.json couldn't be used as it was. */
   settingsNotice: string | null;
+}
+
+/** What Electron reports about the graphics card (About, and the AMD checks). */
+export interface GpuInfo {
+  /** The card in use, e.g. "AMD Radeon RX 7900 XTX", or null if it couldn't be told. */
+  device: string | null;
+  vendor: 'AMD' | 'NVIDIA' | 'Intel' | 'other' | null;
+  driver: string | null;
+  /** Chromium's own status for hardware video decoding and encoding ("enabled" means on the card). */
+  videoDecode: string;
+  videoEncode: string;
+  /** Logical processors (the Ryzen 9 5900X has 24). */
+  processors: number;
+  processorName: string;
 }
 
 export interface RecentProject {
@@ -24,10 +39,7 @@ export type OpenProjectResult =
   | { ok: false; reason: 'cancelled' }
   | { ok: false; reason: 'not-found' | 'unreadable' | 'too-large' | 'not-project'; path: string; message: string; detail: string[] };
 
-export type SaveProjectResult =
-  | { ok: true; path: string }
-  | { ok: false; reason: 'cancelled' }
-  | { ok: false; reason: 'failed'; message: string };
+export type SaveProjectResult = { ok: true; path: string; project: Project } | { ok: false; reason: 'cancelled' } | { ok: false; reason: 'failed'; message: string };
 
 export interface SaveProjectRequest {
   project: Project;
@@ -37,10 +49,19 @@ export interface SaveProjectRequest {
   saveAs: boolean;
 }
 
-export type MenuCommand = 'new-project' | 'open-project' | 'save-project' | 'save-project-as' | 'close-project' | 'show-settings' | 'show-about';
+export type MenuCommand =
+  | 'new-project'
+  | 'open-project'
+  | 'save-project'
+  | 'save-project-as'
+  | 'close-project'
+  | 'import-media'
+  | 'show-settings'
+  | 'show-about';
 
 export interface PixelPhantApi {
   appInfo(): Promise<AppInfo>;
+  gpuInfo(): Promise<GpuInfo>;
   getSettings(): Promise<Settings>;
   changeSettings(change: SettingsChange): Promise<Settings>;
   openProjectDialog(): Promise<OpenProjectResult>;
@@ -55,4 +76,26 @@ export interface PixelPhantApi {
   removeRecent(path: string): Promise<RecentProject[]>;
   clearRecent(): Promise<RecentProject[]>;
   onMenu(listener: (command: MenuCommand) => void): () => void;
+
+  // ---- media files (read only) ----
+  /** File > Import: the media files chosen, or none. */
+  chooseMedia(): Promise<string[]>;
+  /** Find file: one replacement for a missing file. */
+  chooseReplacement(missingName: string, startFolder: string): Promise<string | null>;
+  fileFacts(paths: string[]): Promise<FileFacts[]>;
+  fingerprint(path: string): Promise<string | null>;
+  openMedia(path: string): Promise<OpenMediaResult>;
+  readMedia(handle: number, start: number, end: number): Promise<Uint8Array>;
+  closeMedia(handle: number): Promise<void>;
+
+  // ---- the Explorer tab ----
+  explorerPlaces(): Promise<ExplorerPlace[]>;
+  explorerList(folder: string, showAll: boolean): Promise<ExplorerListing>;
+  rememberExplorerFolder(folder: string): void;
+
+  // ---- the cache: thumbnails and waveforms ----
+  cacheGet(key: string): Promise<Uint8Array | null>;
+  cachePut(key: string, bytes: Uint8Array): Promise<boolean>;
+  cacheUsage(): Promise<{ bytes: number; items: number }>;
+  cacheClear(): Promise<void>;
 }

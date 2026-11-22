@@ -19,6 +19,8 @@ export interface Settings {
   cacheLimitGb: (typeof CACHE_LIMIT_GB)[number];
   /** Where exports go by default. Empty: the project file's folder. */
   exportFolder: string;
+  /** The Explorer tab's last folder. Forgotten with the recent projects. */
+  explorerFolder: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -30,6 +32,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autosaveMinutes: 1,
   cacheLimitGb: 5,
   exportFolder: '',
+  explorerFolder: '',
 };
 
 const THEME_IDS = [...PRESETS.map((p) => p.id), 'system'] as unknown as [ThemeId, ...ThemeId[]];
@@ -43,6 +46,7 @@ const FIELDS = {
   autosaveMinutes: z.union(AUTOSAVE_MINUTES.map((n) => z.literal(n)) as [z.ZodLiteral<1>, ...z.ZodLiteral<number>[]]),
   cacheLimitGb: z.union(CACHE_LIMIT_GB.map((n) => z.literal(n)) as [z.ZodLiteral<1>, ...z.ZodLiteral<number>[]]),
   exportFolder: z.string().max(4096),
+  explorerFolder: z.string().max(4096),
 } as const;
 
 type Field = keyof typeof FIELDS;
@@ -61,7 +65,10 @@ export function validateSettings(raw: unknown): { settings: Settings; problems: 
     else problems.push(key);
   }
   settings.recentProjects = dedupePaths(settings.recentProjects).slice(0, MAX_RECENT);
-  if (!settings.rememberRecent) settings.recentProjects = [];
+  if (!settings.rememberRecent) {
+    settings.recentProjects = [];
+    settings.explorerFolder = '';
+  }
   return { settings, problems };
 }
 
@@ -87,7 +94,7 @@ export function removeRecent(list: readonly string[], path: string): string[] {
 
 export type SettingsChange = Partial<Pick<Settings, 'theme' | 'textSize' | 'rememberRecent' | 'autosaveMinutes' | 'cacheLimitGb'>>;
 
-/** Applies a change from the Settings screen. Turning recent projects off also clears the list. */
+/** Applies a change from the Settings screen. Turning recent projects off also clears the list, and the Explorer tab's last folder. */
 export function applyChange(current: Settings, change: SettingsChange): Settings {
   const allowed = ['theme', 'textSize', 'rememberRecent', 'autosaveMinutes', 'cacheLimitGb'] as const;
   const picked = Object.fromEntries(allowed.filter((k) => change[k] !== undefined).map((k) => [k, change[k]]));

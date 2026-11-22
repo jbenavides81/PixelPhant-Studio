@@ -19,7 +19,9 @@ function sample(): Project {
   const p = newProject();
   p.media.push({
     id: 'm1',
-    path: 'D:\\Footage\\clip.mp4',
+    kind: 'video',
+    duration: 10,
+    path:'D:\\Footage\\clip.mp4',
     relativePath: '..\\Footage\\clip.mp4',
     size: 1234,
     modified: '2026-11-20T18:04:00Z',
@@ -140,5 +142,60 @@ describe('saving safely', () => {
     writeFileSync(path.join(dir, 'Cut 2.mp4'), '');
     expect(uniquePath(dir, 'Cut.mp4')).toBe(path.join(dir, 'Cut 3.mp4'));
     expect(existsSync(uniquePath(dir, 'New.mp4'))).toBe(false);
+  });
+});
+
+describe('media helpers', async () => {
+  const { frameRateFraction, timecode, durationText, kindOf, sizeText } = await import('../../src/shared/media');
+  const { nextMediaId, resolveRelative, folderOf, stateOf } = await import('../../src/shared/projectMedia');
+
+  it('tells 30 from 29.97, and 60 from 59.94', () => {
+    expect(frameRateFraction(30)).toEqual({ num: 30, den: 1 });
+    expect(frameRateFraction(30000 / 1001)).toEqual({ num: 30000, den: 1001 });
+    expect(frameRateFraction(29.9701)).toEqual({ num: 30000, den: 1001 });
+    expect(frameRateFraction(60)).toEqual({ num: 60, den: 1 });
+    expect(frameRateFraction(59.94)).toEqual({ num: 60000, den: 1001 });
+    expect(frameRateFraction(23.976)).toEqual({ num: 24000, den: 1001 });
+    expect(frameRateFraction(12.5)).toEqual({ num: 12500, den: 1000 });
+  });
+
+  it('timecode counts frames, and 29.97 runs 00 to 29', () => {
+    expect(timecode(0, 30)).toBe('00:00:00:00');
+    expect(timecode(1 + 5 / 30, 30)).toBe('00:00:01:05');
+    expect(timecode(3661.5, 25)).toBe('01:01:01:12');
+    expect(timecode(29 * (1001 / 30000), 30000 / 1001)).toBe('00:00:00:29');
+    expect(durationText(10)).toBe('0:10');
+    expect(durationText(3725)).toBe('1:02:05');
+  });
+
+  it('knows media files by their extension', () => {
+    expect(kindOf('C:\\a\\Clip.MP4')).toBe('video');
+    expect(kindOf('song.flac')).toBe('audio');
+    expect(kindOf('still.JPEG')).toBe('image');
+    expect(kindOf('notes.txt')).toBeNull();
+    expect(kindOf('noextension')).toBeNull();
+    expect(sizeText(1536)).toBe('1.5 KB');
+  });
+
+  it('gives new media the next free id', () => {
+    const p = sample();
+    expect(nextMediaId(p)).toBe('m2');
+    expect(nextMediaId(newProject())).toBe('m1');
+  });
+
+  it('finds media next to a moved project', () => {
+    expect(folderOf('D:\\Films\\Cut.pphant')).toBe('D:\\Films');
+    expect(folderOf('D:\\Cut.pphant')).toBe('D:\\');
+    expect(resolveRelative('E:\\Moved\\Films', '..\\Footage\\clip.mp4')).toBe('E:\\Moved\\Footage\\clip.mp4');
+    expect(resolveRelative('E:\\', 'clip.mp4')).toBe('E:\\clip.mp4');
+  });
+
+  it('flags missing and changed files, never using them silently', () => {
+    const item = sample().media[0];
+    expect(stateOf(item, undefined)).toBe('offline');
+    expect(stateOf(item, { path: item.path, exists: false, size: 0, modified: '' })).toBe('offline');
+    expect(stateOf(item, { path: item.path, exists: true, size: item.size, modified: item.modified })).toBe('ready');
+    expect(stateOf(item, { path: item.path, exists: true, size: item.size + 1, modified: item.modified })).toBe('changed');
+    expect(stateOf(item, { path: item.path, exists: true, size: item.size, modified: '2027-01-01T00:00:00.000Z' })).toBe('changed');
   });
 });

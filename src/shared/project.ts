@@ -28,13 +28,23 @@ const settingsSchema = z
 const mediaSchema = z
   .object({
     id,
+    kind: z.enum(['video', 'audio', 'image']),
     path: z.string().min(1).max(4096),
     relativePath: z.string().max(4096),
     size: z.number().int().min(0),
     modified: z.string().max(64),
     fingerprint: z.string().max(128),
+    /** Seconds; null for pictures. */
+    duration: z.number().min(0).max(1e7).nullable(),
     video: z
-      .object({ codec: z.string().max(64), width: z.number().int().min(1), height: z.number().int().min(1), frameRate: rate })
+      .object({
+        codec: z.string().max(64),
+        width: z.number().int().min(1),
+        height: z.number().int().min(1),
+        frameRate: rate,
+        /** Phones and screen recorders often record at an uneven rate. */
+        variableRate: z.boolean().optional(),
+      })
       .strict()
       .optional(),
     audio: z

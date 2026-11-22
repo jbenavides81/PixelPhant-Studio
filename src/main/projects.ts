@@ -3,7 +3,7 @@ import { existsSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { OpenProjectResult, RecentProject, SaveProjectRequest, SaveProjectResult } from '../shared/api';
-import { MAX_PROJECT_BYTES, parseProject, PROJECT_EXTENSION, projectName, serializeProject } from '../shared/project';
+import { MAX_PROJECT_BYTES, parseProject, PROJECT_EXTENSION, projectName, serializeProject, type Project } from '../shared/project';
 import { addRecent, removeRecent } from '../shared/settings';
 import { writeSafely } from './fileWrite';
 import type { SettingsStore } from './settingsStore';
@@ -63,8 +63,10 @@ export async function saveProject(win: BrowserWindow, store: SettingsStore, requ
     if (path.extname(target).toLowerCase() !== `.${PROJECT_EXTENSION}`) target = `${target}.${PROJECT_EXTENSION}`;
   }
   let text: string;
+  let saved: Project;
   try {
-    text = serializeProject(request.project);
+    saved = withRelativePaths(request.project, path.dirname(target));
+    text = serializeProject(saved);
   } catch {
     return { ok: false, reason: 'failed', message: "The project couldn't be saved because something in it isn't valid. Nothing was written." };
   }
@@ -74,7 +76,19 @@ export async function saveProject(win: BrowserWindow, store: SettingsStore, requ
     return { ok: false, reason: 'failed', message: `The project couldn't be saved to ${target}. Check the folder exists and you can save there.` };
   }
   remember(store, target);
-  return { ok: true, path: target };
+  return { ok: true, path: target, project: saved };
+}
+
+/** Each media file's path relative to the project's folder, so a moved project folder still finds its media. */
+export function withRelativePaths(project: Project, projectDir: string): Project {
+  return {
+    ...project,
+    media: project.media.map((m) => {
+      const rel = path.relative(projectDir, m.path);
+      // A file on another drive has no relative path.
+      return { ...m, relativePath: path.isAbsolute(rel) ? '' : rel };
+    }),
+  };
 }
 
 function remember(store: SettingsStore, filePath: string): void {
@@ -93,6 +107,6 @@ export function forgetRecent(store: SettingsStore, filePath: string): RecentProj
 }
 
 export function clearRecent(store: SettingsStore): RecentProject[] {
-  store.set({ ...store.get(), recentProjects: [] });
+  store.set({ ...store.get(), recentProjects: [], explorerFolder: '' });
   return recentProjects(store);
 }

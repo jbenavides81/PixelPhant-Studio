@@ -2,6 +2,8 @@
 
 _2026-11-22. The Phase 0 plan may adjust it, with the owner's approval._
 
+_**Changed 2026-11-22 (owner's request, before stop 1b):** a drag-and-drop way of working throughout, a tabbed panel with the project's media and a built-in file explorer, and making the app work well on AMD processors and graphics cards. See [Working with drag and drop](#working-with-drag-and-drop) and [Working well on AMD](#working-well-on-amd), and the additions marked **(added)** in stops 1b, 1c and Phase 2._
+
 Every stop also passes the checks in section 6 of `docs/PixelPhant_Claude_Code_Prompt.md`: typecheck, unit and whole-app tests, zero network, style and contrast, unchanged input files, screenshots, a manual test script and the README. The **required checks** listed under each stop come on top of those.
 
 | Phase | What it delivers | Starts with |
@@ -65,8 +67,12 @@ These items stay marked "Needs verification" until they're tested:
 
 ### Stop 1b: media and preview (Fragments)
 
+**The editing screen (added):** the Project screen becomes the editor: a tabbed panel on the left, the preview on the right, and room for the timeline below (stop 1c). The panel has two tabs:
+- **Project media:** everything imported into this project.
+- **Explorer:** a built-in file explorer. It shows your Videos, Pictures, Music, Desktop, Downloads and Documents folders and your drives, lists folders and media files with their size and date, and lets you preview a file before adding it. Files are only ever read, never changed, moved or deleted from here. The last folder is remembered (and forgotten with the recent projects).
+
 **Media:**
-- Import by File > Import or by dragging files in.
+- Import by File > Import, by dragging files in from Windows' File Explorer, or by dragging them from the Explorer tab onto the Project media tab **(added)**.
 - A media list with thumbnails, duration, resolution and frame rate.
 - Files that can't be read show a plain message.
 - Missing files are shown as offline, with Find file.
@@ -83,6 +89,9 @@ These items stay marked "Needs verification" until they're tested:
 - Thumbnails and waveforms go to the cache. Clearing the cache rebuilds them, and the project is unaffected.
 - Input checksums are unchanged.
 - Playback meets the Phase 0 smoothness target.
+- **(added)** A file of more than 2 GB opens and seeks correctly through the app's file bridge.
+- **(added)** The Explorer tab lists a folder's media, previews a file without adding it, and adding it puts it in Project media. Nothing in the folder changes.
+- **(added)** On this PC (Ryzen 9 5900X, Radeon RX 7900 XTX), video decoding runs on the graphics card, and About says so.
 
 ### Stop 1c: the timeline (Conduit)
 
@@ -90,6 +99,12 @@ These items stay marked "Needs verification" until they're tested:
 - One video track and one audio track. A clip's own audio comes along, linked, and can be unlinked.
 - Drag clips from Media onto the timeline.
 - Move clips, trim either edge, split at the playhead, delete, and ripple delete.
+- **(added)** Drop files straight from Windows' File Explorer or the Explorer tab onto the timeline: they're added to Project media and placed where they're dropped, in one step.
+- **(added)** While dragging, a faint outline shows where the clip will land, and a line shows what it will snap to.
+- **(added)** Dragging a clip's edge shows the exact frame being cut at in the preview.
+- **(added)** Drag the playhead, or along the ruler, to scrub.
+- **(added)** Select several clips with a drag box or Ctrl+click, and move them together.
+- **(added)** Dropping a clip onto another one pushes the later clips along to make room. Nothing is ever covered or overwritten by a drop.
 - Snapping to clip edges and the playhead, which can be turned off.
 - Zoom in and out, and scroll.
 - Undo and redo for every edit.
@@ -102,6 +117,7 @@ These items stay marked "Needs verification" until they're tested:
 - The preview frame at chosen timeline positions matches the expected source frame (counter fixture).
 - Linked audio stays in sync after every operation.
 - Input checksums are unchanged.
+- **(added)** Every drag operation has a whole-app test that drags with the mouse, and a keyboard way to do the same thing.
 
 ### Stop 1d: autosave and recovery (the Custodian)
 
@@ -154,6 +170,9 @@ These items stay marked "Needs verification" until they're tested:
 ## Phase 2: layers
 
 Its own plan first. Expected contents:
+- **(added)** overlapping two clips on a track makes a crossfade; dragging the overlap changes its length;
+- **(added)** fade handles on each clip's top corners, dragged to fade picture or sound in and out;
+- **(added)** dragging clips between tracks, and dragging titles and transitions from a panel onto the timeline;
 - several video and audio tracks, and still images;
 - titles (Muse);
 - crossfades and dissolves (the Boundary);
@@ -177,3 +196,28 @@ Its own plan first. Expected contents:
 - project backups to a synced folder;
 - the contribution guide;
 - signed releases, following ScribeForge's process.
+
+---
+
+## Working with drag and drop
+
+Added 2026-11-22 at the owner's request. Dragging is the main way to work:
+
+- Files come in by dragging, from Windows' File Explorer or the built-in Explorer tab, onto Project media or straight onto the timeline.
+- Clips are moved, trimmed, and (in Phase 2) faded and crossfaded by dragging.
+- Every drag shows where it will land before you let go.
+- Dropping never covers anything: later clips move along to make room.
+
+Every drag has a keyboard way to do the same thing (build prompt, rule 9). The app keeps its own look, built on BC6's themes.
+
+## Working well on AMD
+
+Added 2026-11-22 at the owner's request. The build PC has a Ryzen 9 5900X (12 cores) and a Radeon RX 7900 XTX, and every stop's performance targets are measured on it.
+
+- **Graphics card first.** Decoding and encoding ask for the graphics card (`prefer-hardware`) and fall back to software only when it can't do a format. On this PC, Phase 0 measured H.264, HEVC, VP9 and AV1 decoding and H.264 and HEVC encoding on the Radeon.
+- **No copies back to the processor.** Frames go from the decoder to the screen without being read back, which was the slow part in Phase 0's tests.
+- **All the cores.** Background work (thumbnails, waveforms, and later preview copies) runs in parallel, sized to the processor's cores, without slowing playback.
+- **Shown in About:** the graphics card in use, and whether decoding and encoding run on it.
+- **Still works elsewhere.** Nothing is AMD-only: other graphics cards, and PCs without one, use their own hardware or software.
+- **Not available yet:** AV1 encoding on the Radeon. The RX 7900 XTX can do it, but Electron 44's WebCodecs doesn't offer it on Windows (Phase 0 plan, E2). Checked again in Phase 2's plan.
+

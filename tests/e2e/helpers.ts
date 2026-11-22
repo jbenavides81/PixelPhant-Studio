@@ -97,9 +97,14 @@ export async function menu(app: ElectronApplication, command: string): Promise<v
   await app.evaluate(({ BrowserWindow }, c) => BrowserWindow.getAllWindows()[0].webContents.send('menu', c), command);
 }
 
-export function hashes(dir: string): Record<string, string> {
+/** A checksum of every file in a folder and its subfolders. */
+export function hashes(dir: string, prefix = ''): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const f of readdirSync(dir)) out[f] = createHash('sha256').update(readFileSync(path.join(dir, f))).digest('hex');
+  for (const d of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, d.name);
+    if (d.isDirectory()) Object.assign(out, hashes(full, `${prefix}${d.name}/`));
+    else out[`${prefix}${d.name}`] = createHash('sha256').update(readFileSync(full)).digest('hex');
+  }
   return out;
 }
 
@@ -124,4 +129,42 @@ export async function newProject(win: Page, presetLabel = '1080p, 30 frames a se
   await dialog.getByLabel(presetLabel, { exact: true }).check();
   await dialog.getByRole('button', { name: 'Create project' }).click();
   await expect(win.getByTestId('project-screen')).toBeVisible();
+}
+
+/** Reads the frame number drawn into the preview (14 black and white blocks across the top). */
+export async function previewFrameNumber(win: Page): Promise<number> {
+  return win.evaluate(() => {
+    const c = document.querySelector<HTMLCanvasElement>('[data-testid="preview-canvas"]')!;
+    const g = c.getContext('2d')!;
+    const s = c.width / 14;
+    let id = 0;
+    for (let b = 0; b < 14; b++) if (g.getImageData(Math.floor(b * s + s / 2), Math.floor(s / 2), 1, 1).data[0] > 128) id |= 1 << b;
+    return id;
+  });
+}
+
+/** Waits until the preview has settled on a frame (not playing) and returns its number. */
+export async function settledFrame(win: Page): Promise<number> {
+  const screen = win.getByTestId('preview-screen');
+  await expect(screen).toHaveAttribute('data-ready', 'true');
+  await expect(screen).toHaveAttribute('data-rate', '0');
+  let last = -1;
+  for (let i = 0; i < 40; i++) {
+    await win.waitForTimeout(50);
+    const now = await previewFrameNumber(win);
+    if (now === last) return now;
+    last = now;
+  }
+  return last;
+}
+
+/** How many media files the app has open right now. */
+export async function openFiles(app: ElectronApplication): Promise<number> {
+  return app.evaluate(() => ((globalThis as Record<string, unknown>).__pixelphantOpenFiles as () => number)());
+}
+
+/** Imports files through File > Import media, answering the dialog. */
+export async function importFiles(app: ElectronApplication, win: Page, files: string[]): Promise<void> {
+  await answerDialogs(app, { open: files, messageResponse: 0 });
+  await win.getByTestId('media-panel').getByRole('button', { name: 'Import media…' }).click();
 }

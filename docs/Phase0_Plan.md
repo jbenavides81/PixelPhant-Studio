@@ -140,7 +140,7 @@ Draft of version 1:
   "version": 1,
   "settings": { "width": 1920, "height": 1080, "frameRate": { "num": 30, "den": 1 }, "sampleRate": 48000 },
   "media": [
-    { "id": "m1", "path": "D:\\Footage\\clip.mp4", "relativePath": "..\\Footage\\clip.mp4",
+    { "id": "m1", "kind": "video", "duration": 10.0, "path": "D:\\Footage\\clip.mp4", "relativePath": "..\\Footage\\clip.mp4",
       "size": 123456789, "modified": "2026-11-20T18:04:00Z", "fingerprint": "sha256 of first and last 1 MB",
       "video": { "codec": "avc1.640028", "width": 1920, "height": 1080, "frameRate": { "num": 30000, "den": 1001 } },
       "audio": { "codec": "mp4a.40.2", "channels": 2, "sampleRate": 48000 } }

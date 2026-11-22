@@ -13,6 +13,8 @@ export function buildMenu(win: BrowserWindow): void {
         { label: 'Save project &as…', accelerator: 'CmdOrCtrl+Shift+S', click: send('save-project-as') },
         { label: '&Close project', accelerator: 'CmdOrCtrl+W', click: send('close-project') },
         { type: 'separator' },
+        { label: '&Import media…', accelerator: 'CmdOrCtrl+I', click: send('import-media') },
+        { type: 'separator' },
         { label: 'Se&ttings', click: send('show-settings') },
         { type: 'separator' },
         { label: 'E&xit', role: 'quit' },

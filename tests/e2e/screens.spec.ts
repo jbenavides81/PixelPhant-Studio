@@ -2,21 +2,38 @@
 // (test-results/screens/contact-sheet.png) for checking layout, colours and the logo. The sheet
 // is drawn in the app's own window, so no image package is needed.
 import { expect, test } from '@playwright/test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { THEME_CHOICES } from '../../src/shared/themes';
-import { answerDialogs, choose, goTo, launch, newProject, SCREENS, setTheme } from './helpers';
+import { answerDialogs, choose, FIXTURES, goTo, importFiles, launch, newProject, SCREENS, setTheme, tempDir } from './helpers';
 
 const SCREEN_NAMES = ['Start', 'Project', 'Settings', 'About'] as const;
-const COLUMNS = SCREEN_NAMES.length + 2; // plus the New project dialog and a message
+const COLUMNS = SCREEN_NAMES.length + 3; // plus the Explorer tab, the New project dialog and a message
 
 test('screenshots of every screen in every theme', async ({}, info) => {
   test.setTimeout(300_000);
   mkdirSync(SCREENS, { recursive: true });
-  const { app, win } = await launch(info.project.name);
+  // The Explorer tab shows a made-up folder, never this PC's own.
+  const folder = tempDir();
+  for (const n of ['a-1080p30.mp4', 'g-tone.wav', 'i-still.png']) copyFileSync(path.join(FIXTURES, n), path.join(folder, n));
+  mkdirSync(path.join(folder, 'Holiday 2026'));
+  mkdirSync(path.join(folder, 'Interviews'));
+  const userData = tempDir();
+  writeFileSync(path.join(userData, 'settings.json'), JSON.stringify({ explorerFolder: folder }));
+  const { app, win } = await launch(info.project.name, userData);
   await win.setViewportSize({ width: 1280, height: 800 });
   await newProject(win);
   await win.getByTestId('project-preset').selectOption('4k30');
+  await importFiles(app, win, ['a-1080p30.mp4', 'd-4k30.mp4', 'g-tone.wav', 'i-still.png'].map((n) => path.join(FIXTURES, n)));
+  await expect(win.getByTestId('media-list').getByTestId('thumb')).toHaveCount(3, { timeout: 30_000 });
+  await expect(win.getByTestId('media-list').getByTestId('wave')).toHaveCount(1, { timeout: 30_000 });
+  await win.getByTestId('media-list').locator('[data-name="a-1080p30.mp4"]').getByRole('button').first().click();
+  await expect(win.getByTestId('preview-screen')).toHaveAttribute('data-ready', 'true');
+  await win.keyboard.press('ArrowRight');
+  await win.getByTestId('message').getByRole('button', { name: 'Dismiss the message' }).click();
+  await win.getByRole('tab', { name: 'Explorer' }).click();
+  await expect(win.getByTestId('explorer-folder')).not.toHaveText('');
+  await win.getByRole('tab', { name: /Project media/ }).click();
 
   const shots: { theme: string; screen: string; png: Buffer }[] = [];
   for (const theme of THEME_CHOICES.map((t) => t.id).filter((t) => t !== 'system')) {
@@ -27,6 +44,13 @@ test('screenshots of every screen in every theme', async ({}, info) => {
       writeFileSync(path.join(SCREENS, `${theme}-${screen.toLowerCase()}.png`), png);
       shots.push({ theme, screen, png });
     }
+    // The Explorer tab.
+    await goTo(win, 'Project');
+    await win.getByRole('tab', { name: 'Explorer' }).click();
+    const explorerShot = await win.screenshot();
+    shots.push({ theme, screen: 'explorer', png: explorerShot });
+    writeFileSync(path.join(SCREENS, `${theme}-explorer.png`), explorerShot);
+    await win.getByRole('tab', { name: /Project media/ }).click();
     // The New project dialog (after "Continue without saving").
     await answerDialogs(app, { messageResponse: 0 });
     await goTo(win, 'Start');
