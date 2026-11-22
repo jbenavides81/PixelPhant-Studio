@@ -110,7 +110,7 @@ These items stay marked "Needs verification" until they're tested:
 - Undo and redo for every edit.
 - Everything works by keyboard, with the shortcuts listed in Help.
 
-**Preview:** plays the timeline, not just one clip, with no gaps or jumps between clips.
+**Preview:** plays the timeline, not just one clip, with no gaps or jumps between clips. **(added)** A preview volume and mute, which change only what you hear while editing, never the export.
 
 **Required checks:**
 - Unit tests on the edit model cover every operation and its undo, including trims at the first and last frame.
@@ -180,7 +180,8 @@ Its own plan first. Expected contents:
 - speed changes;
 - preview copies for 4K (Digital Ghosts);
 - WebM/AV1 and ProRes export;
-- possibly a command line that renders a project.
+- possibly a command line that renders a project;
+- **(added)** mixing for sound and picture: see [Mixing and envelopes](#mixing-and-envelopes).
 
 ## Phase 3: colour and captions
 
@@ -209,6 +210,20 @@ Added 2026-11-22 at the owner's request. Dragging is the main way to work:
 - Dropping never covers anything: later clips move along to make room.
 
 Every drag has a keyboard way to do the same thing (build prompt, rule 9). The app keeps its own look, built on BC6's themes.
+
+## Mixing and envelopes
+
+Added 2026-11-22 at the owner's request, after stop 1c (the preview sounded louder than expected). The details and questions are in [docs/Plan_Mixing.md](Plan_Mixing.md), which needs its own "go".
+
+- **A mixer:** a level for each track and a master level, with meters showing how loud the sound is, in decibels, so it's clear when it's too loud (clipping).
+- **Envelopes:** lines drawn on a clip or track, with points you drag up and down, for:
+  - sound: volume and pan (left and right);
+  - picture: opacity (how see-through it is, the "composite" level);
+  - fades in and out, for sound and picture, by dragging the handles on a clip's top corners.
+- **Compositing:** with several video tracks (Phase 2), how a track's picture is laid over the ones below: opacity, and blend modes such as add, multiply and screen.
+- **Other mixing:** mute and solo for each track, normalizing a clip's sound, and sound effects later (EQ, compressor), decided in the plan.
+- **The same in the export:** whatever the mixer and envelopes do in the preview, the export does exactly.
+- **Every drag has a keyboard way**, and every change can be undone.
 
 ## Working well on AMD
 

@@ -325,7 +325,7 @@ summary { cursor: pointer; }
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) minmax(5rem, 22%);
+  grid-template-rows: auto minmax(12rem, 1fr) auto;
 }
 .pp-editor-head {
   display: flex;
@@ -444,20 +444,95 @@ summary { cursor: pointer; }
   background: var(--pp-bg);
   overflow: hidden;
 }
+.pp-screen-area[hidden] { display: none; }
 .pp-preview-canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
 .pp-screen-area[data-ready='false'] .pp-preview-canvas { visibility: hidden; }
 .pp-preview-empty { position: absolute; inset: auto 1rem; text-align: center; margin: 0; }
+.pp-preview-note { margin: 0; }
 .pp-scrub { width: 100%; accent-color: var(--pp-accent); }
 .pp-transport { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
 .pp-play { border-color: var(--pp-border-strong); }
 .pp-timecode { font-variant-numeric: tabular-nums; margin-left: 0.5rem; }
+.pp-volume { display: inline-flex; align-items: center; gap: 0.25rem; margin-left: auto; }
+.pp-volume-slider { width: 7rem; accent-color: var(--pp-accent); }
+.pp-volume-value { min-width: 3.5em; font-variant-numeric: tabular-nums; }
 
+.pp-segmented { display: inline-flex; border: 1px solid var(--pp-border-strong); border-radius: 6px; overflow: hidden; flex: none; }
+.pp-segment { padding: 0.25rem 0.7rem; border: 0; background: transparent; color: var(--pp-text); cursor: pointer; }
+.pp-segment + .pp-segment { border-left: 1px solid var(--pp-border-strong); }
+.pp-segment[aria-pressed='true'] { background: var(--pp-accent); color: var(--pp-on-accent); font-weight: 600; }
+.pp-segment:disabled { color: var(--pp-muted); cursor: default; }
+
+/* The timeline. Its heights match RULER_H, VIDEO_H and AUDIO_H in Timeline.tsx. */
 .pp-timeline-area {
   border-top: 1px solid var(--pp-border);
-  padding: 0.75rem 1rem;
   background: var(--pp-surface);
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
+.pp-tl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; padding: 0.35rem 0.75rem; border-bottom: 1px solid var(--pp-border); }
+.pp-tl-sep { width: 1px; align-self: stretch; margin: 0 0.35rem; background: var(--pp-border); }
+.pp-tl-grow { flex: 1; }
+.pp-tl-body { display: flex; min-width: 0; }
+.pp-tl-heads { flex: none; width: 5.5rem; border-right: 1px solid var(--pp-border); }
+.pp-tl-head { display: flex; align-items: center; gap: 0.35rem; padding: 0 0.5rem; border-top: 1px solid var(--pp-border); color: var(--pp-muted); }
+.pp-tl-scroll { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; }
+.pp-tl-content { position: relative; height: 144px; touch-action: none; user-select: none; cursor: default; }
+.pp-ruler { position: absolute; left: 0; right: 0; top: 0; border-bottom: 1px solid var(--pp-border-strong); cursor: ew-resize; overflow: hidden; }
+.pp-ruler-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding: 0.3rem 0 0 0.3rem;
+  border-left: 1px solid var(--pp-border-strong);
+  color: var(--pp-muted);
+  font-size: 0.95rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.pp-tl-track { position: absolute; left: 0; right: 0; border-bottom: 1px solid var(--pp-border); }
+.pp-clip {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 2px;
+  padding: 0 0.35rem;
+  border: 1px solid var(--pp-accent);
+  border-radius: 4px;
+  background: var(--pp-bg);
+  color: var(--pp-text);
+  overflow: hidden;
+  cursor: grab;
+}
+.pp-clip[data-kind='audio'] { border-color: var(--pp-secondary); }
+.pp-clip::before, .pp-clip::after { content: ''; position: absolute; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
+.pp-clip::before { left: 0; }
+.pp-clip::after { right: 0; }
+.pp-clip[data-selected='true'] { outline: 2px solid var(--pp-focus); outline-offset: 1px; }
+.pp-clip[data-offline='true'] { border-color: var(--pp-warning); border-style: dashed; }
+.pp-clip:focus-visible { outline: 3px solid var(--pp-focus); outline-offset: 2px; }
+.pp-clip-thumb { height: 100%; flex: none; pointer-events: none; }
+.pp-clip-name { position: relative; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.pp-clip .pp-icon { position: relative; flex: none; color: var(--pp-muted); }
+.pp-clip-wave { position: absolute; left: 0; top: 2px; width: 100%; height: calc(100% - 4px); color: var(--pp-secondary); opacity: 0.8; pointer-events: none; }
+.pp-clip-floating { opacity: 0.6; pointer-events: none; z-index: 2; }
+.pp-clip-ghost { position: absolute; top: 4px; bottom: 4px; border: 2px dashed var(--pp-focus); border-radius: 4px; pointer-events: none; z-index: 1; }
+.pp-drop-line { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: var(--pp-focus); pointer-events: none; }
+.pp-snap-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--pp-warning); pointer-events: none; z-index: 3; }
+.pp-tl-box { position: absolute; border: 1px dashed var(--pp-focus); pointer-events: none; z-index: 3; }
+.pp-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--pp-accent); pointer-events: none; z-index: 4; }
+.pp-playhead-grip { position: absolute; top: 0; left: -6px; width: 14px; height: 10px; background: var(--pp-accent); border-radius: 0 0 7px 7px; }
+.pp-tl-empty { position: absolute; top: 44px; margin: 0; max-width: 40rem; pointer-events: none; }
+
+.pp-shortcuts { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.pp-shortcuts th, .pp-shortcuts td { text-align: left; vertical-align: top; padding: 0.3rem 0.75rem 0.3rem 0; border-bottom: 1px solid var(--pp-border); }
+.pp-shortcuts th { font-weight: 600; width: 40%; }
 
 .pp-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0; }
 .pp-facts dt { color: var(--pp-muted); }

@@ -23,14 +23,22 @@ export function buildMenu(win: BrowserWindow): void {
     {
       label: '&Edit',
       submenu: [
+        // Undo, redo and select all are handled by the window, so that in a text box they act on
+        // the text, and elsewhere on the timeline. The shortcuts are shown here, not registered.
+        { label: '&Undo', accelerator: 'CmdOrCtrl+Z', registerAccelerator: false, click: send('undo') },
+        { label: '&Redo', accelerator: 'CmdOrCtrl+Y', registerAccelerator: false, click: send('redo') },
+        { type: 'separator' },
+        { label: 'Cu&t', role: 'cut' },
         { label: '&Copy', role: 'copy' },
         { label: '&Paste', role: 'paste' },
-        { label: 'Select &all', role: 'selectAll' },
       ],
     },
     {
       label: '&Help',
-      submenu: [{ label: '&About PixelPhantΩ Studio', click: send('show-about') }],
+      submenu: [
+        { label: '&Keyboard shortcuts', accelerator: 'F1', click: send('show-shortcuts') },
+        { label: '&About PixelPhantΩ Studio', click: send('show-about') },
+      ],
     },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));

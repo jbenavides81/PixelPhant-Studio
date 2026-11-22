@@ -4,7 +4,38 @@ const api = window.pixelphant;
 /** The app's own drag type: a JSON list of file paths (from the Explorer tab). */
 export const PATHS_TYPE = 'application/x-pixelphant-paths';
 
+/** Project media dragged from the Project media list: a JSON list of media ids. */
+export const MEDIA_TYPE = 'application/x-pixelphant-media';
+
+/**
+ * What the app itself is dragging right now. A drop target can't read a drag's data until the
+ * drop, but the timeline wants to show where the clips will land while you drag.
+ */
+export let dragging: { mediaIds?: string[]; paths?: string[] } | null = null;
+document.addEventListener('dragend', () => (dragging = null));
+document.addEventListener('drop', () => setTimeout(() => (dragging = null)));
+
+export function setDraggedMedia(event: React.DragEvent, ids: string[]): void {
+  event.dataTransfer.setData(MEDIA_TYPE, JSON.stringify(ids));
+  event.dataTransfer.effectAllowed = 'copy';
+  dragging = { mediaIds: ids };
+}
+
+export function carriesMedia(event: React.DragEvent): boolean {
+  return [...event.dataTransfer.types].includes(MEDIA_TYPE);
+}
+
+export function droppedMedia(event: React.DragEvent): string[] {
+  try {
+    const list = JSON.parse(event.dataTransfer.getData(MEDIA_TYPE) || '[]');
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 export function setDraggedPaths(event: React.DragEvent, paths: string[]): void {
+  dragging = { paths };
   event.dataTransfer.setData(PATHS_TYPE, JSON.stringify(paths));
   event.dataTransfer.setData('text/plain', paths.join('\n'));
   event.dataTransfer.effectAllowed = 'copy';

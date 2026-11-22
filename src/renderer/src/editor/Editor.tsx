@@ -7,7 +7,11 @@ import { Icon } from '../components/Icon';
 import { carriesFiles, droppedPaths } from './drag';
 import { ExplorerPanel } from './ExplorerPanel';
 import { MediaPanel } from './MediaPanel';
-import { Preview, type PreviewHandle, type PreviewSource } from './Preview';
+import { allClips, deleteClips, insertMedia } from '../../../shared/timeline';
+import type { Update } from '../App';
+import type { TimelineState } from '../media/timelinePlayer';
+import { Preview, type PreviewHandle, type PreviewMode, type PreviewSource, type Transport } from './Preview';
+import { Timeline, type TimelineControls } from './Timeline';
 import { useProjectMedia, type ImportReport } from './useProjectMedia';
 
 const api = window.pixelphant;
@@ -27,9 +31,17 @@ export function Editor({
   path,
   unsaved,
   explorerFolder,
+  previewVolume,
+  previewMuted,
+  onPreviewVolume,
   importRequests,
   cacheGeneration,
   update,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+  onShortcuts,
   onSave,
   onMessage,
 }: {
@@ -39,11 +51,19 @@ export function Editor({
   path: string | null;
   unsaved: boolean;
   explorerFolder: string;
+  previewVolume: number;
+  previewMuted: boolean;
+  onPreviewVolume: (change: { previewVolume?: number; previewMuted?: boolean }) => void;
   /** Bumped by File > Import media. */
   importRequests: number;
   /** Bumped when the cache is cleared. */
   cacheGeneration: number;
-  update: (change: (p: Project) => Project, note?: string) => void;
+  update: Update;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  onShortcuts: () => void;
   onSave: () => void;
   onMessage: (m: EditorMessage | null) => void;
 }) {
@@ -52,14 +72,27 @@ export function Editor({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tabDrop, setTabDrop] = useState(false);
   const [confirm, setConfirm] = useState<{ item: MediaItem; path: string; why: 'different' | 'changed' } | null>(null);
-  const handle = useMemo<PreviewHandle>(() => ({ player: null }), []);
+  const handle = useMemo<PreviewHandle>(() => ({ player: null, timeline: null }), []);
+  const [mode, setMode] = useState<PreviewMode>('timeline');
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const [tl, setTl] = useState<TimelineState | null>(null);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   // Leaving the editor pauses playback.
   useEffect(() => {
-    if (!visible) handle.player?.pause();
+    if (!visible) {
+      handle.player?.pause();
+      handle.timeline?.pause();
+    }
   }, [visible, handle]);
   const media = useProjectMedia(project, path, update, cacheGeneration);
+  const readyKey = Object.entries(media.views)
+    .filter(([, v]) => v.state === 'ready')
+    .map(([id]) => id)
+    .sort()
+    .join('|');
+  const readyMedia = useMemo(() => new Set(readyKey ? readyKey.split('|') : []), [readyKey]);
 
   const report = useCallback(
     (r: ImportReport) => {
@@ -93,6 +126,7 @@ export function Editor({
 
   const showItem = (item: MediaItem) => {
     setSelectedId(item.id);
+    setMode('file');
     setPreview({ path: item.path, name: fileName(item.path), kind: item.kind, inProject: true, wave: media.views[item.id]?.wave ?? null });
   };
 
@@ -100,6 +134,7 @@ export function Editor({
     if (entry.kind !== 'video' && entry.kind !== 'audio' && entry.kind !== 'image') return;
     const item = findByPath(project, entry.path);
     setSelectedId(item?.id ?? null);
+    setMode('file');
     setPreview({ path: entry.path, name: entry.name, kind: entry.kind, inProject: !!item });
   };
 
@@ -120,26 +155,40 @@ export function Editor({
     }
   };
 
-  const remove = (item: MediaItem) => {
-    if (!media.remove(item.id)) return;
+  const [removing, setRemoving] = useState<{ item: MediaItem; clips: number } | null>(null);
+
+  /** Removes a file from the project; if clips use it, asks first, then removes those too. */
+  const remove = (item: MediaItem, withClips = false) => {
+    const used = clipsUsing(project, item.id);
+    if (used > 0 && !withClips) return setRemoving({ item, clips: used });
+    if (used > 0) {
+      // One edit, so one Ctrl+Z puts the file and its clips back.
+      update((p) => {
+        const q = deleteClips(p, allClips(p).filter((c) => c.media === item.id).map((c) => c.id));
+        return { ...q, media: q.media.filter((m) => m.id !== item.id) };
+      });
+    } else if (!media.remove(item.id)) return;
     if (selectedId === item.id) {
       setSelectedId(null);
       setPreview(null);
     }
-    onMessage({ text: `Removed ${fileName(item.path)} from the project. The file itself hasn't been touched.` });
+    onMessage({
+      text: `Removed ${fileName(item.path)} from the project${used ? `, and its ${used === 1 ? 'clip' : `${used} clips`} from the timeline` : ''}. The file itself hasn't been touched.${used ? ' Ctrl+Z puts them back.' : ''}`,
+    });
   };
 
   // Player keys: Space, J/K/L, arrows, Home/End, as in other editors: they work wherever the
-  // focus is, except while typing, in a dialog, or in the Explorer's list (which uses Enter and
-  // the arrows itself). Buttons still work with Enter.
+  // focus is, except while typing or in a dialog. In the Explorer's list, the arrows, Home and End
+  // move through the list; Space and J/K/L still play. Buttons still work with Enter.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!visibleRef.current) return;
       const t = e.target as HTMLElement;
-      if (t.closest('input, select, textarea, .pp-explorer-list, [role="dialog"]') || e.ctrlKey || e.altKey || e.metaKey) return;
-      const p = handle.player;
+      if (t.closest('input, select, textarea, [role="dialog"]') || e.ctrlKey || e.altKey || e.metaKey) return;
+      const p: Transport | null = modeRef.current === 'timeline' ? handle.timeline : handle.player;
       if (!p) return;
       const k = e.key.toLowerCase();
+      if (t.closest('.pp-explorer-list') && (k.startsWith('arrow') || k === 'home' || k === 'end')) return;
       if (k === ' ') p.toggle();
       else if (k === 'j' || k === 'k' || k === 'l') p.shuttle(k);
       else if (k === 'arrowleft') p.stepFrame(-1);
@@ -152,6 +201,42 @@ export function Editor({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [handle]);
+
+  const activateTimeline = useCallback(() => setMode('timeline'), []);
+
+  const controls = useMemo<TimelineControls>(
+    () => ({
+      frame: tl?.frame ?? 0,
+      seek: (frame) => {
+        setMode('timeline');
+        handle.timeline?.seekFrame(frame);
+      },
+      preview: (p, frame) => {
+        setMode('timeline');
+        handle.timeline?.showPreview(p, frame);
+      },
+      endPreview: () => handle.timeline?.endPreview(),
+    }),
+    [tl?.frame, handle],
+  );
+
+  /** Files dropped on the timeline: added to Project media (if they're new) and placed, in one step. */
+  const dropOnTimeline = useCallback(
+    async (paths: string[], frame: number) => {
+      const fresh = paths.filter((p) => !findByPath(project, p));
+      let placedAt = frame;
+      const r = await media.importPaths(fresh, (q) => {
+        const ids = paths.map((p) => findByPath(q, p)?.id).filter((id): id is string => !!id);
+        const placed = insertMedia(q, ids, frame);
+        placedAt = placed.at;
+        return placed.project;
+      });
+      report(r);
+      setMode('timeline');
+      handle.timeline?.seekFrame(placedAt);
+    },
+    [project, media, report, handle],
+  );
 
   const s = project.settings;
   const preset = presetOf(s);
@@ -273,13 +358,64 @@ export function Editor({
           </ExplorerTab>
         </section>
 
-        <Preview source={preview} onAdd={(p) => void addPaths([p])} handle={handle} />
+        <Preview
+          mode={mode}
+          onMode={setMode}
+          source={preview}
+          project={project}
+          readyMedia={readyMedia}
+          onAdd={(p) => void addPaths([p])}
+          handle={handle}
+          onTimelineState={setTl}
+          volume={previewVolume}
+          muted={previewMuted}
+          onVolume={onPreviewVolume}
+        />
       </div>
 
-      <section className="pp-timeline-area" aria-label="Timeline" data-testid="timeline-area">
-        <p className="pp-muted">The timeline comes in the next version. You'll drag clips here from Project media, the Explorer tab or File Explorer.</p>
-      </section>
+      <Timeline
+        visible={visible}
+        project={project}
+        views={media.views}
+        update={update}
+        controls={controls}
+        playing={mode === 'timeline' && (tl?.rate ?? 0) !== 0}
+        selectedMediaId={selectedId && project.media.some((m) => m.id === selectedId) ? selectedId : null}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={onUndo}
+        onRedo={onRedo}
+        onShortcuts={onShortcuts}
+        onActivate={activateTimeline}
+        onDropPaths={(paths, frame) => void dropOnTimeline(paths, frame)}
+        onMessage={(text) => onMessage({ text })}
+      />
 
+      {removing && (
+        <Dialog title="Remove this file and its clips?" onCancel={() => setRemoving(null)} testId="remove-dialog">
+          <p>
+            {fileName(removing.item.path)} is used by {removing.clips === 1 ? '1 clip' : `${removing.clips} clips`} on the timeline. Removing it from the project
+            takes {removing.clips === 1 ? 'that clip' : 'those clips'} off the timeline too, leaving gaps.
+          </p>
+          <p className="pp-muted">The file itself isn't touched. Ctrl+Z undoes this.</p>
+          <div className="pp-dialog-buttons">
+            <button type="button" className="pp-button" onClick={() => setRemoving(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="pp-button pp-primary"
+              onClick={() => {
+                const r = removing;
+                setRemoving(null);
+                remove(r.item, true);
+              }}
+            >
+              Remove the file and its clips
+            </button>
+          </div>
+        </Dialog>
+      )}
       {confirm && (
         <Dialog title={confirm.why === 'changed' ? 'This file has changed' : "This isn't the same file"} onCancel={() => setConfirm(null)} testId="relink-dialog">
           <p>
@@ -310,6 +446,10 @@ export function Editor({
       )}
     </div>
   );
+}
+
+function clipsUsing(project: Project, mediaId: string): number {
+  return allClips(project).filter((c) => c.media === mediaId).length;
 }
 
 function ExplorerTab({ show, children }: { show: boolean; children: React.ReactNode }) {

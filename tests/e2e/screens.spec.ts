@@ -5,10 +5,10 @@ import { expect, test } from '@playwright/test';
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { THEME_CHOICES } from '../../src/shared/themes';
-import { answerDialogs, choose, FIXTURES, goTo, importFiles, launch, newProject, SCREENS, setTheme, tempDir } from './helpers';
+import { answerDialogs, choose, FIXTURES, goTo, importFiles, launch, menu, newProject, SCREENS, setTheme, tempDir } from './helpers';
 
 const SCREEN_NAMES = ['Start', 'Project', 'Settings', 'About'] as const;
-const COLUMNS = SCREEN_NAMES.length + 3; // plus the Explorer tab, the New project dialog and a message
+const COLUMNS = SCREEN_NAMES.length + 4; // plus the Explorer tab, the shortcuts list, the New project dialog and a message
 
 test('screenshots of every screen in every theme', async ({}, info) => {
   test.setTimeout(300_000);
@@ -27,10 +27,17 @@ test('screenshots of every screen in every theme', async ({}, info) => {
   await importFiles(app, win, ['a-1080p30.mp4', 'd-4k30.mp4', 'g-tone.wav', 'i-still.png'].map((n) => path.join(FIXTURES, n)));
   await expect(win.getByTestId('media-list').getByTestId('thumb')).toHaveCount(3, { timeout: 30_000 });
   await expect(win.getByTestId('media-list').getByTestId('wave')).toHaveCount(1, { timeout: 30_000 });
-  await win.getByTestId('media-list').locator('[data-name="a-1080p30.mp4"]').getByRole('button').first().click();
-  await expect(win.getByTestId('preview-screen')).toHaveAttribute('data-ready', 'true');
-  await win.keyboard.press('ArrowRight');
+  // Clips on the timeline: a video with its sound, a picture, and a sound file; one selected.
+  const row = (n: string) => win.getByTestId('media-list').locator(`[data-name="${n}"]`).locator('.pp-media-main');
+  const tl = win.getByTestId('timeline');
+  await row('a-1080p30.mp4').dragTo(tl, { targetPosition: { x: 1, y: 60 } });
+  await row('i-still.png').dragTo(tl, { targetPosition: { x: 600, y: 60 } });
+  await row('g-tone.wav').dragTo(tl, { targetPosition: { x: 760, y: 110 } });
+  await expect(tl.getByTestId('clip')).toHaveCount(4);
   await win.getByTestId('message').getByRole('button', { name: 'Dismiss the message' }).click();
+  await tl.locator('[data-testid="clip"][data-name="i-still.png"]').click();
+  await win.getByLabel('Position').fill('100');
+  await expect(win.getByTestId('timeline-screen')).toHaveAttribute('data-frame', '100');
   await win.getByRole('tab', { name: 'Explorer' }).click();
   await expect(win.getByTestId('explorer-folder')).not.toHaveText('');
   await win.getByRole('tab', { name: /Project media/ }).click();
@@ -51,6 +58,13 @@ test('screenshots of every screen in every theme', async ({}, info) => {
     shots.push({ theme, screen: 'explorer', png: explorerShot });
     writeFileSync(path.join(SCREENS, `${theme}-explorer.png`), explorerShot);
     await win.getByRole('tab', { name: /Project media/ }).click();
+    // The keyboard shortcuts.
+    await menu(app, 'show-shortcuts');
+    await expect(win.getByTestId('shortcuts-dialog')).toBeVisible();
+    const keysShot = await win.screenshot();
+    shots.push({ theme, screen: 'shortcuts', png: keysShot });
+    writeFileSync(path.join(SCREENS, `${theme}-shortcuts.png`), keysShot);
+    await win.keyboard.press('Escape');
     // The New project dialog (after "Continue without saving").
     await answerDialogs(app, { messageResponse: 0 });
     await goTo(win, 'Start');

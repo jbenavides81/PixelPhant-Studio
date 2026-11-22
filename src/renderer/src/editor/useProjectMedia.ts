@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fileName, kindOf, type FileFacts } from '../../../shared/media';
 import type { Project } from '../../../shared/project';
+import type { Update } from '../App';
 import { findByPath, folderOf, isUsed, nextMediaId, resolveRelative, samePath, stateOf, type MediaItem, type MediaState } from '../../../shared/projectMedia';
 import { mediaEntry, probe } from '../media/probe';
 import { thumbnail, waveform } from '../media/thumbs';
@@ -25,7 +26,7 @@ export interface ImportReport {
 export function useProjectMedia(
   project: Project,
   projectPath: string | null,
-  update: (change: (p: Project) => Project, note?: string) => void,
+  update: Update,
   /** Bumped when the cache is cleared: thumbnails and waveforms are made again. */
   cacheGeneration = 0,
 ) {
@@ -68,6 +69,8 @@ export function useProjectMedia(
       update(
         (q) => ({ ...q, media: q.media.map((m) => (moved.find((x) => x.id === m.id) ? { ...m, path: moved.find((x) => x.id === m.id)!.path } : m)) }),
         `Found ${moved.length === 1 ? '1 file' : `${moved.length} files`} in the project's folder, where ${moved.length === 1 ? 'it' : 'they'} had moved with the project.`,
+        // Not an undo step: it only brings the paths up to date.
+        { history: false },
       );
     }
     for (const m of p.media) {
@@ -89,9 +92,13 @@ export function useProjectMedia(
     void check();
   }, [cacheGeneration]); // Only when the cache is cleared.
 
-  /** Adds files to the project. Files already in it, and files that can't be read, are listed as skipped. */
+  /**
+   * Adds files to the project. Files already in it, and files that can't be read, are listed as
+   * skipped. `then` can make more of the same edit (placing the files on the timeline), so it's
+   * one undo step.
+   */
   const importPaths = useCallback(
-    async (paths: string[]): Promise<ImportReport> => {
+    async (paths: string[], then?: (q: Project, added: MediaItem[]) => Project): Promise<ImportReport> => {
       const report: ImportReport = { added: [], skipped: [] };
       const unique = paths.filter((p, i) => paths.findIndex((q) => samePath(p, q)) === i);
       const added: MediaItem[] = [];
@@ -126,8 +133,11 @@ export function useProjectMedia(
         report.added.push(name);
       }
       setBusy(null);
-      if (added.length > 0) {
-        update((q) => ({ ...q, media: [...q.media, ...added] }));
+      if (added.length > 0 || then) {
+        update((q) => {
+          const next = added.length ? { ...q, media: [...q.media, ...added] } : q;
+          return then ? then(next, added) : next;
+        });
         for (const item of added) {
           setView(item.id, { state: 'ready' });
           decorate(item);

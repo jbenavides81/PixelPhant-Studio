@@ -38,6 +38,17 @@ export const PATHS = {
   toEnd: [{ d: 'M50 12 V52' }, { d: 'M12 14 L42 32 L12 50 Z', fill: true }],
   warning: [{ d: 'M32 8 L58 54 H6 Z' }, { d: 'M32 24 V38' }, { d: 'M32 46 V47' }],
   find: [{ d: circle(27, 27, 15) }, { d: 'M38 38 L54 54' }],
+  split: [{ d: 'M32 6 V58' }, { d: 'M8 20 H24 V44 H8' }, { d: 'M56 20 H40 V44 H56' }],
+  undo: [{ d: 'M22 14 L10 26 L22 38' }, { d: 'M10 26 H40 A14 14 0 0 1 40 54 H26' }],
+  redo: [{ d: 'M42 14 L54 26 L42 38' }, { d: 'M54 26 H24 A14 14 0 0 0 24 54 H38' }],
+  zoomIn: [{ d: circle(27, 27, 15) }, { d: 'M38 38 L54 54' }, { d: 'M20 27 H34 M27 20 V34' }],
+  zoomOut: [{ d: circle(27, 27, 15) }, { d: 'M38 38 L54 54' }, { d: 'M20 27 H34' }],
+  fit: [{ d: 'M8 32 H56' }, { d: 'M18 22 L8 32 L18 42' }, { d: 'M46 22 L56 32 L46 42' }],
+  snap: [{ d: 'M16 10 V34 A16 16 0 0 0 48 34 V10' }, { d: 'M28 10 V34 A4 4 0 0 0 36 34 V10' }, { d: 'M16 18 H28 M36 18 H48' }],
+  link: [{ d: 'M28 22 H18 A10 10 0 0 0 18 42 H28' }, { d: 'M36 22 H46 A10 10 0 0 1 46 42 H36' }, { d: 'M24 32 H40' }],
+  volume: [{ d: 'M8 24 H18 L32 12 V52 L18 40 H8 Z' }, { d: 'M40 24 A10 10 0 0 1 40 40' }, { d: 'M46 16 A20 20 0 0 1 46 48' }],
+  muted: [{ d: 'M8 24 H18 L32 12 V52 L18 40 H8 Z' }, { d: 'M40 24 L56 40 M56 24 L40 40' }],
+  keyboard: [{ d: 'M6 18 H58 V46 H6 Z' }, { d: 'M14 26 H16 M22 26 H24 M30 26 H32 M38 26 H40 M46 26 H48 M14 32 H16 M46 32 H48 M20 39 H44' }],
 } satisfies Record<string, IconShape[]>;
 
 export type IconName = keyof typeof PATHS;

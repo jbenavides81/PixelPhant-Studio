@@ -35,7 +35,30 @@ export interface PlayerState {
 const EMPTY: PlayerState = { path: null, ready: false, kind: null, time: 0, duration: 0, rate: 0, fps: 30, frame: 0, dropped: 0, shown: 0, hardware: false, error: null };
 
 let sharedAudio: AudioContext | null = null;
-const audioContext = () => (sharedAudio ??= new AudioContext({ latencyHint: 'playback' }));
+/** The one sound device connection, shared by both players. */
+export const audioContext = () => (sharedAudio ??= new AudioContext({ latencyHint: 'playback' }));
+
+let output: GainNode | null = null;
+/** Where both players send their sound: the preview volume, then the speakers. Never used by the export. */
+export function previewOutput(): GainNode {
+  if (!output) {
+    const ctx = audioContext();
+    output = ctx.createGain();
+    output.connect(ctx.destination);
+  }
+  return output;
+}
+
+/** Sets the preview volume: smoothly while sound plays, so it doesn't click; at once otherwise. */
+export function setPreviewGain(gain: number) {
+  const out = previewOutput();
+  if (out.context.state === 'running') {
+    out.gain.setTargetAtTime(gain, out.context.currentTime, 0.015);
+  } else {
+    out.gain.cancelScheduledValues(0);
+    out.gain.value = gain;
+  }
+}
 
 export class Player {
   private state: PlayerState = { ...EMPTY };
@@ -347,7 +370,7 @@ export class Player {
       if (gen !== this.generation) break;
       const node = ctx.createBufferSource();
       node.buffer = buffer;
-      node.connect(ctx.destination);
+      node.connect(previewOutput());
       const when = startAt + (timestamp - from);
       if (when >= ctx.currentTime) node.start(when);
       else if (when + buffer.duration > ctx.currentTime) node.start(ctx.currentTime, ctx.currentTime - when);

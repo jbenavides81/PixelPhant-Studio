@@ -4,7 +4,7 @@ import { frameRateText, type Project } from '../../../shared/project';
 import { isUsed, type MediaItem } from '../../../shared/projectMedia';
 import { Icon } from '../components/Icon';
 import { codecName } from '../media/probe';
-import { carriesFiles, droppedPaths } from './drag';
+import { carriesFiles, droppedPaths, setDraggedMedia } from './drag';
 import type { MediaView } from './useProjectMedia';
 
 export function MediaPanel({
@@ -120,7 +120,17 @@ function MediaRow({
   details.push(sizeText(item.size));
   return (
     <li className="pp-media-row" data-state={state} data-selected={selected ? 'true' : undefined} data-testid="media-row" data-name={name}>
-      <button type="button" className="pp-media-main" onClick={onSelect} aria-pressed={selected} title={item.path} disabled={state !== 'ready'}>
+      <button
+        type="button"
+        className="pp-media-main"
+        onClick={onSelect}
+        aria-pressed={selected}
+        title={`${item.path}
+Drag onto the timeline, or select and press Insert.`}
+        disabled={state !== 'ready'}
+        draggable={state === 'ready'}
+        onDragStart={(e) => setDraggedMedia(e, [item.id])}
+      >
         <span className="pp-thumb">
           {item.kind === 'audio' ? <Wave peaks={view?.wave ?? null} /> : view?.thumb ? <img src={view.thumb} alt="" data-testid="thumb" /> : <Icon name={item.kind} size={32} />}
         </span>
@@ -150,8 +160,7 @@ function MediaRow({
           type="button"
           className="pp-icon-button"
           aria-label={`Remove ${name} from the project`}
-          title={used ? "It's used on the timeline, so it can't be removed" : 'Remove from the project (the file itself is not touched)'}
-          disabled={used}
+          title={used ? 'Remove from the project, and its clips from the timeline (asks first; the file itself is not touched)' : 'Remove from the project (the file itself is not touched)'}
           onClick={onRemove}
         >
           <Icon name="remove" size={18} />

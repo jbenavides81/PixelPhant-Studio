@@ -57,7 +57,10 @@ export type MenuCommand =
   | 'close-project'
   | 'import-media'
   | 'show-settings'
-  | 'show-about';
+  | 'show-about'
+  | 'undo'
+  | 'redo'
+  | 'show-shortcuts';
 
 export interface PixelPhantApi {
   appInfo(): Promise<AppInfo>;

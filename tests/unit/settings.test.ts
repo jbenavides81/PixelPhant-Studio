@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { SettingsStore } from '../../src/main/settingsStore';
-import { addRecent, applyChange, DEFAULT_SETTINGS, MAX_RECENT, removeRecent, validateSettings } from '../../src/shared/settings';
+import { addRecent, applyChange, DEFAULT_SETTINGS, MAX_RECENT, previewGain, removeRecent, validateSettings } from '../../src/shared/settings';
 
 describe('settings', () => {
   it('starts with Megalopolis, default text, recent projects on, autosave every minute and a 5 GB cache', () => {
@@ -45,6 +45,25 @@ describe('settings', () => {
     const next = applyChange(DEFAULT_SETTINGS, { theme: 'mask', recentProjects: ['C:\\sneaky.pphant'] } as never);
     expect(next.theme).toBe('mask');
     expect(next.recentProjects).toEqual([]);
+  });
+
+  it('preview volume: 100% and not muted by default, kept between 0 and 100, and remembered', () => {
+    expect(DEFAULT_SETTINGS.previewVolume).toBe(100);
+    expect(DEFAULT_SETTINGS.previewMuted).toBe(false);
+    expect(applyChange(DEFAULT_SETTINGS, { previewVolume: 40, previewMuted: true })).toMatchObject({ previewVolume: 40, previewMuted: true });
+    const { settings, problems } = validateSettings({ previewVolume: 150, previewMuted: 'yes' });
+    expect(settings.previewVolume).toBe(100);
+    expect(settings.previewMuted).toBe(false);
+    expect(problems).toEqual(['previewVolume', 'previewMuted']);
+    expect(validateSettings({ previewVolume: -1 }).settings.previewVolume).toBe(100);
+  });
+
+  it('preview gain: full at 100%, silent at 0% or muted, and a square curve between', () => {
+    expect(previewGain(100, false)).toBe(1);
+    expect(previewGain(0, false)).toBe(0);
+    expect(previewGain(100, true)).toBe(0);
+    expect(previewGain(50, false)).toBeCloseTo(0.25);
+    expect(previewGain(250, false)).toBe(1);
   });
 });
 

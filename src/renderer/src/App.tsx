@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AppInfo, MenuCommand, OpenProjectResult, RecentProject } from '../../shared/api';
 import { DEFAULT_PRESET, newProject, PROJECT_EXTENSION, PROJECT_PRESETS, projectName, type Project } from '../../shared/project';
+import { emptyHistory, record, redo as redoStep, undo as undoStep, type History } from '../../shared/history';
 import type { Settings as SettingsType, SettingsChange } from '../../shared/settings';
 import { applyAppearance, onSystemThemeChange } from './appearance';
 import { Dialog } from './components/Dialog';
@@ -9,6 +10,7 @@ import { About } from './screens/About';
 import { Editor } from './editor/Editor';
 import { forgetAll } from './media/thumbs';
 import { Settings } from './screens/Settings';
+import { Shortcuts } from './screens/Shortcuts';
 import { Start } from './screens/Start';
 
 const api = window.pixelphant;
@@ -21,8 +23,20 @@ interface OpenProject {
   session: number;
   data: Project;
   path: string | null;
-  unsaved: boolean;
+  /** The project as last saved or opened (null if never saved): any other data is unsaved. */
+  saved: Project | null;
+  history: History;
 }
+
+/** Options for a change to the project. */
+export interface UpdateOptions {
+  /** False for changes the app makes itself (like finding moved files): they aren't undo steps. */
+  history?: boolean;
+}
+
+export type Update = (change: (p: Project) => Project, note?: string, options?: UpdateOptions) => void;
+
+const isUnsaved = (p: OpenProject | null) => !!p && p.data !== p.saved;
 
 interface Message {
   text: string;
@@ -46,6 +60,7 @@ export function App() {
   const [choosingPreset, setChoosingPreset] = useState(false);
   const [importRequests, setImportRequests] = useState(0);
   const [cacheGeneration, setCacheGeneration] = useState(0);
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const projectRef = useRef<OpenProject | null>(null);
   projectRef.current = project;
 
@@ -67,8 +82,8 @@ export function App() {
   }, [settings]);
 
   useEffect(() => {
-    api.setUnsaved(project?.unsaved === true);
-  }, [project?.unsaved]);
+    api.setUnsaved(isUnsaved(project));
+  }, [project]);
 
   const changeSettings = useCallback(async (change: SettingsChange) => {
     setSettings(await api.changeSettings(change));
@@ -77,7 +92,7 @@ export function App() {
 
   /** Asks first if the open project has unsaved changes. */
   const mayReplace = useCallback(async () => {
-    if (!projectRef.current?.unsaved) return true;
+    if (!isUnsaved(projectRef.current)) return true;
     return api.confirmDiscard();
   }, []);
 
@@ -89,7 +104,7 @@ export function App() {
   const createProject = useCallback((presetId: string) => {
     const preset = PROJECT_PRESETS.find((p) => p.id === presetId) ?? DEFAULT_PRESET;
     setChoosingPreset(false);
-    setProject({ session: ++sessions, data: newProject(preset), path: null, unsaved: true });
+    setProject({ session: ++sessions, data: newProject(preset), path: null, saved: null, history: emptyHistory() });
     setMessage(null);
     setScreen('project');
   }, []);
@@ -97,7 +112,7 @@ export function App() {
   const showOpened = useCallback(async (result: OpenProjectResult) => {
     setRecent(await api.recentProjects());
     if (result.ok) {
-      setProject({ session: ++sessions, data: result.project, path: result.path, unsaved: false });
+      setProject({ session: ++sessions, data: result.project, path: result.path, saved: result.project, history: emptyHistory() });
       setMessage(null);
       setScreen('project');
     } else if (result.reason !== 'cancelled') {
@@ -123,7 +138,9 @@ export function App() {
     if (!current) return;
     const result = await api.saveProject({ project: current.data, path: current.path, saveAs });
     if (result.ok) {
-      setProject((p) => (p && p.data === current.data ? { ...p, data: result.project, path: result.path, unsaved: false } : p && { ...p, path: result.path }));
+      // The saved copy has the media paths relative to the new place: that's now the project. It
+      // replaces the current data in place, so undo steps still lead back from it.
+      setProject((p) => (p && p.data === current.data ? { ...p, data: result.project, path: result.path, saved: result.project } : p && { ...p, path: result.path }));
       setMessage({ text: `Saved ${projectName(result.path)}.` });
       setRecent(await api.recentProjects());
     } else if (result.reason === 'failed') {
@@ -138,10 +155,45 @@ export function App() {
   }, [mayReplace]);
 
   /** Every change to the open project goes through here. */
-  const update = useCallback((change: (p: Project) => Project, note?: string) => {
-    setProject((p) => p && { ...p, unsaved: true, data: change(p.data) });
+  const update = useCallback<Update>((change, note, options) => {
+    setProject((p) => {
+      if (!p) return p;
+      const data = change(p.data);
+      if (data === p.data) return p;
+      return { ...p, data, history: options?.history === false ? p.history : record(p.history, p.data) };
+    });
     if (note) setMessage({ text: note });
   }, []);
+
+  const undo = useCallback(() => {
+    setProject((p) => {
+      const step = p && undoStep(p.history, p.data);
+      return step ? { ...p!, data: step.project, history: step.history } : p;
+    });
+  }, []);
+
+  const redo = useCallback(() => {
+    setProject((p) => {
+      const step = p && redoStep(p.history, p.data);
+      return step ? { ...p!, data: step.project, history: step.history } : p;
+    });
+  }, []);
+
+  // Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z undo and redo project edits, except in a text box, where
+  // they act on the text as usual.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k !== 'z' && k !== 'y') return;
+      if ((e.target as HTMLElement).closest('input[type="text"], input[type="search"], textarea, [role="dialog"]')) return;
+      e.preventDefault();
+      if (k === 'y' || e.shiftKey) redo();
+      else undo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo, redo]);
 
   const importMedia = useCallback(() => {
     if (!projectRef.current) {
@@ -163,8 +215,11 @@ export function App() {
         else if (command === 'import-media') importMedia();
         else if (command === 'show-settings') setScreen('settings');
         else if (command === 'show-about') setScreen('about');
+        else if (command === 'undo') undo();
+        else if (command === 'redo') redo();
+        else if (command === 'show-shortcuts') setShowShortcuts(true);
       }),
-    [startNew, open, save, close, importMedia],
+    [startNew, open, save, close, importMedia, undo, redo],
   );
 
   // Drops the editor doesn't take itself: a project file opens; media needs a project first.
@@ -251,8 +306,16 @@ export function App() {
             project={project.data}
             name={projectName(project.path)}
             path={project.path}
-            unsaved={project.unsaved}
+            unsaved={isUnsaved(project)}
+            canUndo={project.history.past.length > 0}
+            canRedo={project.history.future.length > 0}
+            onUndo={undo}
+            onRedo={redo}
+            onShortcuts={() => setShowShortcuts(true)}
             explorerFolder={settings.explorerFolder}
+            previewVolume={settings.previewVolume}
+            previewMuted={settings.previewMuted}
+            onPreviewVolume={(c) => void changeSettings(c)}
             importRequests={importRequests}
             cacheGeneration={cacheGeneration}
             update={update}
@@ -275,6 +338,7 @@ export function App() {
         {screen === 'about' && <About version={info.version} trial={info.trial} />}
       </main>
 
+      {showShortcuts && <Shortcuts onClose={() => setShowShortcuts(false)} />}
       {choosingPreset && <NewProjectDialog onCreate={createProject} onCancel={() => setChoosingPreset(false)} />}
     </div>
   );

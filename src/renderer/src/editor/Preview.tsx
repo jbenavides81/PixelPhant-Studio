@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { timecode, type MediaKind } from '../../../shared/media';
+import type { Project } from '../../../shared/project';
 import { Icon } from '../components/Icon';
-import { Player, type PlayerState } from '../media/player';
+import { previewGain } from '../../../shared/settings';
+import { Player, setPreviewGain, type PlayerState } from '../media/player';
+import { TimelinePlayer, type TimelineState } from '../media/timelinePlayer';
 
 export interface PreviewSource {
   path: string;
@@ -12,28 +15,96 @@ export interface PreviewSource {
   wave?: Uint8Array | null;
 }
 
-export interface PreviewHandle {
-  player: Player | null;
+/** What the preview is showing: the timeline, or one file. */
+export type PreviewMode = 'timeline' | 'file';
+
+/** The controls both players share (Space, J/K/L, arrows, Home, End). */
+export interface Transport {
+  toggle(): void;
+  shuttle(key: 'j' | 'k' | 'l'): void;
+  stepFrame(direction: 1 | -1): void;
+  goToStart(): void;
+  goToEnd(): void;
+  pause(): void;
 }
 
-/** The preview: one file at a time in stop 1b; the timeline in stop 1c. */
-export function Preview({ source, onAdd, handle }: { source: PreviewSource | null; onAdd: (path: string) => void; handle: PreviewHandle }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
+export interface PreviewHandle {
+  player: Player | null;
+  timeline: TimelinePlayer | null;
+}
+
+/**
+ * The preview: the timeline, or one file from Project media or the Explorer tab. Clicking a
+ * file shows it; using the timeline switches back to it.
+ */
+export function Preview({
+  mode,
+  onMode,
+  source,
+  project,
+  readyMedia,
+  onAdd,
+  handle,
+  onTimelineState,
+  volume,
+  muted,
+  onVolume,
+}: {
+  mode: PreviewMode;
+  onMode: (m: PreviewMode) => void;
+  source: PreviewSource | null;
+  project: Project;
+  /** Media that can be played now (not offline or changed). */
+  readyMedia: Set<string>;
+  onAdd: (path: string) => void;
+  handle: PreviewHandle;
+  onTimelineState: (s: TimelineState) => void;
+  /** The preview volume (0 to 100) and mute, from Settings. Never changes the export. */
+  volume: number;
+  muted: boolean;
+  onVolume: (change: { previewVolume?: number; previewMuted?: boolean }) => void;
+}) {
+  const fileCanvas = useRef<HTMLCanvasElement>(null);
+  const timelineCanvas = useRef<HTMLCanvasElement>(null);
   const [state, setState] = useState<PlayerState | null>(null);
+  const [tl, setTl] = useState<TimelineState | null>(null);
   const player = useRef<Player | null>(null);
+  const timeline = useRef<TimelinePlayer | null>(null);
   const [scrub, setScrub] = useState<number | null>(null);
+  const reportTl = useRef(onTimelineState);
+  reportTl.current = onTimelineState;
+  // The slider moves at once; the setting is saved when it stops moving.
+  const [level, setLevel] = useState(volume);
+  const saveLevel = useRef<number | undefined>(undefined);
+  useEffect(() => setLevel(volume), [volume]);
+  useEffect(() => setPreviewGain(previewGain(level, muted)), [level, muted]);
+  useEffect(() => () => window.clearTimeout(saveLevel.current), []);
+  const changeLevel = (v: number) => {
+    setLevel(v);
+    window.clearTimeout(saveLevel.current);
+    saveLevel.current = window.setTimeout(() => onVolume({ previewVolume: v }), 300);
+    // Moving the slider turns the sound back on.
+    if (muted && v > 0) onVolume({ previewMuted: false });
+  };
 
   useEffect(() => {
-    const c = canvas.current!;
+    const c = fileCanvas.current!;
     const colours = () => {
       const css = getComputedStyle(c);
       return { wave: css.getPropertyValue('--pp-text').trim(), playhead: css.getPropertyValue('--pp-accent').trim() };
     };
     player.current = new Player(c, setState, colours);
+    timeline.current = new TimelinePlayer(timelineCanvas.current!, (s) => {
+      setTl(s);
+      reportTl.current(s);
+    });
     handle.player = player.current;
+    handle.timeline = timeline.current;
     return () => {
       void player.current?.unload();
+      void timeline.current?.dispose();
       handle.player = null;
+      handle.timeline = null;
     };
   }, [handle]);
 
@@ -44,20 +115,43 @@ export function Preview({ source, onAdd, handle }: { source: PreviewSource | nul
     else void p.unload();
   }, [source?.path, source?.kind]); // Reload only when the file changes.
 
+  useEffect(() => {
+    timeline.current?.setProject(project, readyMedia);
+  }, [project, readyMedia]);
+
+  // Only one plays at a time.
+  useEffect(() => {
+    if (mode === 'timeline') player.current?.pause();
+    else timeline.current?.pause();
+  }, [mode]);
+
+  const onTimeline = mode === 'timeline';
   const s = state;
-  const ready = !!s?.ready;
-  const playable = ready && s?.kind !== 'image';
-  const playing = (s?.rate ?? 0) !== 0;
-  const tc = s ? timecode(s.time, s.fps) : '00:00:00:00';
-  const total = s ? timecode(s.duration, s.fps) : '00:00:00:00';
+  const t = tl;
+  const ready = onTimeline ? !!t?.ready : !!s?.ready;
+  const playable = onTimeline ? ready : ready && s?.kind !== 'image';
+  const rate = (onTimeline ? t?.rate : s?.rate) ?? 0;
+  const playing = rate !== 0;
+  const fps = (onTimeline ? t?.fps : s?.fps) ?? 30;
+  const tc = onTimeline ? timecode((t?.frame ?? 0) / fps, fps) : s ? timecode(s.time, s.fps) : '00:00:00:00';
+  const total = onTimeline ? timecode((t?.end ?? 0) / fps, fps) : s ? timecode(s.duration, s.fps) : '00:00:00:00';
+  const active: Transport | null = onTimeline ? timeline.current : player.current;
 
   return (
-    <section className="pp-preview" aria-label="Preview" data-testid="preview">
+    <section className="pp-preview" aria-label="Preview" data-testid="preview" data-mode={mode}>
       <div className="pp-preview-head">
+        <div className="pp-segmented" role="group" aria-label="What the preview shows">
+          <button type="button" className="pp-segment" aria-pressed={onTimeline} onClick={() => onMode('timeline')} data-testid="show-timeline">
+            Timeline
+          </button>
+          <button type="button" className="pp-segment" aria-pressed={!onTimeline} disabled={!source} onClick={() => onMode('file')} data-testid="show-file">
+            File
+          </button>
+        </div>
         <span className="pp-strong pp-ellipsis" data-testid="preview-name">
-          {source ? source.name : 'Preview'}
+          {onTimeline ? 'Timeline' : source ? source.name : 'Preview'}
         </span>
-        {source && !source.inProject && (
+        {!onTimeline && source && !source.inProject && (
           <>
             <span className="pp-tag">Not in the project</span>
             <button type="button" className="pp-button" onClick={() => onAdd(source.path)}>
@@ -70,7 +164,8 @@ export function Preview({ source, onAdd, handle }: { source: PreviewSource | nul
       <div
         className="pp-screen-area"
         data-testid="preview-screen"
-        data-ready={ready ? 'true' : 'false'}
+        hidden={onTimeline}
+        data-ready={s?.ready ? 'true' : 'false'}
         data-path={s?.path ?? ''}
         data-time={s?.time.toFixed(4) ?? '0'}
         data-frame={s?.frame ?? 0}
@@ -79,7 +174,7 @@ export function Preview({ source, onAdd, handle }: { source: PreviewSource | nul
         data-dropped={s?.dropped ?? 0}
         data-hardware={s?.hardware ? 'true' : 'false'}
       >
-        <canvas ref={canvas} className="pp-preview-canvas" data-testid="preview-canvas" />
+        <canvas ref={fileCanvas} className="pp-preview-canvas" data-testid="preview-canvas" />
         {!source && <p className="pp-preview-empty pp-muted">Click a file in Project media or the Explorer tab to preview it.</p>}
         {s?.error && (
           <p className="pp-preview-empty pp-warning" data-testid="preview-error">
@@ -87,45 +182,115 @@ export function Preview({ source, onAdd, handle }: { source: PreviewSource | nul
           </p>
         )}
       </div>
-      <input
-        type="range"
-        className="pp-scrub"
-        aria-label="Position"
-        min={0}
-        max={s?.duration ?? 0}
-        step="any"
-        disabled={!playable}
-        value={scrub ?? s?.time ?? 0}
-        onChange={(e) => {
-          const v = Number(e.target.value);
-          setScrub(v);
-          player.current?.seek(v);
-        }}
-        onPointerUp={() => setScrub(null)}
-        onKeyUp={() => setScrub(null)}
-      />
+      <div
+        className="pp-screen-area"
+        data-testid="timeline-screen"
+        hidden={!onTimeline}
+        data-ready={t?.ready ? 'true' : 'false'}
+        data-frame={t?.frame ?? 0}
+        data-end={t?.end ?? 0}
+        data-rate={t?.rate ?? 0}
+        data-media={t?.media ?? ''}
+        data-audio-media={t?.audioMedia ?? ''}
+        data-shown={t?.shown ?? 0}
+        data-dropped={t?.dropped ?? 0}
+      >
+        <canvas ref={timelineCanvas} className="pp-preview-canvas" data-testid="timeline-canvas" />
+        {!t?.ready && <p className="pp-preview-empty pp-muted">Put clips on the timeline to see them here.</p>}
+      </div>
+      {onTimeline ? (
+        <input
+          type="range"
+          className="pp-scrub"
+          aria-label="Position"
+          min={0}
+          max={Math.max(0, (t?.end ?? 1) - 1)}
+          step={1}
+          disabled={!playable}
+          value={scrub ?? t?.frame ?? 0}
+          onChange={(e) => {
+            const v = Number(e.target.value);
+            setScrub(v);
+            timeline.current?.seekFrame(v);
+          }}
+          onPointerUp={() => setScrub(null)}
+          onKeyUp={() => setScrub(null)}
+        />
+      ) : (
+        <input
+          type="range"
+          className="pp-scrub"
+          aria-label="Position"
+          min={0}
+          max={s?.duration ?? 0}
+          step="any"
+          disabled={!playable}
+          value={scrub ?? s?.time ?? 0}
+          onChange={(e) => {
+            const v = Number(e.target.value);
+            setScrub(v);
+            player.current?.seek(v);
+          }}
+          onPointerUp={() => setScrub(null)}
+          onKeyUp={() => setScrub(null)}
+        />
+      )}
+      {!onTimeline && (
+        <p className="pp-muted pp-preview-note" data-testid="file-mode-note">
+          Showing one file, not the timeline. Click Timeline above, or the timeline, to go back.
+        </p>
+      )}
       <div className="pp-transport">
-        <button type="button" className="pp-icon-button" aria-label="Go to start (Home)" disabled={!playable} onClick={() => player.current?.goToStart()}>
+        <button type="button" className="pp-icon-button" aria-label="Go to start (Home)" disabled={!playable} onClick={() => active?.goToStart()}>
           <Icon name="toStart" size={18} />
         </button>
-        <button type="button" className="pp-icon-button" aria-label="Back one frame (Left arrow)" disabled={!playable} onClick={() => player.current?.stepFrame(-1)}>
+        <button type="button" className="pp-icon-button" aria-label="Back one frame (Left arrow)" disabled={!playable} onClick={() => active?.stepFrame(-1)}>
           <Icon name="stepBack" size={18} />
         </button>
-        <button type="button" className="pp-icon-button pp-play" aria-label={playing ? 'Pause (Space or K)' : 'Play (Space or L)'} disabled={!playable} onClick={() => player.current?.toggle()}>
+        <button type="button" className="pp-icon-button pp-play" aria-label={playing ? 'Pause (Space or K)' : 'Play (Space or L)'} disabled={!playable} onClick={() => active?.toggle()}>
           <Icon name={playing ? 'pause' : 'play'} size={20} />
         </button>
-        <button type="button" className="pp-icon-button" aria-label="Forward one frame (Right arrow)" disabled={!playable} onClick={() => player.current?.stepFrame(1)}>
+        <button type="button" className="pp-icon-button" aria-label="Forward one frame (Right arrow)" disabled={!playable} onClick={() => active?.stepFrame(1)}>
           <Icon name="stepForward" size={18} />
         </button>
-        <button type="button" className="pp-icon-button" aria-label="Go to end (End)" disabled={!playable} onClick={() => player.current?.goToEnd()}>
+        <button type="button" className="pp-icon-button" aria-label="Go to end (End)" disabled={!playable} onClick={() => active?.goToEnd()}>
           <Icon name="toEnd" size={18} />
         </button>
         <span className="pp-timecode" data-testid="timecode" aria-label="Timecode">
           {tc}
         </span>
         <span className="pp-muted pp-timecode">/ {total}</span>
-        {playing && Math.abs(s!.rate) !== 1 && <span className="pp-tag">{s!.rate > 0 ? `${s!.rate}×` : `${-s!.rate}× backwards`}</span>}
-        {playing && s!.rate === -1 && <span className="pp-tag">Backwards</span>}
+        {playing && Math.abs(rate) !== 1 && <span className="pp-tag">{rate > 0 ? `${rate}×` : `${-rate}× backwards`}</span>}
+        {playing && rate === -1 && <span className="pp-tag">Backwards</span>}
+        <span className="pp-volume" data-testid="preview-volume" data-volume={level} data-muted={muted ? 'true' : 'false'} data-gain={previewGain(level, muted).toFixed(4)}>
+          <button
+            type="button"
+            className="pp-icon-button"
+            aria-label={muted ? 'Turn the preview sound back on' : 'Mute the preview'}
+            aria-pressed={muted}
+            title={muted ? 'Sound off (preview only)' : 'Mute (preview only)'}
+            onClick={() => onVolume({ previewMuted: !muted })}
+            data-testid="preview-mute"
+          >
+            <Icon name={muted || level === 0 ? 'muted' : 'volume'} size={18} />
+          </button>
+          <input
+            type="range"
+            className="pp-volume-slider"
+            aria-label="Preview volume (only while editing, not the export)"
+            aria-valuetext={muted ? `Muted (${level}%)` : `${level}%`}
+            title="Preview volume: only what you hear while editing, never the export"
+            min={0}
+            max={100}
+            step={5}
+            value={level}
+            onChange={(e) => changeLevel(Number(e.target.value))}
+            data-testid="preview-volume-slider"
+          />
+          <span className="pp-muted pp-volume-value" aria-hidden="true">
+            {muted ? 'Muted' : `${level}%`}
+          </span>
+        </span>
       </div>
     </section>
   );

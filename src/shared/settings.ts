@@ -21,6 +21,9 @@ export interface Settings {
   exportFolder: string;
   /** The Explorer tab's last folder. Forgotten with the recent projects. */
   explorerFolder: string;
+  /** How loud the preview plays, 0 to 100 (%). Only what you hear while editing, never the export. */
+  previewVolume: number;
+  previewMuted: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -33,6 +36,8 @@ export const DEFAULT_SETTINGS: Settings = {
   cacheLimitGb: 5,
   exportFolder: '',
   explorerFolder: '',
+  previewVolume: 100,
+  previewMuted: false,
 };
 
 const THEME_IDS = [...PRESETS.map((p) => p.id), 'system'] as unknown as [ThemeId, ...ThemeId[]];
@@ -47,6 +52,8 @@ const FIELDS = {
   cacheLimitGb: z.union(CACHE_LIMIT_GB.map((n) => z.literal(n)) as [z.ZodLiteral<1>, ...z.ZodLiteral<number>[]]),
   exportFolder: z.string().max(4096),
   explorerFolder: z.string().max(4096),
+  previewVolume: z.number().int().min(0).max(100),
+  previewMuted: z.boolean(),
 } as const;
 
 type Field = keyof typeof FIELDS;
@@ -92,11 +99,20 @@ export function removeRecent(list: readonly string[], path: string): string[] {
   return list.filter((p) => !samePath(p, path));
 }
 
-export type SettingsChange = Partial<Pick<Settings, 'theme' | 'textSize' | 'rememberRecent' | 'autosaveMinutes' | 'cacheLimitGb'>>;
+export type SettingsChange = Partial<
+  Pick<Settings, 'theme' | 'textSize' | 'rememberRecent' | 'autosaveMinutes' | 'cacheLimitGb' | 'previewVolume' | 'previewMuted'>
+>;
 
-/** Applies a change from the Settings screen. Turning recent projects off also clears the list, and the Explorer tab's last folder. */
+/** How loud the preview is, as a gain. The slider follows a square curve, so it feels even to the ear. */
+export function previewGain(volume: number, muted: boolean): number {
+  if (muted) return 0;
+  const v = Math.min(100, Math.max(0, volume)) / 100;
+  return v * v;
+}
+
+/** Applies a change from the Settings screen or the preview's volume. Turning recent projects off also clears the list, and the Explorer tab's last folder. */
 export function applyChange(current: Settings, change: SettingsChange): Settings {
-  const allowed = ['theme', 'textSize', 'rememberRecent', 'autosaveMinutes', 'cacheLimitGb'] as const;
+  const allowed = ['theme', 'textSize', 'rememberRecent', 'autosaveMinutes', 'cacheLimitGb', 'previewVolume', 'previewMuted'] as const;
   const picked = Object.fromEntries(allowed.filter((k) => change[k] !== undefined).map((k) => [k, change[k]]));
   return validateSettings({ ...current, ...picked }).settings;
 }
