@@ -1,0 +1,139 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { TIMELINE_BASE_HEIGHT } from './Timeline';
+
+// The bar between the preview and the timeline (docs/Plan_TimelineLayout.md, part B). Dragging it
+// sets the timeline's height; the height is an app setting, so it's the same in every project.
+
+const KEY_STEP = 20;
+const PAGE_STEP = 100;
+
+/** The least room the media, the preview and their controls keep above the timeline, in rem. */
+const TOP_MIN_REM = 14;
+
+interface Limits {
+  /** The timeline's usual height: its buttons, the ruler and the tracks at their usual size. */
+  min: number;
+  max: number;
+}
+
+/**
+ * The timeline's height for the editor's layout (null: its usual height), and the bar that sets
+ * it. `editor` is the editor's element; the bar finds the timeline and the header inside it.
+ */
+export function useTimelineHeight(editor: RefObject<HTMLElement | null>, saved: number, onCommit: (height: number) => void) {
+  const [draft, setDraft] = useState<number | null>(null);
+  const [limits, setLimits] = useState<Limits | null>(null);
+  const drag = useRef<{ y: number; from: number } | null>(null);
+
+  const measure = useCallback((): Limits | null => {
+    const el = editor.current;
+    const area = el?.querySelector<HTMLElement>('[data-testid="timeline-area"]');
+    const scroll = el?.querySelector<HTMLElement>('.pp-tl-scroll');
+    const head = el?.querySelector<HTMLElement>('.pp-editor-head');
+    if (!el || !area || !scroll || !head) return null;
+    // Everything around the tracks: the buttons, borders and the scrollbar.
+    const chrome = area.offsetHeight - scroll.clientHeight;
+    const min = chrome + TIMELINE_BASE_HEIGHT;
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const max = Math.max(min, el.clientHeight - head.offsetHeight - TOP_MIN_REM * rem);
+    return { min: Math.round(min), max: Math.floor(max) };
+  }, [editor]);
+
+  useLayoutEffect(() => {
+    const el = editor.current;
+    if (!el) return;
+    const update = () => {
+      const l = measure();
+      if (l) setLimits((old) => (old && old.min === l.min && old.max === l.max ? old : l));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    const area = el.querySelector('[data-testid="timeline-area"]');
+    if (area) ro.observe(area);
+    return () => ro.disconnect();
+  }, [editor, measure]);
+
+  const clamp = (h: number, l: Limits) => Math.min(l.max, Math.max(l.min, h));
+  // While a drag is on, or a new height is on its way to the settings, `draft` wins (0: usual).
+  const wanted = draft !== null ? (draft > 0 ? draft : null) : saved > 0 ? saved : null;
+  useEffect(() => {
+    if (!drag.current) setDraft(null);
+  }, [saved]);
+  const height = wanted === null || !limits ? (wanted ?? null) : clamp(wanted, limits);
+
+  /** Saves a height; the usual height (or less) is saved as 0, "its usual height". */
+  const commit = useCallback(
+    (h: number) => {
+      const l = measure();
+      const v = !l || h <= l.min + 2 ? 0 : Math.round(clamp(h, l));
+      if (v !== saved) {
+        setDraft(v);
+        onCommit(v);
+      } else setDraft(null);
+    },
+    [measure, onCommit, saved],
+  );
+
+  const current = () => editor.current?.querySelector<HTMLElement>('[data-testid="timeline-area"]')?.offsetHeight ?? 0;
+
+  const bar = (
+    <div
+      className="pp-splitter"
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label="Timeline height"
+      aria-valuemin={limits?.min}
+      aria-valuemax={limits?.max}
+      aria-valuenow={height ?? limits?.min}
+      tabIndex={0}
+      title="Drag to make the timeline taller or shorter. Double-click to put it back."
+      data-testid="timeline-splitter"
+      data-dragging={draft !== null ? 'true' : undefined}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { y: e.clientY, from: current() };
+        setDraft(drag.current.from);
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d) return;
+        const l = measure();
+        const h = d.from - (e.clientY - d.y);
+        setDraft(l ? clamp(h, l) : h);
+      }}
+      onPointerUp={(e) => {
+        const d = drag.current;
+        if (!d) return;
+        drag.current = null;
+        commit(d.from - (e.clientY - d.y));
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+        setDraft(null);
+      }}
+      onDoubleClick={() => commit(0)}
+      onKeyDown={(e) => {
+        const l = measure();
+        if (!l) return;
+        const now = current();
+        const next =
+          e.key === 'ArrowUp' ? now + KEY_STEP
+          : e.key === 'ArrowDown' ? now - KEY_STEP
+          : e.key === 'PageUp' ? now + PAGE_STEP
+          : e.key === 'PageDown' ? now - PAGE_STEP
+          : e.key === 'Home' ? l.max
+          : e.key === 'End' ? l.min
+          : null;
+        if (next === null) return;
+        e.preventDefault();
+        e.stopPropagation();
+        commit(next);
+      }}
+    />
+  );
+
+  return { height, bar };
+}

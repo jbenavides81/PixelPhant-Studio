@@ -32,6 +32,11 @@ interface OpenProject {
 export interface UpdateOptions {
   /** False for changes the app makes itself (like finding moved files): they aren't undo steps. */
   history?: boolean;
+  /**
+   * For the end of a drag that changed the project as it went (with history: false): the project
+   * from before the drag, so the whole drag is one undo step.
+   */
+  historyFrom?: Project;
 }
 
 export type Update = (change: (p: Project) => Project, note?: string, options?: UpdateOptions) => void;
@@ -159,6 +164,9 @@ export function App() {
     setProject((p) => {
       if (!p) return p;
       const data = change(p.data);
+      if (options?.historyFrom) {
+        return options.historyFrom === data ? p : { ...p, data, history: record(p.history, options.historyFrom) };
+      }
       if (data === p.data) return p;
       return { ...p, data, history: options?.history === false ? p.history : record(p.history, p.data) };
     });
@@ -316,6 +324,8 @@ export function App() {
             previewVolume={settings.previewVolume}
             previewMuted={settings.previewMuted}
             onPreviewVolume={(c) => void changeSettings(c)}
+            timelineHeight={settings.timelineHeight}
+            onTimelineHeight={(h) => void changeSettings({ timelineHeight: h })}
             importRequests={importRequests}
             cacheGeneration={cacheGeneration}
             update={update}

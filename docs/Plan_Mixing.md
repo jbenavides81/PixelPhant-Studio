@@ -1,6 +1,6 @@
 # Plan: mixing and envelopes
 
-_2026-11-22, at the owner's request after stop 1c. Nothing in here is built until the owner says "go" (build prompt, rule 1)._
+_2026-11-22, at the owner's request after stop 1c. **Approved by the owner with "go" on 2026-11-22**, with every recommended answer below. Step A was built in stop 1c; step B is stop 1c2; steps C and D go into the Phase 2 plan; step E gets its own plan later._
 
 ## Why
 
@@ -69,7 +69,7 @@ _Needs verification:_ whether three or more 4K tracks with blending stay smooth 
 | Step | What | When |
 |---|---|---|
 | A | Preview volume and mute | **Done in stop 1c** (the owner said yes to question 1) |
-| B | Mixer (track and master faders, mute, solo, meters), clip volume, sound and picture fades, normalize | A new stop **1c2: levels and fades**, before export (1e), so exports include it |
+| B | Mixer (track and master faders, mute, solo, meters), clip volume, sound and picture fades, normalize | **Built in stop 1c2: levels and fades** (v0.4.0), before export (1e), so exports include it |
 | C | Envelopes with points (volume, pan, opacity) | Phase 2, with several tracks |
 | D | Compositing: track opacity and blend modes | Phase 2, with several video tracks |
 | E | Sound effects (EQ, compressor, noise reduction) | Its own plan, later |
@@ -81,7 +81,7 @@ Each step ends with the usual checks (build prompt, section 6), plus these:
 - **Envelopes:** they move and trim with their clips, and every change undoes.
 - **Old projects:** version 1 projects still open.
 
-## Questions for the owner
+## Questions for the owner (answered: every recommendation accepted)
 
 1. **Preview volume now?** _Answered: yes, built in stop 1c._ Should the preview volume and mute (step A) go into stop 1c before it's committed? _Recommended: yes. It's small, and it fixes "too loud" straight away without changing any project._
 2. **Where do levels and fades go?** _Recommended: a new stop 1c2 (step B) before autosave (1d) and export (1e), so the first exports already include levels and fades. Envelopes with points and compositing stay in Phase 2, where several tracks make them useful._

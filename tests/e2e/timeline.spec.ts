@@ -32,7 +32,8 @@ async function pointAt(win: Page, frame: number, kind: 'video' | 'audio' | 'rule
   const tl = win.getByTestId('timeline');
   const box = (await tl.boundingBox())!;
   const zoom = Number(await tl.getAttribute('data-zoom'));
-  const y = kind === 'ruler' ? box.y + 14 : kind === 'video' ? box.y + 28 + 32 : box.y + 28 + 64 + 26;
+  const row = (await win.getByTestId(kind === 'ruler' ? 'ruler' : `track-${kind}`).boundingBox())!;
+  const y = row.y + row.height / 2;
   return { x: box.x + frame * zoom + 0.5, y };
 }
 

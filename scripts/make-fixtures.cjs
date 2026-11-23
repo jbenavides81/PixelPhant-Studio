@@ -107,11 +107,11 @@ window.check = async (name, first, frames, times) => {
 };
 `;
 
-function wav(seconds, freq, sr = 48000) {
+function wav(seconds, freq, sr = 48000, level = 0.2) {
   const n = Math.round(seconds * sr);
   const data = Buffer.alloc(n * 4);
   for (let i = 0; i < n; i++) {
-    const v = Math.round(0.2 * 32767 * Math.sin((2 * Math.PI * freq * i) / sr));
+    const v = Math.round(level * 32767 * Math.sin((2 * Math.PI * freq * i) / sr));
     data.writeInt16LE(v, i * 4);
     data.writeInt16LE(v, i * 4 + 2);
   }
@@ -158,6 +158,8 @@ app.whenReady().then(async () => {
       manifest.videos[v.name] = { width: v.w, height: v.h, frameRate: { num: v.num, den: v.den }, frames: v.frames, firstFrameNumber: v.first, seconds: +r.seconds.toFixed(6), variable: !!v.vfr, frameTimes: v.vfr ? r.times.map((t) => +t.toFixed(6)) : undefined };
     }
     fs.writeFileSync(path.join(OUT, 'g-tone.wav'), wav(3, 440));
+    // Louder, with its loudest samples at exactly half of full scale (-6.02 dB), for Normalize.
+    fs.writeFileSync(path.join(OUT, 'j-tone-loud.wav'), wav(3, 440, 48000, 0.5));
     fs.writeFileSync(path.join(OUT, 'h-tone.m4a'), Buffer.from(await call('window.makeAudioOnly(3, 523.25)')));
     fs.writeFileSync(path.join(OUT, 'i-still.png'), Buffer.from(await call('window.makePng(1920, 1080)')));
     // Damaged and misleading files.
@@ -167,6 +169,7 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(OUT, 'z-empty.mp4'), Buffer.alloc(0));
     manifest.other = {
       'g-tone.wav': 'WAV, 3 s, 440 Hz, 48 kHz stereo',
+      'j-tone-loud.wav': 'WAV, 3 s, 440 Hz, loudest point at half of full scale (-6.02 dB)',
       'h-tone.m4a': 'AAC in MP4, audio only, 3 s',
       'i-still.png': 'PNG, 1920 x 1080, shows frame number 9999',
       'x-truncated.mp4': 'the first 60% of a-1080p30.mp4 (damaged)',

@@ -8,7 +8,7 @@ import { THEME_CHOICES } from '../../src/shared/themes';
 import { answerDialogs, choose, FIXTURES, goTo, importFiles, launch, menu, newProject, SCREENS, setTheme, tempDir } from './helpers';
 
 const SCREEN_NAMES = ['Start', 'Project', 'Settings', 'About'] as const;
-const COLUMNS = SCREEN_NAMES.length + 4; // plus the Explorer tab, the shortcuts list, the New project dialog and a message
+const COLUMNS = SCREEN_NAMES.length + 5; // plus the Explorer tab, the Mixer tab with the clip menu, the shortcuts list, the New project dialog and a message
 
 test('screenshots of every screen in every theme', async ({}, info) => {
   test.setTimeout(300_000);
@@ -35,6 +35,14 @@ test('screenshots of every screen in every theme', async ({}, info) => {
   await row('g-tone.wav').dragTo(tl, { targetPosition: { x: 760, y: 110 } });
   await expect(tl.getByTestId('clip')).toHaveCount(4);
   await win.getByTestId('message').getByRole('button', { name: 'Dismiss the message' }).click();
+  // A fade-in and a lower level on the first clip, by keyboard.
+  await tl.locator('[data-testid="clip"][data-name="a-1080p30.mp4"]').first().click({ position: { x: 40, y: 40 } });
+  await win.getByLabel('Position').fill('45');
+  await expect(win.getByTestId('timeline-screen')).toHaveAttribute('data-frame', '45');
+  await tl.locator('[data-testid="clip"][data-name="a-1080p30.mp4"]').first().click({ position: { x: 40, y: 40 } });
+  await win.keyboard.press('Shift+BracketLeft');
+  for (let i = 0; i < 6; i++) await win.keyboard.press('Control+ArrowDown');
+  await win.getByTestId('message').getByRole('button', { name: 'Dismiss the message' }).click();
   await tl.locator('[data-testid="clip"][data-name="i-still.png"]').click();
   await win.getByLabel('Position').fill('100');
   await expect(win.getByTestId('timeline-screen')).toHaveAttribute('data-frame', '100');
@@ -57,6 +65,16 @@ test('screenshots of every screen in every theme', async ({}, info) => {
     const explorerShot = await win.screenshot();
     shots.push({ theme, screen: 'explorer', png: explorerShot });
     writeFileSync(path.join(SCREENS, `${theme}-explorer.png`), explorerShot);
+    // The Mixer tab, with the clip menu open.
+    await win.getByRole('tab', { name: 'Mixer' }).click();
+    await win.getByTestId('track-audio').getByTestId('clip').first().focus();
+    await win.keyboard.press('Shift+F10');
+    await expect(win.getByTestId('clip-menu')).toBeVisible();
+    const mixerShot = await win.screenshot();
+    shots.push({ theme, screen: 'mixer', png: mixerShot });
+    writeFileSync(path.join(SCREENS, `${theme}-mixer.png`), mixerShot);
+    await win.keyboard.press('Escape');
+    await expect(win.getByTestId('clip-menu')).toHaveCount(0);
     await win.getByRole('tab', { name: /Project media/ }).click();
     // The keyboard shortcuts.
     await menu(app, 'show-shortcuts');

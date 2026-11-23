@@ -10,6 +10,9 @@
 //   so nothing drifts out of step.
 // - Linked clips (a video clip and its own sound) are moved, trimmed, split and deleted together,
 //   so they stay in sync.
+// A clip's level and fades (src/shared/mix.ts) go with it: a trim keeps its fades, shortened if the
+// clip gets too short for them, and a split gives the fade-in to the first half and the fade-out
+// to the second.
 import type { Project } from './project';
 
 export type Clip = Project['tracks'][number]['clips'][number];
@@ -88,6 +91,19 @@ function idMaker(p: Project): () => string {
 }
 
 const sorted = (clips: Clip[]) => [...clips].sort((a, b) => a.at - b.at);
+
+/** Shortens a clip's fades if they don't fit it any more: the fade-out first, then the fade-in. */
+export function fitFades(c: Clip): Clip {
+  const len = clipLength(c);
+  let next = c;
+  if (next.fadeIn && next.fadeIn.frames > len) next = { ...next, fadeIn: { ...next.fadeIn, frames: len } };
+  const room = len - (next.fadeIn?.frames ?? 0);
+  if (next.fadeOut && next.fadeOut.frames > room) {
+    const { fadeOut, ...rest } = next;
+    next = room > 0 ? { ...rest, fadeOut: { ...fadeOut, frames: room } } : rest;
+  }
+  return next;
+}
 
 function mapClips(p: Project, f: (c: Clip, track: Track) => Clip | null): Project {
   return {
@@ -251,10 +267,10 @@ export function trimClip(p: Project, id: string, edge: Edge, frame: number): Pro
   const ids = withLinked(p, [id]);
   return mapClips(p, (c) => {
     if (!ids.has(c.id)) return c;
-    if (edge === 'end') return { ...c, out: c.out + delta };
+    if (edge === 'end') return fitFades({ ...c, out: c.out + delta });
     const still = mediaOf(p, c)?.kind === 'image';
     // A picture has no "first frame": stretching its start just makes it longer.
-    return still ? { ...c, at: c.at + delta, out: c.out - delta } : { ...c, at: c.at + delta, in: c.in + delta };
+    return fitFades(still ? { ...c, at: c.at + delta, out: c.out - delta } : { ...c, at: c.at + delta, in: c.in + delta });
   });
 }
 
@@ -276,9 +292,11 @@ export function splitClips(p: Project, ids: Iterable<string> | null, frame: numb
     if (!right) return c;
     const cut = c.in + (frame - c.at);
     const partner = c.linkedTo && second.get(c.linkedTo);
-    added.push({ trackId: track.id, clip: { id: right, media: c.media, in: cut, out: c.out, at: frame, ...(partner ? { linkedTo: partner } : {}) } });
+    const { fadeIn, fadeOut, linkedTo: _, ...shared } = c;
+    added.push({ trackId: track.id, clip: fitFades({ ...shared, id: right, in: cut, out: c.out, at: frame, ...(partner ? { linkedTo: partner } : {}), ...(fadeOut ? { fadeOut } : {}) }) });
     // The first half keeps its partner only if the partner was split too (it always is when linked).
-    return { ...c, out: cut };
+    const { fadeOut: __, ...left } = c;
+    return fitFades({ ...left, out: cut, ...(fadeIn ? { fadeIn } : {}) });
   });
   return {
     project: { ...next, tracks: next.tracks.map((t) => ({ ...t, clips: sorted([...t.clips, ...added.filter((a) => a.trackId === t.id).map((a) => a.clip)]) })) },
@@ -356,7 +374,13 @@ export function linkClips(p: Project, ids: Iterable<string>): Project {
   const pair = canLink(p, ids);
   if (!pair) return p;
   const [v, a] = pair;
-  return mapClips(p, (c) => (c.id === v.id ? { ...c, linkedTo: a.id } : c.id === a.id ? { ...c, linkedTo: v.id } : c));
+  // Linked clips share their fades: the sound takes the picture's.
+  return mapClips(p, (c) => {
+    if (c.id === v.id) return { ...c, linkedTo: a.id };
+    if (c.id !== a.id) return c;
+    const { fadeIn: _, fadeOut: __, ...rest } = c;
+    return fitFades({ ...rest, linkedTo: v.id, ...(v.fadeIn ? { fadeIn: v.fadeIn } : {}), ...(v.fadeOut ? { fadeOut: v.fadeOut } : {}) });
+  });
 }
 
 // ---- checks ----
@@ -374,6 +398,7 @@ export function timelineProblems(p: Project): string[] {
     for (let i = 1; i < cs.length; i++) if (cs[i].at < clipEnd(cs[i - 1])) problems.push(`${cs[i - 1].id} and ${cs[i].id} overlap on ${t.id}`);
     for (const c of cs) {
       if (c.in < 0 || c.out <= c.in || c.at < 0) problems.push(`${c.id} has impossible times`);
+      if ((c.fadeIn?.frames ?? 0) + (c.fadeOut?.frames ?? 0) > clipLength(c)) problems.push(`${c.id}'s fades are longer than it`);
       const m = mediaOf(p, c);
       if (m && m.kind !== 'image' && c.out > mediaFrames(p, m)) problems.push(`${c.id} runs past the end of its media`);
     }
@@ -384,6 +409,7 @@ export function timelineProblems(p: Project): string[] {
     if (!o) problems.push(`${c.id} is linked to a missing clip`);
     else if (o.linkedTo !== c.id) problems.push(`${c.id} and ${o.id} aren't linked both ways`);
     else if (o.at !== c.at || o.in !== c.in || o.out !== c.out || o.media !== c.media) problems.push(`${c.id} and ${o.id} are out of sync`);
+    else if (JSON.stringify([o.fadeIn, o.fadeOut]) !== JSON.stringify([c.fadeIn, c.fadeOut])) problems.push(`${c.id} and ${o.id} have different fades`);
   }
   return problems;
 }

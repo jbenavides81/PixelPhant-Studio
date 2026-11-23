@@ -31,6 +31,17 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
       ['N', 'Turn snapping on or off'],
       ['= and -', 'Zoom in or out'],
       ['\\', 'Zoom to fit the whole timeline'],
+      ['Tab to the bar above the timeline, then Up or Down arrow', 'Make the timeline taller or shorter; Home and End go to the tallest and the usual height. Double-click the bar to put it back'],
+    ],
+  },
+  {
+    group: 'Levels and fades',
+    keys: [
+      ['Ctrl+Up arrow, Ctrl+Down arrow', "Turn the selected sound clip's level up or down 1 dB (a video's own sound counts)"],
+      ['Shift+[', "Fade in from the selected clip's start to the playhead"],
+      ['Shift+]', "Fade out from the playhead to the selected clip's end"],
+      ['Menu key or Shift+F10', 'Open the clip menu: fade shapes, remove fades, Normalize, reset the level'],
+      ['Tab to a Mixer fader, then the arrow keys', 'Move it 0.5 dB a step; Home and End go to silent and +12 dB. Double-click resets it to 0 dB'],
     ],
   },
   {

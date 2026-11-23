@@ -1,8 +1,10 @@
 import { AudioBufferSink, VideoSampleSink, type VideoSample, type WrappedAudioBuffer } from 'mediabunny';
 import { FRAME_BLACK } from '../../../shared/frame';
 import { MAX_IMAGE_BYTES } from '../../../shared/media';
+import { onlyMixerChanged, pictureFade } from '../../../shared/mix';
 import type { Project } from '../../../shared/project';
 import { clipAt, clipEnd, fps as projectFps, mediaOf, sourceSeconds, timelineEnd, type Clip } from '../../../shared/timeline';
+import { MixGraph } from './mixGraph';
 import { audioContext, previewOutput } from './player';
 import { openInput, readWhole, type OpenedInput } from './source';
 
@@ -12,6 +14,8 @@ import { openInput, readWhole, type OpenedInput } from './source';
 // - each timeline frame shows the source frame closest to it, so 29.97, 30 and 60 fps clips mix.
 // The next clip is opened and its first frame decoded before the current one ends, so there's
 // no gap or jump between clips.
+// Sound goes through the mixer (mixGraph.ts): each clip's level and fades, its track's fader, and
+// the master fader. Picture fades darken the frame towards black as it's drawn.
 
 type Media = Project['media'][number];
 
@@ -162,6 +166,8 @@ interface Entry {
   still: ImageBitmap | null;
   media: string | null;
   drawn: boolean;
+  /** How bright it was last drawn (fades), so a still is drawn again as it fades. */
+  fade?: number;
 }
 
 export class TimelinePlayer {
@@ -179,6 +185,7 @@ export class TimelinePlayer {
   /** While an edge is being trimmed: the playhead to go back to afterwards. */
   private previewFrom: number | null = null;
   private disposed = false;
+  private mix: MixGraph | null = null;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -189,6 +196,19 @@ export class TimelinePlayer {
 
   get current(): TimelineState {
     return this.state;
+  }
+
+  private mixer(): MixGraph {
+    if (!this.mix) {
+      this.mix = new MixGraph(audioContext(), previewOutput());
+      if (this.project) this.mix.apply(this.project);
+    }
+    return this.mix;
+  }
+
+  /** How loud the sound is right now, for the meters: the loudest recent sample of each track and the master. */
+  levels(): { master: number; tracks: Record<string, number> } | null {
+    return this.mix?.peaks() ?? null;
   }
 
   private set(patch: Partial<TimelineState>) {
@@ -204,7 +224,10 @@ export class TimelinePlayer {
     const before = this.project;
     const key = [...ready].sort().join('|');
     const same = before === project && key === this.readyKey;
+    // Moving a fader changes the sound at once, without stopping or starting again.
+    const mixOnly = !!before && key === this.readyKey && onlyMixerChanged(before, project);
     this.project = project;
+    this.mix?.apply(project);
     this.ready = ready;
     this.readyKey = key;
     const s = project.settings;
@@ -220,7 +243,7 @@ export class TimelinePlayer {
     const frame = Math.min(this.previewFrom ?? this.state.frame, Math.max(0, end - 1));
     this.previewFrom = null;
     this.set({ end, fps: projectFps(project), ready: end > 0, frame });
-    if (same) return;
+    if (same || mixOnly) return;
     if (this.state.rate !== 0) this.play(this.state.rate);
     else this.seekFrame(frame);
   }
@@ -249,7 +272,24 @@ export class TimelinePlayer {
     return [Math.round((cw - dw) / 2), Math.round((ch - dh) / 2), dw, dh];
   }
 
-  private drawEntry(e: Entry) {
+  /** How bright the picture is at a frame (picture fades). */
+  private fadeAt(project: Project, frame: number): number {
+    const clip = clipAt(project, 'video', frame);
+    return clip ? pictureFade(clip, frame) : 1;
+  }
+
+  private drawEntry(e: Entry, fade = 1) {
+    this.drawPicture(e);
+    e.fade = fade;
+    if (fade < 1 && (e.sample || e.still)) {
+      // Fading towards black: black drawn over the frame, as see-through as the picture is bright.
+      this.g.globalAlpha = 1 - fade;
+      this.black();
+      this.g.globalAlpha = 1;
+    }
+  }
+
+  private drawPicture(e: Entry) {
     if (e.sample) {
       const [x, y, w, h] = this.fit(e.sample.displayWidth, e.sample.displayHeight);
       if (w !== this.canvas.width || h !== this.canvas.height) this.black();
@@ -295,7 +335,7 @@ export class TimelinePlayer {
   private async showFrame(frame: number, gen: number, project: Project, preview = false) {
     const e = await this.entryAt(project, frame);
     if (gen !== this.generation || this.disposed) return void e.sample?.close();
-    this.drawEntry(e);
+    this.drawEntry(e, this.fadeAt(project, frame));
     e.sample?.close();
     // A trim preview shows another frame without moving the playhead, and a newer seek already
     // waiting has moved it on.
@@ -597,10 +637,11 @@ export class TimelinePlayer {
         old.sample?.close();
       }
       const head = queue[0];
-      if (head && head.frame <= now && !head.drawn) {
-        this.drawEntry(head);
+      const fade = head && head.frame <= now ? this.fadeAt(project, now) : 1;
+      if (head && head.frame <= now && (!head.drawn || head.fade !== fade)) {
+        this.drawEntry(head, fade);
+        if (!head.drawn) shown++;
         head.drawn = true;
-        shown++;
       }
       if (now !== lastFrame) {
         lastFrame = now;
@@ -638,7 +679,10 @@ export class TimelinePlayer {
   private async pumpAudio(gen: number, project: Project, ctx: AudioContext, from: number, startAt: number) {
     const f = projectFps(project);
     const fromT = from / f;
-    const clips = (project.tracks.find((t) => t.kind === 'audio')?.clips ?? []).filter((c) => clipEnd(c) > from).sort((a, b) => a.at - b.at);
+    const track = project.tracks.find((t) => t.kind === 'audio');
+    if (!track) return;
+    const mix = this.mixer();
+    const clips = track.clips.filter((c) => clipEnd(c) > from).sort((a, b) => a.at - b.at);
     for (const c of clips) {
       const m = this.usable(project, c);
       if (!m || gen !== this.generation) continue;
@@ -669,11 +713,13 @@ export class TimelinePlayer {
           if (stopAt - begin > 0.0005) {
             const node = ctx.createBufferSource();
             node.buffer = buffer;
-            node.connect(previewOutput());
+            const level = mix.clipInput(project, track.id, c, when, begin - c.at / f, stopAt - begin);
+            node.connect(level);
             node.start(when, offset, stopAt - begin);
             this.audioNodes.push(node);
             node.onended = () => {
               this.audioNodes = this.audioNodes.filter((n) => n !== node);
+              level.disconnect();
             };
           }
           while (gen === this.generation && tl - fromT - (ctx.currentTime - startAt) > 1) await new Promise((r) => setTimeout(r, 100));

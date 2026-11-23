@@ -48,6 +48,8 @@ export const PATHS = {
   link: [{ d: 'M28 22 H18 A10 10 0 0 0 18 42 H28' }, { d: 'M36 22 H46 A10 10 0 0 1 46 42 H36' }, { d: 'M24 32 H40' }],
   volume: [{ d: 'M8 24 H18 L32 12 V52 L18 40 H8 Z' }, { d: 'M40 24 A10 10 0 0 1 40 40' }, { d: 'M46 16 A20 20 0 0 1 46 48' }],
   muted: [{ d: 'M8 24 H18 L32 12 V52 L18 40 H8 Z' }, { d: 'M40 24 L56 40 M56 24 L40 40' }],
+  mixer: [{ d: 'M16 10 V54 M32 10 V54 M48 10 V54' }, { d: 'M10 38 H22 M26 20 H38 M42 30 H54' }],
+  fade: [{ d: 'M8 52 C24 52 28 12 56 12' }, { d: 'M8 52 H56' }],
   keyboard: [{ d: 'M6 18 H58 V46 H6 Z' }, { d: 'M14 26 H16 M22 26 H24 M30 26 H32 M38 26 H40 M46 26 H48 M14 32 H16 M46 32 H48 M20 39 H44' }],
 } satisfies Record<string, IconShape[]>;
 

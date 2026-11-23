@@ -6,6 +6,7 @@ import { DEFAULT_THEME, PRESETS, type TextSize, type ThemeId } from './themes';
 
 export const MAX_RECENT = 10;
 export const AUTOSAVE_MINUTES = [1, 2, 5, 10] as const;
+export const MAX_TIMELINE_HEIGHT = 10000;
 export const CACHE_LIMIT_GB = [1, 2, 5, 10, 20] as const;
 
 export interface Settings {
@@ -24,6 +25,8 @@ export interface Settings {
   /** How loud the preview plays, 0 to 100 (%). Only what you hear while editing, never the export. */
   previewVolume: number;
   previewMuted: boolean;
+  /** The timeline's height in pixels, set with the bar above it. 0: its usual height. */
+  timelineHeight: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -38,6 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
   explorerFolder: '',
   previewVolume: 100,
   previewMuted: false,
+  timelineHeight: 0,
 };
 
 const THEME_IDS = [...PRESETS.map((p) => p.id), 'system'] as unknown as [ThemeId, ...ThemeId[]];
@@ -54,6 +58,7 @@ const FIELDS = {
   explorerFolder: z.string().max(4096),
   previewVolume: z.number().int().min(0).max(100),
   previewMuted: z.boolean(),
+  timelineHeight: z.number().int().min(0).max(MAX_TIMELINE_HEIGHT),
 } as const;
 
 type Field = keyof typeof FIELDS;
@@ -100,7 +105,7 @@ export function removeRecent(list: readonly string[], path: string): string[] {
 }
 
 export type SettingsChange = Partial<
-  Pick<Settings, 'theme' | 'textSize' | 'rememberRecent' | 'autosaveMinutes' | 'cacheLimitGb' | 'previewVolume' | 'previewMuted'>
+  Pick<Settings, 'theme' | 'textSize' | 'rememberRecent' | 'autosaveMinutes' | 'cacheLimitGb' | 'previewVolume' | 'previewMuted' | 'timelineHeight'>
 >;
 
 /** How loud the preview is, as a gain. The slider follows a square curve, so it feels even to the ear. */
@@ -112,7 +117,7 @@ export function previewGain(volume: number, muted: boolean): number {
 
 /** Applies a change from the Settings screen or the preview's volume. Turning recent projects off also clears the list, and the Explorer tab's last folder. */
 export function applyChange(current: Settings, change: SettingsChange): Settings {
-  const allowed = ['theme', 'textSize', 'rememberRecent', 'autosaveMinutes', 'cacheLimitGb', 'previewVolume', 'previewMuted'] as const;
+  const allowed = ['theme', 'textSize', 'rememberRecent', 'autosaveMinutes', 'cacheLimitGb', 'previewVolume', 'previewMuted', 'timelineHeight'] as const;
   const picked = Object.fromEntries(allowed.filter((k) => change[k] !== undefined).map((k) => [k, change[k]]));
   return validateSettings({ ...current, ...picked }).settings;
 }

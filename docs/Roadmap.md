@@ -119,6 +119,34 @@ These items stay marked "Needs verification" until they're tested:
 - Input checksums are unchanged.
 - **(added)** Every drag operation has a whole-app test that drags with the mouse, and a keyboard way to do the same thing.
 
+### Stop 1c2: levels and fades (Echo) (added)
+
+Added 2026-11-22, from [docs/Plan_Mixing.md](Plan_Mixing.md), step B, approved by the owner.
+
+**Mixer:**
+- A Mixer tab next to Project media and Explorer, with a strip for the sound track and a master strip.
+- Each strip has a level fader in dB (silent to +12 dB, 0 dB by default; double-click resets it), mute and solo, and a peak meter with a short peak hold that turns to the warning colour above −1 dB.
+
+**Clips:**
+- A level for each sound clip, set by dragging its level line up or down.
+- Fade in and fade out handles on each clip's top corners, for sound and picture (picture fades from and to black). Shapes: smooth (the default), linear, fast and slow.
+- Normalize: sets a sound clip's level so its loudest point is at −1 dB.
+- Every drag has a keyboard way, and every change can be undone in one step.
+
+**The project file:** format version 2. Version 1 projects open unchanged, with everything at its default.
+
+**Timeline layout** (from [docs/Plan_TimelineLayout.md](Plan_TimelineLayout.md), approved by the owner):
+- The ruler has its labels on a row of their own, above the tick marks, with short times (`0:05`, `1:30`, `15f`) that never touch.
+- A bar above the timeline is dragged (or moved with the arrow keys) to make the timeline taller. The tracks grow with it, up to twice their size, and the height is remembered.
+
+**Required checks:**
+- The mix is made by one piece of code, shared by playback and (in 1e) export. Rendered offline, levels match what was set within 0.1 dB, and a fade starts silent and reaches full level on the exact frames it should.
+- Picture fades show the right darkness on the exact frames.
+- Fades and levels move, trim, split and undo with their clips; linked clips keep the same fades.
+- Version 1 projects still open.
+- **(added)** Ruler labels never overlap and show the right time at every zoom. The timeline's height changes by mouse and keyboard and is remembered, and editing works with tall tracks.
+- Input checksums are unchanged.
+
 ### Stop 1d: autosave and recovery (the Custodian)
 
 **Autosave:**

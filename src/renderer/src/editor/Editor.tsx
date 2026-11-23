@@ -10,13 +10,15 @@ import { MediaPanel } from './MediaPanel';
 import { allClips, deleteClips, insertMedia } from '../../../shared/timeline';
 import type { Update } from '../App';
 import type { TimelineState } from '../media/timelinePlayer';
+import { Mixer } from './Mixer';
 import { Preview, type PreviewHandle, type PreviewMode, type PreviewSource, type Transport } from './Preview';
+import { useTimelineHeight } from './Splitter';
 import { Timeline, type TimelineControls } from './Timeline';
 import { useProjectMedia, type ImportReport } from './useProjectMedia';
 
 const api = window.pixelphant;
 
-type Tab = 'media' | 'explorer';
+type Tab = 'media' | 'explorer' | 'mixer';
 
 export interface EditorMessage {
   text: string;
@@ -34,6 +36,8 @@ export function Editor({
   previewVolume,
   previewMuted,
   onPreviewVolume,
+  timelineHeight,
+  onTimelineHeight,
   importRequests,
   cacheGeneration,
   update,
@@ -54,6 +58,9 @@ export function Editor({
   previewVolume: number;
   previewMuted: boolean;
   onPreviewVolume: (change: { previewVolume?: number; previewMuted?: boolean }) => void;
+  /** The timeline's height from the settings (0: its usual height). */
+  timelineHeight: number;
+  onTimelineHeight: (height: number) => void;
   /** Bumped by File > Import media. */
   importRequests: number;
   /** Bumped when the cache is cleared. */
@@ -68,6 +75,8 @@ export function Editor({
   onMessage: (m: EditorMessage | null) => void;
 }) {
   const [tab, setTab] = useState<Tab>('media');
+  const editorRef = useRef<HTMLDivElement>(null);
+  const splitter = useTimelineHeight(editorRef, timelineHeight, onTimelineHeight);
   const [preview, setPreview] = useState<PreviewSource | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tabDrop, setTabDrop] = useState(false);
@@ -244,6 +253,8 @@ export function Editor({
   return (
     <div
       className="pp-editor"
+      ref={editorRef}
+      style={splitter.height !== null ? { gridTemplateRows: `auto minmax(14rem, 1fr) auto ${splitter.height}px` } : undefined}
       hidden={!visible}
       data-testid="project-screen"
       onDragOver={(e) => {
@@ -338,6 +349,10 @@ export function Editor({
               <Icon name="folder" size={18} />
               Explorer
             </button>
+            <button type="button" role="tab" id="tab-mixer" aria-selected={tab === 'mixer'} aria-controls="panel-mixer" className="pp-tab" onClick={() => setTab('mixer')} data-testid="tab-mixer">
+              <Icon name="mixer" size={18} />
+              Mixer
+            </button>
           </div>
           <div role="tabpanel" id="panel-media" aria-labelledby="tab-media" hidden={tab !== 'media'} className="pp-tabpanel">
             <MediaPanel
@@ -356,6 +371,9 @@ export function Editor({
           <ExplorerTab show={tab === 'explorer'}>
             <ExplorerPanel startFolder={explorerFolder} inProject={(p) => !!findByPath(project, p)} onPreview={showExplorerEntry} onAdd={(p) => void addPaths(p)} />
           </ExplorerTab>
+          <div role="tabpanel" id="panel-mixer" aria-labelledby="tab-mixer" hidden={tab !== 'mixer'} className="pp-tabpanel">
+            <Mixer project={project} update={update} handle={handle} visible={visible && tab === 'mixer'} />
+          </div>
         </section>
 
         <Preview
@@ -373,7 +391,10 @@ export function Editor({
         />
       </div>
 
+      {splitter.bar}
+
       <Timeline
+        grow={splitter.height !== null}
         visible={visible}
         project={project}
         views={media.views}

@@ -85,4 +85,12 @@ describe('the settings file', () => {
     expect(again.get()).toMatchObject({ theme: 'eclipse', textSize: 'large' });
     expect(again.notice).toBeNull();
   });
+  it('keeps the timeline height, and falls back to the usual height on bad values', () => {
+    expect(DEFAULT_SETTINGS.timelineHeight).toBe(0);
+    expect(applyChange(DEFAULT_SETTINGS, { timelineHeight: 420 }).timelineHeight).toBe(420);
+    const { settings, problems } = validateSettings({ timelineHeight: -5 });
+    expect(settings.timelineHeight).toBe(0);
+    expect(problems).toEqual(['timelineHeight']);
+    expect(validateSettings({ timelineHeight: 12.5 }).problems).toEqual(['timelineHeight']);
+  });
 });

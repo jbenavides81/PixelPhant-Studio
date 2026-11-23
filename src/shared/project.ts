@@ -1,13 +1,15 @@
 import { z } from 'zod';
 
-// The project file (.pphant), format version 1 (Phase 0 plan, section 6). It's JSON: a list of
-// edits that points at media files on disk. The app never changes those media files.
+// The project file (.pphant), format version 2 (Phase 0 plan, section 6; version 2 adds levels and
+// fades, docs/Plan_Mixing.md). It's JSON: a list of edits that points at media files on disk. The
+// app never changes those media files. Version 1 projects open unchanged, with every level at
+// 0 dB and no fades, and are saved as version 2.
 //
 // Times on the timeline (`in`, `out`, `at`) are whole frames at the project's frame rate, never
 // seconds, so they can't drift. Frame rates are fractions: 29.97 is 30000/1001.
 
 export const PROJECT_FORMAT = 'pixelphant-project';
-export const PROJECT_VERSION = 1;
+export const PROJECT_VERSION = 2;
 export const PROJECT_EXTENSION = 'pphant';
 /** A project file bigger than this isn't a project (thousands of clips are a few MB). */
 export const MAX_PROJECT_BYTES = 50 * 1024 * 1024;
@@ -54,20 +56,51 @@ const mediaSchema = z
   })
   .strict();
 
-const clipSchema = z
-  .object({ id, media: id, in: frame, out: frame, at: frame, linkedTo: id.optional() })
-  .strict()
-  .refine((c) => c.out > c.in, { message: 'a clip must end after it starts' });
+/** A level in decibels: -60 is silent, 0 leaves the sound as it is, +12 is the most. */
+const level = z.number().min(-60).max(12);
+const fade = z
+  .object({ frames: z.number().int().min(1).max(2 ** 31 - 1), shape: z.enum(['smooth', 'linear', 'fast', 'slow']) })
+  .strict();
 
-const trackSchema = z.object({ id, kind: z.enum(['video', 'audio']), clips: z.array(clipSchema) }).strict();
+const clipSchema = z
+  .object({
+    id,
+    media: id,
+    in: frame,
+    out: frame,
+    at: frame,
+    linkedTo: id.optional(),
+    /** Sound clips: the clip's level. Missing means 0 dB. */
+    gain: level.optional(),
+    fadeIn: fade.optional(),
+    fadeOut: fade.optional(),
+  })
+  .strict()
+  .refine((c) => c.out > c.in, { message: 'a clip must end after it starts' })
+  .refine((c) => (c.fadeIn?.frames ?? 0) + (c.fadeOut?.frames ?? 0) <= c.out - c.in, { message: "a clip's fades are longer than the clip" });
+
+const trackSchema = z
+  .object({
+    id,
+    kind: z.enum(['video', 'audio']),
+    clips: z.array(clipSchema),
+    /** Sound tracks: the mixer's fader, mute and solo. Missing means 0 dB, on, not solo. */
+    level: level.optional(),
+    mute: z.boolean().optional(),
+    solo: z.boolean().optional(),
+  })
+  .strict();
 
 export const projectSchema = z
   .object({
     format: z.literal(PROJECT_FORMAT),
-    version: z.literal(PROJECT_VERSION),
+    // Version 1 is read as version 2: it just has nothing set.
+    version: z.union([z.literal(1), z.literal(PROJECT_VERSION)]).transform((): typeof PROJECT_VERSION => PROJECT_VERSION),
     settings: settingsSchema,
     media: z.array(mediaSchema),
     tracks: z.array(trackSchema),
+    /** The mixer's master fader. Missing means 0 dB. */
+    master: z.object({ level }).strict().optional(),
   })
   .strict();
 

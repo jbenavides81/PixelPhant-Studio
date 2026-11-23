@@ -1,0 +1,185 @@
+import { useEffect, useRef, useState } from 'react';
+import { clampDb, dbText, gainToDb, MAX_DB, setMasterLevel, setTrackMix, SILENT_DB } from '../../../shared/mix';
+import type { Project } from '../../../shared/project';
+import type { Update } from '../App';
+import type { PreviewHandle } from './Preview';
+
+// The Mixer tab (docs/Plan_Mixing.md, step B): a strip for each sound track and a master strip,
+// each with a level fader in dB, a peak meter, and (for tracks) mute and solo. Faders work by
+// dragging or by the arrow keys once focused, and a double-click resets one to 0 dB. A fader
+// dragged in one movement is one undo step.
+
+/** The meter's scale: -60 dB at the bottom, +6 dB at the top. */
+const METER_LOW = -60;
+const METER_HIGH = 6;
+/** Peaks above this show in the warning colour: close to clipping. */
+export const HOT_DB = -1;
+const HOLD_MS = 1500;
+
+interface Reading {
+  peak: number;
+  hold: number;
+  holdAt: number;
+}
+
+export function Mixer({ project, update, handle, visible }: { project: Project; update: Update; handle: PreviewHandle; visible: boolean }) {
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  const dragStart = useRef<Project | null>(null);
+  const [readings, setReadings] = useState<Record<string, Reading>>({});
+
+  // The meters read the sound as it plays, while the tab is showing.
+  useEffect(() => {
+    if (!visible) return;
+    let raf = 0;
+    let last = 0;
+    const held: Record<string, Reading> = {};
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      if (now - last < 33) return;
+      last = now;
+      const levels = handle.timeline?.levels();
+      const values: Record<string, number> = { master: levels?.master ?? 0, ...(levels?.tracks ?? {}) };
+      let changed = false;
+      for (const [id, v] of Object.entries(values)) {
+        const db = gainToDb(v);
+        const r = held[id] ?? { peak: -Infinity, hold: -Infinity, holdAt: 0 };
+        const hold = db >= r.hold || now - r.holdAt > HOLD_MS ? { hold: db, holdAt: now } : { hold: r.hold, holdAt: r.holdAt };
+        const next = { peak: db, ...hold };
+        if (next.peak !== r.peak || next.hold !== r.hold) changed = true;
+        held[id] = next;
+      }
+      if (changed) setReadings({ ...held });
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [visible, handle]);
+
+  /** Fader changes: while dragging, the sound changes as it goes and the drag is one undo step. */
+  const fader = (change: (p: Project, db: number) => Project) => ({
+    onBegin: () => {
+      dragStart.current ??= projectRef.current;
+    },
+    onSet: (db: number) => {
+      if (dragStart.current) update((p) => change(p, db), undefined, { history: false });
+      else update((p) => change(p, db));
+    },
+    onEnd: () => {
+      const from = dragStart.current;
+      dragStart.current = null;
+      if (from) update((p) => p, undefined, { historyFrom: from });
+    },
+  });
+
+  const tracks = project.tracks.filter((t) => t.kind === 'audio');
+  return (
+    <div className="pp-mixer" data-testid="mixer">
+      <div className="pp-mixer-strips">
+        {tracks.map((t, i) => (
+          <Strip
+            key={t.id}
+            id={t.id}
+            name={tracks.length > 1 ? `Sound ${i + 1}` : 'Sound'}
+            level={t.level ?? 0}
+            reading={readings[t.id]}
+            {...fader((p, db) => setTrackMix(p, t.id, { level: db }))}
+            mute={!!t.mute}
+            solo={!!t.solo}
+            onMute={() => update((p) => setTrackMix(p, t.id, { mute: !t.mute }))}
+            onSolo={() => update((p) => setTrackMix(p, t.id, { solo: !t.solo }))}
+          />
+        ))}
+        <Strip id="master" name="Master" level={project.master?.level ?? 0} reading={readings.master} {...fader((p, db) => setMasterLevel(p, db))} />
+      </div>
+      <p className="pp-muted pp-mixer-note">
+        Faders change the project, and the export will sound the same. To turn down only what you hear while editing, use the volume under the preview.
+      </p>
+    </div>
+  );
+}
+
+function Strip({
+  id,
+  name,
+  level,
+  reading,
+  onBegin,
+  onSet,
+  onEnd,
+  mute,
+  solo,
+  onMute,
+  onSolo,
+}: {
+  id: string;
+  name: string;
+  level: number;
+  reading: Reading | undefined;
+  onBegin: () => void;
+  onSet: (db: number) => void;
+  onEnd: () => void;
+  mute?: boolean;
+  solo?: boolean;
+  onMute?: () => void;
+  onSolo?: () => void;
+}) {
+  const peak = reading?.peak ?? -Infinity;
+  const hold = reading?.hold ?? -Infinity;
+  const pos = (db: number) => `${(Math.min(1, Math.max(0, (db - METER_LOW) / (METER_HIGH - METER_LOW))) * 100).toFixed(2)}%`;
+  return (
+    <section className="pp-strip" aria-label={`${name} strip`} data-testid={`strip-${id}`}>
+      <h3 className="pp-strip-name">{name}</h3>
+      <div className="pp-strip-body">
+        <div
+          className="pp-meter"
+          data-testid={`meter-${id}`}
+          data-peak-db={Number.isFinite(peak) ? peak.toFixed(2) : '-inf'}
+          data-hold-db={Number.isFinite(hold) ? hold.toFixed(2) : '-inf'}
+          data-hot={hold > HOT_DB ? 'true' : 'false'}
+          aria-hidden="true"
+        >
+          <div className="pp-meter-fill" data-hot={peak > HOT_DB ? 'true' : undefined} style={{ height: pos(peak) }} />
+          {Number.isFinite(hold) && <div className="pp-meter-hold" data-hot={hold > HOT_DB ? 'true' : undefined} style={{ bottom: pos(hold) }} />}
+          <div className="pp-meter-zero" style={{ bottom: pos(0) }} />
+        </div>
+        <input
+          type="range"
+          className="pp-fader"
+          min={SILENT_DB}
+          max={MAX_DB}
+          step={0.5}
+          value={level}
+          aria-label={`${name} level`}
+          aria-valuetext={dbText(level)}
+          title="Drag, or use the arrow keys. Double-click to go back to 0 dB."
+          data-testid={`fader-${id}`}
+          onPointerDown={onBegin}
+          onPointerUp={onEnd}
+          onPointerCancel={onEnd}
+          onBlur={onEnd}
+          onChange={(e) => onSet(clampDb(Number(e.target.value)))}
+          onDoubleClick={() => {
+            onEnd();
+            onSet(0);
+          }}
+        />
+      </div>
+      <output className="pp-strip-value" data-testid={`level-${id}`}>
+        {dbText(level)}
+      </output>
+      <span className="pp-muted pp-strip-peak" title="The loudest moment just now">
+        Peak {Number.isFinite(hold) ? dbText(Math.max(SILENT_DB, hold)) : '–'}
+      </span>
+      {onMute && onSolo && (
+        <div className="pp-strip-buttons">
+          <button type="button" className="pp-button pp-small" aria-pressed={mute} onClick={onMute} data-testid={`mute-${id}`} title="Mute this track">
+            Mute
+          </button>
+          <button type="button" className="pp-button pp-small" aria-pressed={solo} onClick={onSolo} data-testid={`solo-${id}`} title="Hear only the solo tracks">
+            Solo
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}

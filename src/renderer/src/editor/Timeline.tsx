@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fileName, timecode } from '../../../shared/media';
 import type { Project } from '../../../shared/project';
 import { findByPath } from '../../../shared/projectMedia';
@@ -27,8 +27,24 @@ import {
   type Edge,
   type Track,
 } from '../../../shared/timeline';
+import {
+  dbText,
+  FADE_SHAPES,
+  fadeCurve,
+  MAX_DB,
+  normalizeLevel,
+  setClipGain,
+  setFade,
+  setFadeShape,
+  SILENT_DB,
+  soundClips,
+  type FadeEnd,
+  type FadeShape,
+} from '../../../shared/mix';
 import type { Update } from '../App';
 import { Icon } from '../components/Icon';
+import { measurePeak } from '../media/measure';
+import { rulerLabel, rulerSteps } from '../../../shared/ruler';
 import { carriesFiles, carriesMedia, dragging, droppedMedia, droppedPaths } from './drag';
 import type { MediaView } from './useProjectMedia';
 
@@ -55,7 +71,16 @@ type Drag =
   | { kind: 'move'; ids: Set<string>; startX: number; delta: number; result: Project; landed: number; snap: number | null; active: boolean; clicked: string; additive: boolean }
   | { kind: 'trim'; id: string; edge: Edge; startX: number; from: number; frame: number; result: Project; snap: number | null }
   | { kind: 'box'; x0: number; y0: number; x1: number; y1: number; additive: boolean; active: boolean }
-  | { kind: 'scrub' };
+  | { kind: 'scrub' }
+  | { kind: 'gain'; id: string; startY: number; height: number; from: number; db: number; result: Project }
+  | { kind: 'fade'; id: string; end: FadeEnd; startX: number; from: number; frames: number; result: Project };
+
+/** The clip menu (right-click, or the Menu key on a clip). */
+interface ClipMenu {
+  id: string;
+  x: number;
+  y: number;
+}
 
 interface DropMark {
   frame: number;
@@ -79,6 +104,7 @@ export function Timeline({
   onActivate,
   onDropPaths,
   onMessage,
+  grow = false,
 }: {
   visible: boolean;
   project: Project;
@@ -96,17 +122,22 @@ export function Timeline({
   onActivate: () => void;
   onDropPaths: (paths: string[], frame: number) => void;
   onMessage: (text: string) => void;
+  /** True when the timeline has been made taller: the tracks grow to fill it. */
+  grow?: boolean;
 }) {
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
   const [snapping, setSnapping] = useState(true);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [drag, setDrag] = useState<Drag | null>(null);
   const [drop, setDrop] = useState<DropMark | null>(null);
-  const [view, setView] = useState({ left: 0, width: 800 });
+  const [menu, setMenu] = useState<ClipMenu | null>(null);
+  const [view, setView] = useState({ left: 0, width: 800, height: 0 });
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const dragRef = useRef<Drag | null>(null);
   dragRef.current = drag;
+  const menuRef = useRef<ClipMenu | null>(null);
+  menuRef.current = menu;
   const projectRef = useRef(project);
   projectRef.current = project;
   const visibleRef = useRef(visible);
@@ -114,6 +145,10 @@ export function Timeline({
 
   const f = projectFps(project);
   const end = timelineEnd(project);
+  // A taller timeline makes the tracks taller, up to twice their size (docs/Plan_TimelineLayout.md).
+  // Only when it has a set height: at its usual height, the tracks decide the timeline's height.
+  const sizes = trackSizes(grow ? view.height : 0);
+  const trackSpan = (t: Track) => spanOf(t, sizes);
   const playhead = controls.frame;
 
   // Clips taken off the timeline (by undo, say) drop out of the selection.
@@ -132,7 +167,7 @@ export function Timeline({
 
   useLayoutEffect(() => {
     const el = scroller.current!;
-    const measure = () => setView({ left: el.scrollLeft, width: el.clientWidth });
+    const measure = () => setView({ left: el.scrollLeft, width: el.clientWidth, height: el.clientHeight });
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -268,6 +303,60 @@ export function Timeline({
     setSelected(new Set(r.clipIds));
   }, [selectedMediaId, project, playhead, edit, onMessage]);
 
+  /** The clips that level and fade keys work on: the selection, or the clips at the playhead. */
+  const levelTargets = useCallback((): string[] => selectionOrUnderPlayhead(), [selectionOrUnderPlayhead]);
+
+  const nudgeLevel = useCallback(
+    (step: number) => {
+      const ids = soundClips(project, levelTargets());
+      if (ids.length === 0) return onMessage('Select a sound clip (or a video with its sound) first.');
+      const next = setClipGain(project, ids, (c) => (c.gain ?? 0) + step);
+      if (next === project) return;
+      edit(() => next);
+      const c = findClip(next, ids[0])!.clip;
+      onMessage(`Clip level ${dbText(c.gain ?? 0)}.`);
+    },
+    [project, levelTargets, edit, onMessage],
+  );
+
+  /** Shift+[ and Shift+]: a fade from the clip's start to the playhead, or from the playhead to its end. */
+  const fadeToPlayhead = useCallback(
+    (end: FadeEnd) => {
+      const id = levelTargets()[0];
+      const c = id ? findClip(project, id)?.clip : undefined;
+      if (!c) return onMessage('Select a clip to fade first.');
+      const frames = end === 'in' ? playhead - c.at : clipEnd(c) - playhead;
+      if (frames < 0 || playhead < c.at || playhead > clipEnd(c)) return onMessage('Put the playhead inside the clip first.');
+      const next = setFade(project, [id], end, frames);
+      if (next === project) return onMessage("There's no room for that fade.");
+      edit(() => next);
+    },
+    [levelTargets, project, playhead, edit, onMessage],
+  );
+
+  const normalize = useCallback(
+    async (ids: string[]) => {
+      const targets = soundClips(project, ids).map((id) => findClip(project, id)!.clip);
+      if (targets.length === 0) return onMessage('Select a sound clip (or a video with its sound) to normalize.');
+      const usable = targets.filter((c) => views[c.media]?.state === 'ready');
+      if (usable.length < targets.length) return onMessage("A clip's file is offline, so it can't be measured.");
+      onMessage('Measuring the loudest point…');
+      const levels = new Map<string, number>();
+      let silent = 0;
+      for (const c of usable) {
+        const m = project.media.find((x) => x.id === c.media)!;
+        const peak = await measurePeak(m.path, c.in / f, c.out / f).catch(() => null);
+        const db = peak === null ? null : normalizeLevel(peak);
+        if (db === null) silent++;
+        else levels.set(c.id, db);
+      }
+      if (levels.size === 0) return onMessage(silent ? 'That clip is silent, so there is nothing to normalize.' : "The clip's sound couldn't be read.");
+      edit((p) => setClipGain(p, [...levels.keys()], (c) => levels.get(c.id) ?? c.gain ?? 0));
+      onMessage(`Normalized: the loudest point is now at ${dbText(-1)}${silent ? ' (silent clips left as they were)' : ''}.`);
+    },
+    [project, views, f, edit, onMessage],
+  );
+
   const edgeFrames = useMemo(() => {
     const s = new Set<number>([0]);
     for (const c of allClips(project)) {
@@ -283,7 +372,7 @@ export function Timeline({
   // after a seek always uses the playhead's new place.
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => {});
   keyHandler.current = (e: KeyboardEvent) => {
-    if (!visibleRef.current || dragRef.current) return;
+    if (!visibleRef.current || dragRef.current || menuRef.current) return;
     const t = e.target as HTMLElement;
     if (t.closest('input, select, textarea, .pp-explorer-list, [role="dialog"]')) return;
     const k = e.key;
@@ -292,8 +381,11 @@ export function Timeline({
     if (k === 'Insert' && plain) insertSelectedMedia();
     else if ((k === 's' || k === 'S') && plain && !e.shiftKey) split();
     else if (k === 'Delete' && plain) remove(e.shiftKey);
+    else if (e.code === 'BracketLeft' && e.shiftKey && !e.ctrlKey && !e.altKey) fadeToPlayhead('in');
+    else if (e.code === 'BracketRight' && e.shiftKey && !e.ctrlKey && !e.altKey) fadeToPlayhead('out');
     else if (k === '[' && plain) trimToPlayhead('start');
     else if (k === ']' && plain) trimToPlayhead('end');
+    else if (e.ctrlKey && !e.altKey && (k === 'ArrowUp' || k === 'ArrowDown')) nudgeLevel(k === 'ArrowUp' ? 1 : -1);
     else if (e.altKey && !e.ctrlKey && (k === 'ArrowLeft' || k === 'ArrowRight')) nudge((k === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1));
     else if (e.ctrlKey && !e.altKey && (k === 'a' || k === 'A')) {
       onActivate();
@@ -359,6 +451,29 @@ export function Timeline({
     setDrag({ kind: 'move', ids, startX: e.clientX, delta: 0, result: project, landed: c.at, snap: null, active: false, clicked: c.id, additive });
   };
 
+  /** Dragging a sound clip's level line up or down. */
+  const onGainDown = (e: React.PointerEvent, c: Clip) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    onActivate();
+    content.current!.setPointerCapture(e.pointerId);
+    setSelected(new Set([c.id]));
+    const box = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
+    const db = c.gain ?? 0;
+    setDrag({ kind: 'gain', id: c.id, startY: e.clientY, height: box.height, from: db, db, result: project });
+  };
+
+  /** Dragging a fade handle in from a clip's top corner. */
+  const onFadeDown = (e: React.PointerEvent, c: Clip, which: FadeEnd) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    onActivate();
+    content.current!.setPointerCapture(e.pointerId);
+    setSelected(new Set([c.id]));
+    const frames = (which === 'in' ? c.fadeIn : c.fadeOut)?.frames ?? 0;
+    setDrag({ kind: 'fade', id: c.id, end: which, startX: e.clientX, from: frames, frames, result: project });
+  };
+
   const onBackgroundDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     onActivate();
@@ -399,6 +514,19 @@ export function Timeline({
       setDrag({ ...d, active: true, delta, result: r.project, landed: r.at, snap: s ? s[0] : null });
       return;
     }
+    if (d.kind === 'gain') {
+      const db = gainFromY(levelY(d.from, d.height) + (e.clientY - d.startY), d.height);
+      setDrag({ ...d, db, result: setClipGain(project, [d.id], db) });
+      return;
+    }
+    if (d.kind === 'fade') {
+      const px = e.clientX - d.startX;
+      const frames = Math.max(0, d.from + Math.round((d.end === 'in' ? px : -px) / zoom));
+      const result = setFade(project, [d.id], d.end, frames);
+      const c = findClip(result, d.id)!.clip;
+      setDrag({ ...d, frames: (d.end === 'in' ? c.fadeIn : c.fadeOut)?.frames ?? 0, result });
+      return;
+    }
     if (d.kind === 'trim') {
       let frame = d.from + Math.round((e.clientX - d.startX) / zoom);
       const s = snapTo([frame], withLinked(project, [d.id]));
@@ -428,6 +556,8 @@ export function Timeline({
       else if (!d.active && !d.additive) setSelected(new Set([d.clicked]));
     } else if (d.kind === 'trim') {
       controls.endPreview();
+      if (d.result !== project) edit(() => d.result);
+    } else if (d.kind === 'gain' || d.kind === 'fade') {
       if (d.result !== project) edit(() => d.result);
     } else if (d.kind === 'box') {
       if (!d.active) {
@@ -503,7 +633,8 @@ export function Timeline({
   const totalWidth = Math.max(view.width, (Math.max(end, drop ? drop.frame + (drop.length ?? 0) : 0) + f * 30) * zoom);
   const moveDrag = drag?.kind === 'move' && drag.active ? drag : null;
   const trimDrag = drag?.kind === 'trim' ? drag : null;
-  const shown = moveDrag ? moveDrag.result : trimDrag ? trimDrag.result : project;
+  const levelDrag = drag?.kind === 'gain' || drag?.kind === 'fade' ? drag : null;
+  const shown = moveDrag ? moveDrag.result : trimDrag ? trimDrag.result : levelDrag ? levelDrag.result : project;
   const movingIds = moveDrag ? withLinked(project, moveDrag.ids) : null;
   const snapLine = moveDrag?.snap ?? trimDrag?.snap ?? drop?.snap ?? null;
 
@@ -563,11 +694,11 @@ export function Timeline({
       <div className="pp-tl-body">
         <div className="pp-tl-heads" aria-hidden="true">
           <div style={{ height: RULER_H }} />
-          <div className="pp-tl-head" style={{ height: VIDEO_H }}>
+          <div className="pp-tl-head" style={{ height: sizes.video }}>
             <Icon name="video" size={18} />
             Video
           </div>
-          <div className="pp-tl-head" style={{ height: AUDIO_H }}>
+          <div className="pp-tl-head" style={{ height: sizes.audio }}>
             <Icon name="audio" size={18} />
             Sound
           </div>
@@ -575,7 +706,7 @@ export function Timeline({
         <div
           className="pp-tl-scroll"
           ref={scroller}
-          onScroll={(e) => setView({ left: e.currentTarget.scrollLeft, width: e.currentTarget.clientWidth })}
+          onScroll={(e) => setView({ left: e.currentTarget.scrollLeft, width: e.currentTarget.clientWidth, height: e.currentTarget.clientHeight })}
           onWheel={(e) => {
             if (e.ctrlKey) {
               e.preventDefault();
@@ -588,7 +719,7 @@ export function Timeline({
           <div
             className="pp-tl-content"
             ref={content}
-            style={{ width: totalWidth }}
+            style={{ width: totalWidth, height: RULER_H + sizes.video + sizes.audio }}
             data-testid="timeline"
             data-zoom={zoom}
             data-snapping={snapping ? 'true' : 'false'}
@@ -618,6 +749,14 @@ export function Timeline({
                       zoom={zoom}
                       selected={shownSelection.has(c.id)}
                       onPointerDown={(e) => onClipDown(e, c)}
+                      onGainDown={(e) => onGainDown(e, c)}
+                      onFadeDown={(e, which) => onFadeDown(e, c, which)}
+                      dragLabel={levelDrag?.id === c.id || (levelDrag && findClip(project, levelDrag.id)?.clip.linkedTo === c.id) ? levelDrag : null}
+                      onMenu={(x, y) => {
+                        onActivate();
+                        if (!shownSelection.has(c.id)) setSelected(new Set([c.id]));
+                        setMenu({ id: c.id, x, y });
+                      }}
                       onChoose={(add) => {
                         onActivate();
                         setSelected((s) => {
@@ -667,6 +806,20 @@ export function Timeline({
             <div className="pp-playhead" data-testid="playhead" data-frame={playhead} style={{ left: playhead * zoom }}>
               <span className="pp-playhead-grip" />
             </div>
+            {menu && findClip(project, menu.id) && (
+              <ClipMenuPopup
+                project={project}
+                clip={findClip(project, menu.id)!.clip}
+                kind={findClip(project, menu.id)!.track.kind}
+                x={menu.x}
+                y={menu.y}
+                onClose={() => setMenu(null)}
+                onShape={(which, shape) => edit((p) => setFadeShape(p, withLinked(p, live.size ? live : [menu.id]), which, shape))}
+                onRemoveFades={() => edit((p) => setFade(setFade(p, live.size ? live : [menu.id], 'in', 0), live.size ? live : [menu.id], 'out', 0))}
+                onResetLevel={() => edit((p) => setClipGain(p, live.size ? live : [menu.id], 0))}
+                onNormalize={() => void normalize(live.size ? [...live] : [menu.id])}
+              />
+            )}
             {end === 0 && !drop && (
               <p className="pp-tl-empty pp-muted" style={{ left: view.left + 16 }}>
                 Drag clips here from Project media, the Explorer tab or File Explorer. Or select a file in Project media and press Insert.
@@ -679,32 +832,70 @@ export function Timeline({
   );
 }
 
-const RULER_H = 28;
+const RULER_H = 34;
 const VIDEO_H = 64;
 const AUDIO_H = 52;
+const MAX_TRACK_SCALE = 2;
+/** The ruler and the tracks at their usual size, in pixels. */
+export const TIMELINE_BASE_HEIGHT = RULER_H + VIDEO_H + AUDIO_H;
 
-function trackSpan(t: Track): [number, number] {
-  return t.kind === 'video' ? [RULER_H, RULER_H + VIDEO_H] : [RULER_H + VIDEO_H, RULER_H + VIDEO_H + AUDIO_H];
+/** Track heights for a scroll area `height` pixels tall: their usual size, up to twice that. */
+function trackSizes(height: number): { video: number; audio: number; scale: number } {
+  const room = (height - RULER_H) / (VIDEO_H + AUDIO_H);
+  const scale = Math.min(MAX_TRACK_SCALE, Math.max(1, Number.isFinite(room) ? room : 1));
+  return { video: Math.floor(VIDEO_H * scale), audio: Math.floor(AUDIO_H * scale), scale };
 }
 
-/** Second marks, spaced so labels never crowd; only the part in view is drawn. */
+/**
+ * Where a sound clip's level line is, from its top: +12 dB at the top, 0 dB a quarter of the way
+ * down, silent at the bottom.
+ */
+function levelY(db: number, height: number): number {
+  const frac = db >= 0 ? 0.25 * (1 - db / MAX_DB) : db <= SILENT_DB ? 1 : 0.25 + 0.75 * (db / SILENT_DB);
+  return frac * height;
+}
+
+/** The level for a point on the line; it catches at 0 dB, so going back there is easy. */
+function gainFromY(y: number, height: number): number {
+  const frac = Math.min(1, Math.max(0, y / height));
+  const db = frac <= 0.25 ? MAX_DB * (1 - frac / 0.25) : SILENT_DB * ((frac - 0.25) / 0.75);
+  const v = Math.round(db * 10) / 10;
+  return Math.abs(v) < 0.4 ? 0 : v;
+}
+
+function spanOf(t: Track, sizes: { video: number; audio: number }): [number, number] {
+  return t.kind === 'video' ? [RULER_H, RULER_H + sizes.video] : [RULER_H + sizes.video, RULER_H + sizes.video + sizes.audio];
+}
+
+/**
+ * Short labels on a row of their own, with tick marks under them: a tall one at each label and
+ * short ones between. Only the part in view is drawn.
+ */
 function Ruler({ fps, zoom, left, width }: { fps: number; zoom: number; left: number; width: number }) {
-  const steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600].map((s) => s * fps);
-  const frameSteps = [1, 2, 5, 10].filter((s) => s < fps);
-  const step = [...frameSteps, ...steps].find((s) => s * zoom >= 90) ?? steps[steps.length - 1];
-  const first = Math.floor(left / zoom / step) * step;
-  const marks: number[] = [];
-  for (let fr = first; fr * zoom < left + width + 100; fr += step) marks.push(fr);
+  const { label, tick } = rulerSteps(fps, zoom);
+  const step = tick ?? label;
+  const first = Math.max(0, Math.floor(left / zoom / label) * label);
+  const ticks: number[] = [];
+  for (let fr = first; fr * zoom < left + width + LABEL_PAD; fr += step) ticks.push(fr);
   return (
-    <div className="pp-ruler" style={{ height: RULER_H }}>
-      {marks.map((fr) => (
-        <span key={fr} className="pp-ruler-mark" style={{ left: fr * zoom }}>
-          {timecode(fr / fps, fps)}
-        </span>
-      ))}
+    <div className="pp-ruler" style={{ height: RULER_H }} data-testid="ruler" data-label-step={label} data-tick-step={tick ?? 0}>
+      {ticks.map((fr) =>
+        fr % label === 0 ? (
+          <Fragment key={fr}>
+            <span className="pp-ruler-label" data-testid="ruler-label" data-frame={fr} style={{ left: fr * zoom }} data-first={fr === 0 ? 'true' : undefined}>
+              {rulerLabel(fr, fps)}
+            </span>
+            <span className="pp-ruler-tick pp-ruler-major" style={{ left: fr * zoom }} />
+          </Fragment>
+        ) : (
+          <span key={fr} className="pp-ruler-tick" style={{ left: fr * zoom }} />
+        ),
+      )}
     </div>
   );
 }
+
+const LABEL_PAD = 100;
 
 function ClipBox({
   clip,
@@ -715,6 +906,10 @@ function ClipBox({
   selected,
   onPointerDown,
   onChoose,
+  onGainDown,
+  onFadeDown,
+  onMenu,
+  dragLabel,
 }: {
   clip: Clip;
   kind: Track['kind'];
@@ -724,12 +919,30 @@ function ClipBox({
   selected: boolean;
   onPointerDown: (e: React.PointerEvent) => void;
   onChoose: (add: boolean) => void;
+  onGainDown: (e: React.PointerEvent) => void;
+  onFadeDown: (e: React.PointerEvent, which: FadeEnd) => void;
+  /** Opens the clip menu at a point on the screen. */
+  onMenu: (x: number, y: number) => void;
+  /** The level or fade being dragged on this clip, to show its value. */
+  dragLabel: Drag | null;
 }) {
   const m = project.media.find((x) => x.id === clip.media);
   const name = m ? fileName(m.path) : 'Missing';
   const f = projectFps(project);
   const offline = view && view.state !== 'ready' && view.state !== 'checking';
   const width = Math.max(2, (clip.out - clip.in) * zoom);
+  const gain = clip.gain ?? 0;
+  const fadeInPx = (clip.fadeIn?.frames ?? 0) * zoom;
+  const fadeOutPx = (clip.fadeOut?.frames ?? 0) * zoom;
+  const fadeWords = [clip.fadeIn && `fade in ${(clip.fadeIn.frames / f).toFixed(2)} seconds`, clip.fadeOut && `fade out ${(clip.fadeOut.frames / f).toFixed(2)} seconds`]
+    .filter(Boolean)
+    .join(', ');
+  const label =
+    dragLabel?.kind === 'gain'
+      ? dbText(dragLabel.db)
+      : dragLabel?.kind === 'fade'
+        ? `Fade ${dragLabel.end} ${(dragLabel.frames / f).toFixed(2)} s (${dragLabel.frames} frames)`
+        : null;
   return (
     <div
       className="pp-clip"
@@ -744,16 +957,31 @@ function ClipBox({
       data-in={clip.in}
       data-out={clip.out}
       data-linked={clip.linkedTo ?? ''}
+      data-gain={gain}
+      data-fade-in={clip.fadeIn?.frames ?? 0}
+      data-fade-out={clip.fadeOut?.frames ?? 0}
+      data-fade-in-shape={clip.fadeIn?.shape ?? ''}
+      data-fade-out-shape={clip.fadeOut?.shape ?? ''}
       data-selected={selected ? 'true' : undefined}
       data-offline={offline ? 'true' : undefined}
       aria-pressed={selected}
-      aria-label={`${name}, ${kind === 'video' ? 'picture' : 'sound'}, from ${timecode(clip.at / f, f)} to ${timecode(clipEnd(clip) / f, f)}${clip.linkedTo ? ', linked' : ''}${offline ? ', offline' : ''}`}
+      aria-label={`${name}, ${kind === 'video' ? 'picture' : 'sound'}, from ${timecode(clip.at / f, f)} to ${timecode(clipEnd(clip) / f, f)}${kind === 'audio' && gain !== 0 ? `, level ${dbText(gain)}` : ''}${fadeWords ? `, ${fadeWords}` : ''}${clip.linkedTo ? ', linked' : ''}${offline ? ', offline' : ''}`}
       style={{ left: clip.at * zoom, width }}
       onPointerDown={onPointerDown}
       onKeyDown={(e) => {
+        if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+          e.preventDefault();
+          const r = e.currentTarget.getBoundingClientRect();
+          onMenu(r.left + 8, r.bottom);
+          return;
+        }
         if (e.key !== 'Enter') return;
         e.preventDefault();
         onChoose(e.ctrlKey);
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onMenu(e.clientX, e.clientY);
       }}
     >
       {kind === 'video' && view?.thumb && width > 60 && <img className="pp-clip-thumb" src={view.thumb} alt="" draggable={false} />}
@@ -763,6 +991,167 @@ function ClipBox({
         {name}
       </span>
       {clip.linkedTo && width > 40 && <Icon name="link" size={14} />}
+      {(clip.fadeIn || clip.fadeOut) && <FadeShade width={width} clip={clip} zoom={zoom} />}
+      {kind === 'audio' && (
+        <span
+          className="pp-gain-line"
+          data-testid="gain-line"
+          data-changed={gain !== 0 ? 'true' : undefined}
+          title="Drag up or down to change the clip's level"
+          style={{ top: `${(levelY(gain, 1) * 100).toFixed(2)}%` }}
+          onPointerDown={onGainDown}
+        />
+      )}
+      {width >= 24 && (
+        <>
+          <span
+            className="pp-fade-handle"
+            data-end="in"
+            data-testid="fade-in-handle"
+            title="Drag to fade in"
+            style={{ left: Math.min(Math.max(0, fadeInPx - 5), width - 10) }}
+            onPointerDown={(e) => onFadeDown(e, 'in')}
+          />
+          <span
+            className="pp-fade-handle"
+            data-end="out"
+            data-testid="fade-out-handle"
+            title="Drag to fade out"
+            style={{ left: Math.min(Math.max(0, width - fadeOutPx - 5), width - 10) }}
+            onPointerDown={(e) => onFadeDown(e, 'out')}
+          />
+        </>
+      )}
+      {label && (
+        <span className="pp-clip-value" data-testid="clip-value">
+          {label}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** The fades, drawn as their curves, with the faded part shaded. */
+function FadeShade({ width, clip, zoom }: { width: number; clip: Clip; zoom: number }) {
+  const h = 100;
+  const pts = (frames: number, shape: FadeShape, rising: boolean) => {
+    const w = frames * zoom;
+    const out: string[] = [];
+    for (let i = 0; i <= 24; i++) {
+      const x = i / 24;
+      const v = fadeCurve(shape, rising ? x : 1 - x);
+      out.push(`${((rising ? 0 : width - w) + x * w).toFixed(1)},${((1 - v) * h).toFixed(1)}`);
+    }
+    return out;
+  };
+  return (
+    <svg className="pp-fade-shade" viewBox={`0 0 ${width} ${h}`} preserveAspectRatio="none" aria-hidden="true">
+      {clip.fadeIn && <polygon points={['0,0', ...pts(clip.fadeIn.frames, clip.fadeIn.shape, true)].join(' ')} />}
+      {clip.fadeIn && <polyline points={pts(clip.fadeIn.frames, clip.fadeIn.shape, true).join(' ')} />}
+      {clip.fadeOut && <polygon points={[...pts(clip.fadeOut.frames, clip.fadeOut.shape, false), `${width},0`].join(' ')} />}
+      {clip.fadeOut && <polyline points={pts(clip.fadeOut.frames, clip.fadeOut.shape, false).join(' ')} />}
+    </svg>
+  );
+}
+
+/** The clip menu: fade shapes, removing fades, the clip's level, and Normalize. Works by keyboard. */
+function ClipMenuPopup({
+  project,
+  clip,
+  kind,
+  x,
+  y,
+  onClose,
+  onShape,
+  onRemoveFades,
+  onResetLevel,
+  onNormalize,
+}: {
+  project: Project;
+  clip: Clip;
+  kind: Track['kind'];
+  x: number;
+  y: number;
+  onClose: () => void;
+  onShape: (which: FadeEnd, shape: FadeShape) => void;
+  onRemoveFades: () => void;
+  onResetLevel: () => void;
+  onNormalize: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const hasSound = kind === 'audio' || (!!clip.linkedTo && !!findClip(project, clip.linkedTo));
+  // Kept inside the window: it opens upwards or leftwards when there's no room below or right.
+  const [place, setPlace] = useState({ left: x, top: y });
+  useLayoutEffect(() => {
+    const r = ref.current!.getBoundingClientRect();
+    setPlace({
+      left: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)),
+      top: y + r.height + 8 > window.innerHeight ? Math.max(8, y - r.height) : y,
+    });
+  }, [x, y]);
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>('[role^="menuitem"]:not([disabled])')?.focus();
+    const away = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) onClose();
+    };
+    window.addEventListener('pointerdown', away, true);
+    return () => window.removeEventListener('pointerdown', away, true);
+  }, [onClose]);
+  const act = (f: () => void) => () => {
+    f();
+    onClose();
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    const items = [...(ref.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])') ?? [])];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'Escape' || e.key === 'Tab') {
+      e.preventDefault();
+      onClose();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+    } else if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      items[e.key === 'Home' ? 0 : items.length - 1]?.focus();
+    }
+    e.stopPropagation();
+  };
+  const shapes = (which: FadeEnd) => {
+    const fade = which === 'in' ? clip.fadeIn : clip.fadeOut;
+    return (
+      <div role="group" aria-label={which === 'in' ? 'Fade in shape' : 'Fade out shape'}>
+        <div className="pp-menu-heading">{which === 'in' ? 'Fade in shape' : 'Fade out shape'}</div>
+        {FADE_SHAPES.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            role="menuitemradio"
+            aria-checked={fade?.shape === s.id}
+            disabled={!fade}
+            className="pp-menu-item"
+            data-testid={`fade-${which}-${s.id}`}
+            onClick={act(() => onShape(which, s.id))}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+    );
+  };
+  return (
+    <div ref={ref} className="pp-menu" role="menu" aria-label="Clip" data-testid="clip-menu" style={place} onKeyDown={onKey} onPointerDown={(e) => e.stopPropagation()}>
+      {shapes('in')}
+      {shapes('out')}
+      <div className="pp-menu-sep" />
+      <button type="button" role="menuitem" className="pp-menu-item" disabled={!clip.fadeIn && !clip.fadeOut} onClick={act(onRemoveFades)} data-testid="menu-remove-fades">
+        Remove fades
+      </button>
+      <button type="button" role="menuitem" className="pp-menu-item" disabled={!hasSound} onClick={act(onNormalize)} data-testid="menu-normalize">
+        Normalize (loudest point at {dbText(-1)})
+      </button>
+      <button type="button" role="menuitem" className="pp-menu-item" disabled={!hasSound} onClick={act(onResetLevel)} data-testid="menu-reset-level">
+        Reset the level to 0 dB
+      </button>
     </div>
   );
 }
