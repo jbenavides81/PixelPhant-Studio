@@ -1,13 +1,15 @@
 import { isTrial } from './paths';
 import { dataDir } from './paths';
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { AppInfo, GpuInfo, SaveProjectRequest, SettingsChange } from '../shared/api';
+import type { AppInfo, ExportSuggestion, GpuInfo, SaveProjectRequest, SettingsChange } from '../shared/api';
+import { exportFileName, withMp4 } from '../shared/exportPlan';
 import { applyChange } from '../shared/settings';
 import { presetFor } from '../shared/themes';
 import { Cache } from './cache';
+import { ExportFiles } from './exportFiles';
 import { chooseMedia, chooseOne, closeMedia, facts, fingerprint, listFolder, openCount, openMedia, places, readMedia } from './media';
 import { buildMenu } from './menu';
 import { APP_ORIGIN, blockNetwork, registerAppScheme, serveApp } from './network';
@@ -24,6 +26,7 @@ const TITLE = isTrial ? 'PixelPhantΩ Studio (trial)' : 'PixelPhantΩ Studio';
 let store: SettingsStore;
 let cache: Cache;
 let recovery: RecoveryStore;
+let exportFiles: ExportFiles;
 /** The screens stopped unexpectedly: their recovery copies stay for the next launch. */
 let screensGone = false;
 let mainWindow: BrowserWindow | null = null;
@@ -43,6 +46,61 @@ function askDiscard(win: BrowserWindow): Promise<boolean> {
       noLink: true,
     })
     .then(({ response }) => response === 0);
+}
+
+function askStopExport(win: BrowserWindow): Promise<boolean> {
+  return dialog
+    .showMessageBox(win, {
+      type: 'warning',
+      title: 'Export running',
+      message: 'A video is still being exported.',
+      detail: 'If you close now, the export stops and nothing is saved.',
+      buttons: ['Stop the export and close', 'Keep exporting'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    })
+    .then(({ response }) => response === 0);
+}
+
+function askReplace(target: string): Promise<boolean> {
+  const w = mainWindow;
+  const options = {
+    type: 'warning' as const,
+    title: 'Replace the file?',
+    message: `${path.basename(target)} already exists.`,
+    detail: 'Replacing it deletes the file that is there now. To keep it, choose Cancel, then Change to pick another name.',
+    buttons: ['Replace', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  };
+  return (w ? dialog.showMessageBox(w, options) : dialog.showMessageBox(options)).then(({ response }) => response === 0);
+}
+
+/** Where an export goes unless the owner chooses: the export folder in the settings, else the project's folder, else Videos. */
+function suggestExport(projectPath: unknown, name: unknown): ExportSuggestion {
+  const setting = store.get().exportFolder;
+  const folder =
+    setting && existsSync(setting) ? setting : typeof projectPath === 'string' && path.isAbsolute(projectPath) && existsSync(path.dirname(projectPath)) ? path.dirname(projectPath) : app.getPath('videos');
+  const target = path.join(folder, exportFileName(typeof name === 'string' ? name : 'Untitled project'));
+  exportFiles.approve(target, false);
+  return { path: target, exists: existsSync(target) };
+}
+
+async function chooseExport(win: BrowserWindow, current: unknown): Promise<ExportSuggestion | null> {
+  const result = await dialog.showSaveDialog(win, {
+    title: 'Export the video',
+    defaultPath: typeof current === 'string' && path.isAbsolute(current) ? current : undefined,
+    filters: [{ name: 'MP4 video', extensions: ['mp4'] }],
+  });
+  if (result.canceled || !result.filePath) return null;
+  const target = withMp4(result.filePath);
+  // Windows' Save dialog itself asks before choosing a file that exists: Microsoft's docs for
+  // FOS_OVERWRITEPROMPT call it "a default value for the Save dialog" (the manual test checks it
+  // too). A name that gained ".mp4" here wasn't asked about, so the app asks before replacing it.
+  exportFiles.approve(target, target === result.filePath);
+  return { path: target, exists: existsSync(target) };
 }
 
 function createWindow(): BrowserWindow {
@@ -72,6 +130,15 @@ function createWindow(): BrowserWindow {
   win.on('page-title-updated', (event) => event.preventDefault());
 
   win.on('close', (event) => {
+    if (exportFiles.running > 0) {
+      event.preventDefault();
+      void askStopExport(win).then((stop) => {
+        if (!stop) return;
+        exportFiles.cancelAll();
+        win.close();
+      });
+      return;
+    }
     if (!unsaved) return;
     event.preventDefault();
     void askDiscard(win).then((discard) => {
@@ -93,6 +160,8 @@ function createWindow(): BrowserWindow {
   win.webContents.on('will-attach-webview', (event) => event.preventDefault());
   win.webContents.on('render-process-gone', () => {
     screensGone = true;
+    // An export can't finish without the screens: its partial file goes.
+    exportFiles.cancelAll();
   });
 
   buildMenu(win);
@@ -107,7 +176,7 @@ function registerHandlers(): void {
     if (!mainWindow) throw new Error('No window');
     return mainWindow;
   };
-  ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), trial: isTrial, settingsNotice: store.notice, autosaveSeconds: testAutosaveSeconds() }));
+  ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), trial: isTrial, settingsNotice: store.notice, autosaveSeconds: testAutosaveSeconds(), exportSoftware: testExportSoftware() }));
   ipcMain.handle('settings:get', () => store.get());
   ipcMain.handle('settings:change', (_e, change: SettingsChange) => {
     const next = store.set(applyChange(store.get(), change ?? {}));
@@ -152,6 +221,15 @@ function registerHandlers(): void {
     const settings = store.get();
     if (settings.rememberRecent && typeof folder === 'string' && folder.length < 4096) store.set({ ...settings, explorerFolder: folder });
   });
+  ipcMain.handle('export:suggest', (_e, projectPath: unknown, name: unknown) => suggestExport(projectPath, name));
+  ipcMain.handle('export:choose', (_e, current: unknown) => chooseExport(win(), current));
+  ipcMain.handle('export:begin', (_e, target: unknown, mediaPaths: unknown) => exportFiles.begin(target, mediaPaths));
+  ipcMain.handle('export:write', (_e, job: unknown, position: unknown, bytes: unknown) => exportFiles.write(job, position, bytes));
+  ipcMain.handle('export:finish', (_e, job: unknown) => exportFiles.finish(job));
+  ipcMain.handle('export:cancel', (_e, job: unknown) => exportFiles.cancel(job));
+  ipcMain.handle('export:show', (_e, p: unknown) => {
+    if (exportFiles.isFinished(p) && existsSync(p)) shell.showItemInFolder(p);
+  });
   ipcMain.handle('cache:get', (_e, key: unknown) => cache.get(key));
   ipcMain.handle('cache:put', (_e, key: unknown, bytes: unknown) => cache.put(key, bytes));
   ipcMain.handle('cache:usage', () => cache.usage());
@@ -166,8 +244,12 @@ function testAutosaveSeconds(): number | null {
   return isTestWindow() && Number.isFinite(n) && n >= 1 && n <= 600 ? n : null;
 }
 
+/** Whole-app tests can make exports use the processor instead of the graphics card (Phase 0 plan, section 13). */
+function testExportSoftware(): boolean {
+  return isTestWindow() && process.env.PIXELPHANT_EXPORT_SOFTWARE === '1';
+}
+
 async function gpuInfo(): Promise<GpuInfo> {
-  const status = app.getGPUFeatureStatus() as unknown as Record<string, string>;
   let device: string | null = null;
   let driver: string | null = null;
   let vendorId: number | null = null;
@@ -180,6 +262,10 @@ async function gpuInfo(): Promise<GpuInfo> {
   } catch {
     // Reported as unknown.
   }
+  // Read only after the full GPU info is in: until the graphics process has started, Chromium
+  // reports video as "disabled_software" (Electron's docs: the feature status is only usable once
+  // GPU info has been collected).
+  const status = app.getGPUFeatureStatus() as unknown as Record<string, string>;
   const vendor = vendorId === null ? null : vendorId === 0x1002 ? 'AMD' : vendorId === 0x10de ? 'NVIDIA' : vendorId === 0x8086 ? 'Intel' : 'other';
   return {
     device,
@@ -203,6 +289,7 @@ if (!onlyInstance) {
     store = new SettingsStore(dataDir());
     cache = new Cache(dataDir(), () => store.get().cacheLimitGb * 1024 ** 3);
     recovery = new RecoveryStore(dataDir());
+    exportFiles = new ExportFiles(askReplace);
     blockNetwork(rendererDir, devServer);
     serveApp(rendererDir);
     registerHandlers();
@@ -222,6 +309,7 @@ if (!onlyInstance) {
   // A normal close: anything left of this run's recovery copies isn't needed (saving or
   // discarding removes them already). After the screens stop unexpectedly, they stay.
   app.on('window-all-closed', () => {
+    exportFiles?.cancelAll();
     if (!screensGone) recovery?.discardMine();
     app.quit();
   });

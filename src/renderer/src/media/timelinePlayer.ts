@@ -1,9 +1,9 @@
 import { AudioBufferSink, VideoSampleSink, type VideoSample, type WrappedAudioBuffer } from 'mediabunny';
-import { FRAME_BLACK } from '../../../shared/frame';
 import { MAX_IMAGE_BYTES } from '../../../shared/media';
 import { onlyMixerChanged, pictureFade } from '../../../shared/mix';
 import type { Project } from '../../../shared/project';
 import { clipAt, clipEnd, fps as projectFps, mediaOf, sourceSeconds, timelineEnd, type Clip } from '../../../shared/timeline';
+import { drawFade, drawPicture } from './draw';
 import { MixGraph } from './mixGraph';
 import { audioContext, previewOutput } from './player';
 import { openInput, readWhole, type OpenedInput } from './source';
@@ -257,21 +257,6 @@ export class TimelinePlayer {
 
   // ---- showing one frame ----
 
-  private black() {
-    this.g.fillStyle = FRAME_BLACK;
-    this.g.fillRect(0, 0, this.canvas.width, this.canvas.height);
-  }
-
-  /** Draws a picture as large as fits, in the middle, with black around it if its shape differs. */
-  private fit(w: number, h: number): [number, number, number, number] {
-    const cw = this.canvas.width;
-    const ch = this.canvas.height;
-    const scale = Math.min(cw / w, ch / h);
-    const dw = Math.round(w * scale);
-    const dh = Math.round(h * scale);
-    return [Math.round((cw - dw) / 2), Math.round((ch - dh) / 2), dw, dh];
-  }
-
   /** How bright the picture is at a frame (picture fades). */
   private fadeAt(project: Project, frame: number): number {
     const clip = clipAt(project, 'video', frame);
@@ -279,26 +264,11 @@ export class TimelinePlayer {
   }
 
   private drawEntry(e: Entry, fade = 1) {
-    this.drawPicture(e);
+    const { width, height } = this.canvas;
+    drawPicture(this.g, width, height, e.sample, e.still);
     e.fade = fade;
-    if (fade < 1 && (e.sample || e.still)) {
-      // Fading towards black: black drawn over the frame, as see-through as the picture is bright.
-      this.g.globalAlpha = 1 - fade;
-      this.black();
-      this.g.globalAlpha = 1;
-    }
-  }
-
-  private drawPicture(e: Entry) {
-    if (e.sample) {
-      const [x, y, w, h] = this.fit(e.sample.displayWidth, e.sample.displayHeight);
-      if (w !== this.canvas.width || h !== this.canvas.height) this.black();
-      e.sample.draw(this.g, x, y, w, h);
-    } else if (e.still) {
-      const [x, y, w, h] = this.fit(e.still.width, e.still.height);
-      this.black();
-      this.g.drawImage(e.still, x, y, w, h);
-    } else this.black();
+    // Fading towards black (draw.ts, shared with the export).
+    if (e.sample || e.still) drawFade(this.g, width, height, fade);
   }
 
   private usable(project: Project, clip: Clip | undefined): Media | null {

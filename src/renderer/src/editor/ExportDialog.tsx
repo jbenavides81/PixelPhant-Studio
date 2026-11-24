@@ -1,0 +1,248 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ExportSuggestion } from '../../../shared/api';
+import { durationText, exportSettings, FIXED_PRESETS, matchLabel, outputFrames, timeLeftText, type ExportPresetId } from '../../../shared/exportPlan';
+import { fileName } from '../../../shared/media';
+import type { Project } from '../../../shared/project';
+import { allClips } from '../../../shared/timeline';
+import { Dialog } from '../components/Dialog';
+import { encoderFor, runExport, type ExportOutcome, type ExportProgress } from '../media/exporter';
+
+const api = window.pixelphant;
+
+type Encoders = Partial<Record<ExportPresetId, 'hardware' | 'software' | null>>;
+
+type Phase = { step: 'setup' } | { step: 'running'; progress: ExportProgress | null } | { step: 'done'; outcome: Extract<ExportOutcome, { ok: true }> } | { step: 'failed'; message: string };
+
+const PRESET_IDS: ExportPresetId[] = ['match', ...FIXED_PRESETS.map((p) => p.id)];
+
+/** File > Export (Ctrl+E): the size and frame rate, where the file goes, then progress and Cancel. */
+export function ExportDialog({
+  project,
+  projectPath,
+  name,
+  ready,
+  forceSoftware,
+  onClose,
+}: {
+  project: Project;
+  projectPath: string | null;
+  name: string;
+  ready: Set<string>;
+  forceSoftware: boolean;
+  onClose: () => void;
+}) {
+  const [preset, setPreset] = useState<ExportPresetId>('match');
+  const [target, setTarget] = useState<ExportSuggestion | null>(null);
+  const [encoders, setEncoders] = useState<Encoders | null>(null);
+  const [phase, setPhase] = useState<Phase>({ step: 'setup' });
+  const [problem, setProblem] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const abort = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    void api.suggestExport(projectPath, name).then(setTarget);
+    void (async () => {
+      const found: Encoders = {};
+      for (const id of PRESET_IDS) found[id] = await encoderFor(exportSettings(project, id), forceSoftware);
+      setEncoders(found);
+    })();
+    // Once, when the dialog opens.
+  }, []);
+
+  // Files used on the timeline that can't be read now (offline, changed or still being checked).
+  const missing = useMemo(() => {
+    const names = new Set<string>();
+    for (const c of allClips(project)) {
+      if (ready.has(c.media)) continue;
+      const m = project.media.find((x) => x.id === c.media);
+      names.add(m ? fileName(m.path) : 'a file that was removed');
+    }
+    return [...names];
+  }, [project, ready]);
+
+  const settings = exportSettings(project, preset);
+  const encoder = encoders?.[preset];
+  const frames = outputFrames(project, settings.frameRate);
+  const running = phase.step === 'running';
+
+  const change = async () => {
+    const chosen = await api.chooseExport(target?.path ?? '');
+    if (chosen) setTarget(chosen);
+  };
+
+  const start = async () => {
+    if (!target || !encoder) return;
+    setProblem(null);
+    setNote(null);
+    const begun = await api.beginExport(target.path, project.media.map((m) => m.path));
+    if (!begun.ok) {
+      if (begun.reason === 'failed') setProblem(begun.message);
+      return;
+    }
+    const controller = new AbortController();
+    abort.current = controller;
+    setPhase({ step: 'running', progress: null });
+    const outcome = await runExport({
+      project,
+      ready,
+      settings,
+      job: begun.job,
+      encoder,
+      signal: controller.signal,
+      onProgress: (progress) => setPhase((p) => (p.step === 'running' ? { step: 'running', progress } : p)),
+    });
+    abort.current = null;
+    if (outcome.ok) setPhase({ step: 'done', outcome });
+    else if (outcome.cancelled) {
+      setPhase({ step: 'setup' });
+      setNote('The export was cancelled. Nothing was saved.');
+    }
+    else setPhase({ step: 'failed', message: outcome.message });
+  };
+
+  const cancel = () => {
+    if (abort.current) abort.current.abort();
+    else onClose();
+  };
+
+  // Closing the editor or the project while exporting stops the export.
+  useEffect(() => () => abort.current?.abort(), []);
+
+  const label = (id: ExportPresetId) => (id === 'match' ? matchLabel(project) : FIXED_PRESETS.find((p) => p.id === id)!.label);
+  const offered = PRESET_IDS.filter((id) => (id === '4k30-hevc' ? encoders?.[id] === 'hardware' : true));
+
+  return (
+    <Dialog title="Export the video" onCancel={cancel} testId="export-dialog" wide>
+      {phase.step === 'setup' && (
+        <>
+          <p className="pp-muted">An MP4 file with H.264 video and AAC sound, as the timeline plays it. Your media files aren't changed.</p>
+          <fieldset className="pp-section">
+            <legend className="pp-strong">Size and frame rate</legend>
+            <div className="pp-stack">
+              {offered.map((id) => (
+                <label key={id} className="pp-choice">
+                  <input type="radio" name="export-preset" value={id} checked={preset === id} onChange={() => setPreset(id)} disabled={encoders !== null && !encoders[id]} />
+                  {label(id)}
+                  {encoders !== null && !encoders[id] && <span className="pp-muted">(this PC can't make this one)</span>}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="pp-section">
+            <legend className="pp-strong">Save as</legend>
+            <div className="pp-export-target">
+              <span className="pp-ellipsis" data-testid="export-path" title={target?.path ?? ''}>
+                {target?.path ?? '…'}
+              </span>
+              <button type="button" className="pp-button" onClick={() => void change()}>
+                Change…
+              </button>
+            </div>
+            {target?.exists && (
+              <p className="pp-warning" data-testid="export-exists">
+                A file with this name is already there. You'll be asked before it's replaced.
+              </p>
+            )}
+          </fieldset>
+          <p className="pp-muted" data-testid="export-summary">
+            {frames.toLocaleString()} frames, {durationText((frames * settings.frameRate.den * 1000) / settings.frameRate.num)} long.
+            {encoder === 'hardware' ? ' Made on the graphics card.' : encoder === 'software' ? ' Made on the processor (slower).' : ''}
+          </p>
+          {missing.length > 0 && (
+            <div className="pp-warning" data-testid="export-missing">
+              <p>These files on the timeline can't be read now, so the export can't start. Find them in Project media first:</p>
+              <ul className="pp-plain-list">
+                {missing.map((m) => (
+                  <li key={m}>{m}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {note && (
+            <p className="pp-muted" data-testid="export-note">
+              {note}
+            </p>
+          )}
+          {problem && (
+            <p className="pp-warning" role="alert">
+              {problem}
+            </p>
+          )}
+          <div className="pp-dialog-buttons">
+            <button type="button" className="pp-button" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="button" className="pp-button pp-primary" disabled={!target || !encoder || missing.length > 0} onClick={() => void start()}>
+              Export
+            </button>
+          </div>
+        </>
+      )}
+      {running && (
+        <>
+          <p data-testid="export-progress-text">
+            {phase.progress ? `Exporting: frame ${phase.progress.frame.toLocaleString()} of ${phase.progress.total.toLocaleString()}` : 'Starting the export…'}
+          </p>
+          <div
+            className="pp-progress"
+            role="progressbar"
+            aria-label="Export progress"
+            aria-valuemin={0}
+            aria-valuemax={frames}
+            aria-valuenow={phase.progress?.frame ?? 0}
+            data-testid="export-progress"
+          >
+            <div className="pp-progress-done" style={{ width: `${((phase.progress?.frame ?? 0) / Math.max(1, frames)) * 100}%` }} />
+          </div>
+          <p className="pp-muted" data-testid="export-time-left">
+            {(phase.progress && timeLeftText(phase.progress.frame, phase.progress.total, phase.progress.elapsedMs)) ?? 'Working out the time left…'}
+          </p>
+          <p className="pp-muted pp-ellipsis" title={target?.path}>
+            To {target?.path}
+          </p>
+          <div className="pp-dialog-buttons">
+            {/* Focus moves here, so Escape and Enter work while it runs. */}
+            <button type="button" className="pp-button" onClick={cancel} autoFocus>
+              Cancel the export
+            </button>
+          </div>
+        </>
+      )}
+      {phase.step === 'done' && (
+        <>
+          <p data-testid="export-done">Exported {fileName(phase.outcome.path)}.</p>
+          <p className="pp-muted">
+            {(phase.outcome.bytes / 1024 / 1024).toFixed(1)} MB, {phase.outcome.frames.toLocaleString()} frames, made in {durationText(phase.outcome.ms)} on the{' '}
+            {phase.outcome.hardware ? 'graphics card' : 'processor'}.
+          </p>
+          <p className="pp-muted pp-ellipsis" title={phase.outcome.path}>
+            {phase.outcome.path}
+          </p>
+          <div className="pp-dialog-buttons">
+            <button type="button" className="pp-button" onClick={() => void api.showExport(phase.outcome.path)}>
+              Show in folder
+            </button>
+            <button type="button" className="pp-button pp-primary" onClick={onClose} autoFocus>
+              Close
+            </button>
+          </div>
+        </>
+      )}
+      {phase.step === 'failed' && (
+        <>
+          <p className="pp-warning" role="alert" data-testid="export-failed">
+            {phase.message}
+          </p>
+          <div className="pp-dialog-buttons">
+            <button type="button" className="pp-button" onClick={() => setPhase({ step: 'setup' })}>
+              Back
+            </button>
+            <button type="button" className="pp-button pp-primary" onClick={onClose} autoFocus>
+              Close
+            </button>
+          </div>
+        </>
+      )}
+    </Dialog>
+  );
+}

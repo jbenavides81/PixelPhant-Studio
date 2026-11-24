@@ -57,20 +57,28 @@ export function useTimelineHeight(editor: RefObject<HTMLElement | null>, saved: 
   const clamp = (h: number, l: Limits) => Math.min(l.max, Math.max(l.min, h));
   // While a drag is on, or a new height is on its way to the settings, `draft` wins (0: usual).
   const wanted = draft !== null ? (draft > 0 ? draft : null) : saved > 0 ? saved : null;
+  /** The last height sent to the settings that hasn't come back as `saved` yet. */
+  const pending = useRef<number | null>(null);
   useEffect(() => {
-    if (!drag.current) setDraft(null);
+    if (saved === pending.current) pending.current = null;
+    if (!drag.current && pending.current === null) setDraft(null);
   }, [saved]);
   const height = wanted === null || !limits ? (wanted ?? null) : clamp(wanted, limits);
 
-  /** Saves a height; the usual height (or less) is saved as 0, "its usual height". */
+  /**
+   * Saves a height; the usual height (or less) is saved as 0, "its usual height". It's compared
+   * with the height still on its way to the settings, if any: Home straight after End must
+   * still count, even before End's height is saved.
+   */
   const commit = useCallback(
     (h: number) => {
       const l = measure();
       const v = !l || h <= l.min + 2 ? 0 : Math.round(clamp(h, l));
-      if (v !== saved) {
+      if (v !== (pending.current ?? saved)) {
+        pending.current = v;
         setDraft(v);
         onCommit(v);
-      } else setDraft(null);
+      } else setDraft(v === saved ? null : v);
     },
     [measure, onCommit, saved],
   );

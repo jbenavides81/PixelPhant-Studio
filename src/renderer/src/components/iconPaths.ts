@@ -23,6 +23,7 @@ export const PATHS = {
   save: [{ d: 'M12 10 H44 L54 20 V54 H12 Z' }, { d: 'M20 10 V24 H42 V10' }, { d: 'M20 54 V38 H44 V54' }],
   remove: [{ d: 'M18 18 L46 46' }, { d: 'M46 18 L18 46' }],
   import: [{ d: 'M32 8 V38' }, { d: 'M20 26 L32 38 L44 26' }, { d: 'M10 42 V54 H54 V42' }],
+  export: [{ d: 'M32 40 V8' }, { d: 'M20 20 L32 8 L44 20' }, { d: 'M10 30 V54 H54 V30' }],
   folder: [{ d: 'M8 16 H26 L31 22 H56 V50 H8 Z' }],
   drive: [{ d: 'M8 22 H56 V44 H8 Z' }, { d: 'M44 33 H48' }],
   up: [{ d: 'M32 52 V14' }, { d: 'M18 28 L32 14 L46 28' }],

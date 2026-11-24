@@ -200,6 +200,7 @@ Added 2026-11-24, from [docs/Plan_SplitEdits.md](Plan_SplitEdits.md), approved b
 - File names with spaces, Unicode (including Ω) and shell characters export correctly.
 - Input checksums are unchanged.
 - The export time meets the Phase 0 target.
+- From the Phase 0 plan: the processor-only encoder is tested by forcing it, and HEVC is offered only where the PC can make it.
 
 ### Stop 1f: 1.0 release
 

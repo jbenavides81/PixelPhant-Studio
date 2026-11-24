@@ -191,3 +191,61 @@ test('screenshots of recovering work in every theme', async ({}, info) => {
   expect(shots.length).toBe(themes.length * 3);
   await app.close();
 });
+
+// Exporting (stop 1e): the Export dialog before, during and after, in every theme
+// (test-results/screens/export-sheet.png).
+test('screenshots of exporting in every theme', async ({}, info) => {
+  test.setTimeout(300_000);
+  mkdirSync(SCREENS, { recursive: true });
+  const { app, win } = await launch(info.project.name);
+  await win.setViewportSize({ width: 1280, height: 800 });
+  await newProject(win);
+  await importFiles(app, win, [path.join(FIXTURES, 'a-1080p30.mp4')]);
+  await expect(win.getByTestId('media-list').locator('[data-state="ready"]')).toHaveCount(1, { timeout: 30_000 });
+  await win.getByTestId('media-list').locator('.pp-media-main').first().dragTo(win.getByTestId('timeline'), { targetPosition: { x: 1, y: 60 } });
+  const dir = tempDir();
+  await answerDialogs(app, { saveAs: path.join(dir, 'Summer trip Ω.pphant'), messageResponse: 0 });
+  await menu(app, 'save-project');
+  await expect(win.getByTestId('save-state')).toHaveText('All changes saved');
+  const shots: Buffer[] = [];
+  const themes = THEME_CHOICES.map((t) => t.id).filter((t) => t !== 'system');
+  for (const theme of themes) {
+    await setTheme(win, theme);
+    await goTo(win, 'Project');
+    await answerDialogs(app, { messageResponse: 0 });
+    await menu(app, 'export');
+    const dialog = win.getByTestId('export-dialog');
+    await expect(dialog.getByRole('button', { name: 'Export', exact: true })).toBeEnabled({ timeout: 10_000 });
+    shots.push(await win.screenshot());
+    await dialog.locator('input[name="export-preset"][value="4k30"]').check();
+    await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+    await expect(dialog.getByTestId('export-time-left')).toHaveText(/^(About|A few seconds)/, { timeout: 30_000 });
+    shots.push(await win.screenshot());
+    await expect(dialog.getByTestId('export-done')).toBeVisible({ timeout: 120_000 });
+    shots.push(await win.screenshot());
+    for (const [i, name] of ['export', 'export-running', 'export-done'].entries()) writeFileSync(path.join(SCREENS, `${theme}-${name}.png`), shots[shots.length - 3 + i]);
+    await dialog.getByRole('button', { name: 'Close' }).click();
+  }
+  const sheet = await win.evaluate(
+    async ({ images, columns }) => {
+      const W = 320;
+      const H = 200;
+      const c = document.createElement('canvas');
+      c.width = W * columns;
+      c.height = H * (images.length / columns);
+      const g = c.getContext('2d')!;
+      for (const [i, src] of images.entries()) {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        g.drawImage(img, (i % columns) * W, Math.floor(i / columns) * H, W, H);
+      }
+      return c.toDataURL('image/png');
+    },
+    { images: shots.map((s) => `data:image/png;base64,${s.toString('base64')}`), columns: 3 },
+  );
+  writeFileSync(path.join(SCREENS, 'export-sheet.png'), Buffer.from(sheet.split(',')[1], 'base64'));
+  expect(shots.length).toBe(themes.length * 3);
+  await answerDialogs(app, { messageResponse: 0 });
+  await app.close();
+});

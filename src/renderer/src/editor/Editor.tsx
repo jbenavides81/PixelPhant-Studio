@@ -6,8 +6,9 @@ import { Dialog } from '../components/Dialog';
 import { Icon } from '../components/Icon';
 import { carriesFiles, droppedPaths } from './drag';
 import { ExplorerPanel } from './ExplorerPanel';
+import { ExportDialog } from './ExportDialog';
 import { MediaPanel } from './MediaPanel';
-import { allClips, deleteClips, insertMedia } from '../../../shared/timeline';
+import { allClips, deleteClips, insertMedia, timelineEnd } from '../../../shared/timeline';
 import type { Update } from '../App';
 import type { TimelineState } from '../media/timelinePlayer';
 import { Mixer } from './Mixer';
@@ -39,6 +40,8 @@ export function Editor({
   timelineHeight,
   onTimelineHeight,
   importRequests,
+  exportRequests,
+  exportSoftware,
   cacheGeneration,
   update,
   canUndo,
@@ -63,6 +66,10 @@ export function Editor({
   onTimelineHeight: (height: number) => void;
   /** Bumped by File > Import media. */
   importRequests: number;
+  /** Bumped by File > Export. */
+  exportRequests: number;
+  /** Whole-app tests only: export on the processor. */
+  exportSoftware: boolean;
   /** Bumped when the cache is cleared. */
   cacheGeneration: number;
   update: Update;
@@ -132,6 +139,21 @@ export function Editor({
     if (importRequests > 0) void importDialog();
     // Only when File > Import media is chosen.
   }, [importRequests]); // Not importDialog: it changes on every render.
+
+  const [exporting, setExporting] = useState(false);
+  const openExport = useCallback(() => {
+    if (timelineEnd(project) === 0) {
+      onMessage({ text: 'Put some clips on the timeline first, then export.' });
+      return;
+    }
+    handle.player?.pause();
+    handle.timeline?.pause();
+    setExporting(true);
+  }, [project, handle, onMessage]);
+  useEffect(() => {
+    if (exportRequests > 0) openExport();
+    // Only when File > Export is chosen.
+  }, [exportRequests]);
 
   const showItem = (item: MediaItem) => {
     setSelectedId(item.id);
@@ -309,6 +331,10 @@ export function Editor({
             ))}
           </select>
         </label>
+        <button type="button" className="pp-button" onClick={openExport} data-testid="export-button" title="Export the timeline as a video file (Ctrl+E)">
+          <Icon name="export" />
+          Export…
+        </button>
         <button type="button" className="pp-button pp-primary" onClick={onSave}>
           <Icon name="save" />
           Save project
@@ -412,6 +438,7 @@ export function Editor({
         onMessage={(text) => onMessage({ text })}
       />
 
+      {exporting && <ExportDialog project={project} projectPath={path} name={name} ready={readyMedia} forceSoftware={exportSoftware} onClose={() => setExporting(false)} />}
       {removing && (
         <Dialog title="Remove this file and its clips?" onCancel={() => setRemoving(null)} testId="remove-dialog">
           <p>

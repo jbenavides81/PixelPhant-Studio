@@ -14,6 +14,7 @@ export function buildMenu(win: BrowserWindow): void {
         { label: '&Close project', accelerator: 'CmdOrCtrl+W', click: send('close-project') },
         { type: 'separator' },
         { label: '&Import media…', accelerator: 'CmdOrCtrl+I', click: send('import-media') },
+        { label: '&Export…', accelerator: 'CmdOrCtrl+E', click: send('export') },
         { type: 'separator' },
         { label: 'Se&ttings', click: send('show-settings') },
         { type: 'separator' },

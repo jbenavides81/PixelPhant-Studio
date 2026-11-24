@@ -54,6 +54,7 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
       ['Ctrl+Z', 'Undo'],
       ['Ctrl+Y or Ctrl+Shift+Z', 'Redo'],
       ['Ctrl+I', 'Import media'],
+      ['Ctrl+E', 'Export the video'],
       ['Ctrl+N, Ctrl+O, Ctrl+S', 'New, open, save'],
       ['Ctrl+W', 'Close the project'],
       ['F1', 'This list'],

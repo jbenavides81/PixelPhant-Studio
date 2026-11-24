@@ -13,7 +13,18 @@ export interface AppInfo {
   settingsNotice: string | null;
   /** Whole-app tests only: autosave every this many seconds instead of the setting. */
   autosaveSeconds: number | null;
+  /** Whole-app tests only: exports use the processor, not the graphics card. */
+  exportSoftware: boolean;
 }
+
+/** Where an export will go, and whether a file is there already. */
+export interface ExportSuggestion {
+  path: string;
+  exists: boolean;
+}
+
+export type ExportBeginResult = { ok: true; job: number } | { ok: false; reason: 'cancelled' } | { ok: false; reason: 'failed'; message: string };
+export type ExportFinishResult = { ok: true; path: string; bytes: number } | { ok: false; message: string };
 
 /** What Electron reports about the graphics card (About, and the AMD checks). */
 export interface GpuInfo {
@@ -65,6 +76,7 @@ export type MenuCommand =
   | 'save-project-as'
   | 'close-project'
   | 'import-media'
+  | 'export'
   | 'show-settings'
   | 'show-about'
   | 'undo'
@@ -113,6 +125,21 @@ export interface PixelPhantApi {
   explorerPlaces(): Promise<ExplorerPlace[]>;
   explorerList(folder: string, showAll: boolean): Promise<ExplorerListing>;
   rememberExplorerFolder(folder: string): void;
+
+  // ---- export (Resonance) ----
+  /** The default place for an export: `<project name>.mp4` in the export folder. */
+  suggestExport(projectPath: string | null, name: string): Promise<ExportSuggestion>;
+  /** Change…: Windows' Save dialog. Null: cancelled. */
+  chooseExport(current: string): Promise<ExportSuggestion | null>;
+  /** Starts writing `<target>.partial`, asking first if `target` exists. Never a file the project uses. */
+  beginExport(target: string, mediaPaths: string[]): Promise<ExportBeginResult>;
+  writeExport(job: number, position: number, bytes: Uint8Array): Promise<void>;
+  /** Renames the partial file to the target. */
+  finishExport(job: number): Promise<ExportFinishResult>;
+  /** Deletes the partial file. */
+  cancelExport(job: number): Promise<void>;
+  /** Shows a finished export in File Explorer. */
+  showExport(path: string): Promise<void>;
 
   // ---- the cache: thumbnails and waveforms ----
   cacheGet(key: string): Promise<Uint8Array | null>;

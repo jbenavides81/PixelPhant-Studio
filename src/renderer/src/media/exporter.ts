@@ -1,0 +1,372 @@
+import {
+  AudioBufferSink,
+  AudioBufferSource,
+  canEncodeAudio,
+  canEncodeVideo,
+  CanvasSource,
+  Mp4OutputFormat,
+  Output,
+  StreamTarget,
+  VideoSampleSink,
+  type StreamTargetChunk,
+  type VideoSample,
+  type WrappedAudioBuffer,
+} from 'mediabunny';
+import { frameTime, KEYFRAME_SECONDS, outputFrames, outputSamples, timelineFrameFor, type ExportSettings } from '../../../shared/exportPlan';
+import { MAX_IMAGE_BYTES } from '../../../shared/media';
+import { pictureFade } from '../../../shared/mix';
+import type { Project } from '../../../shared/project';
+import { clipAt, clipEnd, fps as projectFps, mediaOf, sourceSeconds, type Clip } from '../../../shared/timeline';
+import { drawFade, drawPicture } from './draw';
+import { MixGraph } from './mixGraph';
+import { openInput, readWhole, type OpenedInput } from './source';
+
+// The export (Resonance; Phase 0 plan, section 11). Every output frame shows the source frame
+// the preview shows there (the closest one), drawn by the same code (draw.ts), and the sound is
+// the same mix (mixGraph.ts), rendered offline. WebCodecs encodes H.264 (or HEVC) and AAC, on the
+// graphics card where it can, and Mediabunny writes the MP4 in pieces, which the main process
+// saves to "<name>.mp4.partial" until the export succeeds.
+
+const api = window.pixelphant;
+type Media = Project['media'][number];
+
+/** Sound is mixed this many seconds at a time, so a long project never needs it all in memory. */
+const AUDIO_CHUNK_SECONDS = 10;
+/** The sound stays this far ahead of the pictures, so the two are written interleaved. */
+const AUDIO_LEAD_SECONDS = 1;
+
+export interface ExportProgress {
+  frame: number;
+  total: number;
+  elapsedMs: number;
+}
+
+export type ExportOutcome =
+  | { ok: true; path: string; bytes: number; ms: number; frames: number; hardware: boolean }
+  | { ok: false; cancelled: true }
+  | { ok: false; cancelled: false; message: string };
+
+export class ExportCancelled extends Error {}
+
+/** Can this PC make this video? 'hardware' or 'software', or null. */
+export async function encoderFor(s: ExportSettings, forceSoftware: boolean): Promise<'hardware' | 'software' | null> {
+  const opts = { width: s.width, height: s.height, bitrate: s.videoBitrate, frameRate: s.frameRate.num / s.frameRate.den };
+  if (!forceSoftware && (await canEncodeVideo(s.codec, { ...opts, hardwareAcceleration: 'prefer-hardware' }))) return 'hardware';
+  // HEVC only on the graphics card (Phase 0 plan, E2).
+  if (s.codec === 'avc' && (await canEncodeVideo(s.codec, { ...opts, hardwareAcceleration: 'prefer-software' }))) return 'software';
+  return null;
+}
+
+interface Source {
+  opened: OpenedInput;
+  video: VideoSampleSink | null;
+  audio: AudioBufferSink | null;
+  first: number;
+  sourceFps: number | null;
+}
+
+/** The media files the timeline uses, opened read-only for the export. */
+class Sources {
+  private open = new Map<string, Promise<Source | null>>();
+  private stills = new Map<string, Promise<ImageBitmap | null>>();
+
+  constructor(private readonly ready: Set<string>) {}
+
+  usable(project: Project, clip: Clip | undefined): Media | null {
+    if (!clip || !this.ready.has(clip.media)) return null;
+    return mediaOf(project, clip) ?? null;
+  }
+
+  get(m: Media): Promise<Source | null> {
+    let p = this.open.get(m.id);
+    if (!p) {
+      p = (async () => {
+        try {
+          const opened = await openInput(m.path);
+          const v = await opened.input.getPrimaryVideoTrack();
+          let a = await opened.input.getPrimaryAudioTrack();
+          if (a && !(await a.canDecode())) a = null;
+          const rate = m.video?.frameRate;
+          return {
+            opened,
+            video: v && m.kind === 'video' ? new VideoSampleSink(v, { hardwareAcceleration: 'prefer-hardware' }) : null,
+            audio: a ? new AudioBufferSink(a) : null,
+            first: await opened.input.getFirstTimestamp(),
+            sourceFps: rate ? rate.num / rate.den : null,
+          };
+        } catch {
+          return null;
+        }
+      })();
+      this.open.set(m.id, p);
+    }
+    return p;
+  }
+
+  still(m: Media): Promise<ImageBitmap | null> {
+    let p = this.stills.get(m.id);
+    if (!p) {
+      p = readWhole(m.path, MAX_IMAGE_BYTES)
+        .then((bytes) => createImageBitmap(new Blob([bytes])))
+        .catch(() => null);
+      this.stills.set(m.id, p);
+    }
+    return p;
+  }
+
+  async closeAll(): Promise<void> {
+    for (const p of this.open.values()) await (await p)?.opened.close();
+    for (const p of this.stills.values()) (await p)?.close();
+    this.open.clear();
+    this.stills.clear();
+  }
+}
+
+/**
+ * The picture at each timeline frame, asked for in order. Each clip is decoded once, from its
+ * start: for frame k, the last source frame at or before the time the preview asks for (the
+ * closest one, as timeline.ts sourceSeconds says).
+ */
+class Pictures {
+  private clip: Clip | null = null;
+  private it: AsyncGenerator<VideoSample, void, unknown> | null = null;
+  private cur: VideoSample | null = null;
+  private nxt: VideoSample | null = null;
+  private src: Source | null = null;
+  private still: ImageBitmap | null = null;
+
+  constructor(
+    private readonly project: Project,
+    private readonly sources: Sources,
+  ) {}
+
+  private async pull(): Promise<VideoSample | null> {
+    if (!this.it) return null;
+    try {
+      const r = await this.it.next();
+      return r.done ? null : r.value;
+    } catch {
+      // A damaged stretch shows the last good frame, or black.
+      return null;
+    }
+  }
+
+  private async startClip(clip: Clip | null, k: number) {
+    this.close();
+    this.clip = clip;
+    const m = this.sources.usable(this.project, clip ?? undefined);
+    if (!m || !clip) return;
+    if (m.kind === 'image') {
+      this.still = await this.sources.still(m);
+      return;
+    }
+    const src = await this.sources.get(m);
+    if (!src?.video) return;
+    this.src = src;
+    const step = src.sourceFps ? 1 / src.sourceFps : 0.05;
+    const from = src.first + sourceSeconds(this.project, clip, k, src.sourceFps) - step;
+    const to = src.first + clip.out / projectFps(this.project) + step;
+    this.it = src.video.samples(Math.max(src.first, from), to);
+    this.cur = await this.pull();
+    this.nxt = this.cur ? await this.pull() : null;
+  }
+
+  /** The picture at timeline frame k (not closed: it may show again on the next output frame). */
+  async at(k: number): Promise<{ sample: VideoSample | null; still: ImageBitmap | null; fade: number }> {
+    const clip = clipAt(this.project, 'video', k) ?? null;
+    if (clip !== this.clip) await this.startClip(clip, k);
+    const fade = clip ? pictureFade(clip, k) : 1;
+    if (!clip || !this.src) return { sample: null, still: this.still, fade };
+    const t = this.src.first + sourceSeconds(this.project, clip, k, this.src.sourceFps);
+    while (this.nxt && this.nxt.timestamp <= t) {
+      this.cur?.close();
+      this.cur = this.nxt;
+      this.nxt = await this.pull();
+    }
+    return { sample: this.cur, still: null, fade };
+  }
+
+  close() {
+    this.cur?.close();
+    this.nxt?.close();
+    this.cur = this.nxt = null;
+    void this.it?.return(undefined).catch(() => {});
+    this.it = null;
+    this.src = null;
+    this.still = null;
+    this.clip = null;
+  }
+}
+
+/** One clip's sound, read once from start to end, a piece of the mix at a time. */
+interface ClipSound {
+  it: AsyncGenerator<WrappedAudioBuffer, void, unknown>;
+  pending: WrappedAudioBuffer[];
+  done: boolean;
+}
+
+/** The sound track, mixed offline a piece at a time with the preview's mixer (mixGraph.ts). */
+class Sound {
+  private streams = new Map<string, ClipSound | null>();
+
+  constructor(
+    private readonly project: Project,
+    private readonly sources: Sources,
+    private readonly sampleRate: number,
+  ) {}
+
+  /** Samples s0 to s0 + length of the mix, as a stereo AudioBuffer. */
+  async render(s0: number, length: number): Promise<AudioBuffer> {
+    const p = this.project;
+    const f = projectFps(p);
+    const c0 = s0 / this.sampleRate;
+    const c1 = (s0 + length) / this.sampleRate;
+    const ctx = new OfflineAudioContext({ numberOfChannels: 2, length, sampleRate: this.sampleRate });
+    const mix = new MixGraph(ctx, ctx.destination);
+    mix.apply(p);
+    for (const track of p.tracks) {
+      if (track.kind !== 'audio') continue;
+      for (const c of track.clips) {
+        const clipStart = c.at / f;
+        const clipStop = clipEnd(c) / f;
+        if (clipStop <= c0 || clipStart >= c1) continue;
+        const stream = await this.stream(c, c0);
+        if (!stream) continue;
+        const src = (await this.sources.get(mediaOf(p, c)!))!;
+        const tlOf = (b: WrappedAudioBuffer) => (c.at - c.in) / f + (b.timestamp - src.first);
+        // Read until a buffer reaches past this piece (or the clip's sound ends).
+        while (!stream.done && (stream.pending.length === 0 || tlOf(stream.pending.at(-1)!) + stream.pending.at(-1)!.duration < c1)) {
+          try {
+            const r = await stream.it.next();
+            if (r.done) stream.done = true;
+            else stream.pending.push(r.value);
+          } catch {
+            // A damaged stretch of sound is left silent.
+            stream.done = true;
+          }
+        }
+        const segStart = Math.max(c0, clipStart);
+        const segEnd = Math.min(c1, clipStop);
+        for (const b of stream.pending) {
+          const tl = tlOf(b);
+          const begin = Math.max(tl, segStart);
+          const stop = Math.min(tl + b.duration, segEnd);
+          if (stop - begin <= 1e-6) continue;
+          const node = ctx.createBufferSource();
+          node.buffer = b.buffer;
+          node.connect(mix.clipInput(p, track.id, c, begin - c0, begin - clipStart, stop - begin));
+          node.start(begin - c0, begin - tl, stop - begin);
+        }
+        // Keep only what reaches into the next piece.
+        stream.pending = stream.pending.filter((b) => tlOf(b) + b.duration > c1);
+        if (clipStop <= c1) this.streams.set(c.id, null);
+      }
+    }
+    return ctx.startRendering();
+  }
+
+  private async stream(c: Clip, c0: number): Promise<ClipSound | null> {
+    if (this.streams.has(c.id)) return this.streams.get(c.id) ?? null;
+    const m = this.sources.usable(this.project, c);
+    const src = m ? await this.sources.get(m) : null;
+    if (!src?.audio) {
+      this.streams.set(c.id, null);
+      return null;
+    }
+    const f = projectFps(this.project);
+    const from = src.first + c.in / f + Math.max(0, c0 - c.at / f);
+    const s: ClipSound = { it: src.audio.buffers(from, src.first + c.out / f), pending: [], done: false };
+    this.streams.set(c.id, s);
+    return s;
+  }
+
+  close() {
+    for (const s of this.streams.values()) void s?.it.return(undefined).catch(() => {});
+    this.streams.clear();
+  }
+}
+
+export interface ExportRequest {
+  project: Project;
+  /** The media files that can be used now (the dialog doesn't start while any on the timeline is missing). */
+  ready: Set<string>;
+  settings: ExportSettings;
+  /** From beginExport: the partial file being written. */
+  job: number;
+  encoder: 'hardware' | 'software';
+  signal: AbortSignal;
+  onProgress: (p: ExportProgress) => void;
+}
+
+/** Makes the file. Always ends by finishing or cancelling the job, so no partial file is left. */
+export async function runExport(r: ExportRequest): Promise<ExportOutcome> {
+  const { project, settings: s, job, signal } = r;
+  const started = performance.now();
+  const total = outputFrames(project, s.frameRate);
+  const totalSamples = outputSamples(total, s.frameRate, s.sampleRate);
+  const sources = new Sources(r.ready);
+  const pictures = new Pictures(project, sources);
+  const sound = new Sound(project, sources, s.sampleRate);
+  let output: Output | null = null;
+  try {
+    if (!(await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: s.sampleRate, bitrate: s.audioBitrate }))) {
+      throw new Error("This PC can't make AAC sound.");
+    }
+    const writable = new WritableStream<StreamTargetChunk>({ write: (chunk) => api.writeExport(job, chunk.position, chunk.data) });
+    output = new Output({ format: new Mp4OutputFormat(), target: new StreamTarget(writable, { chunked: true }) });
+    const canvas = new OffscreenCanvas(s.width, s.height);
+    const g = canvas.getContext('2d', { alpha: false })!;
+    const video = new CanvasSource(canvas, {
+      codec: s.codec,
+      bitrate: s.videoBitrate,
+      keyFrameInterval: KEYFRAME_SECONDS,
+      latencyMode: 'quality',
+      hardwareAcceleration: r.encoder === 'hardware' ? 'prefer-hardware' : 'prefer-software',
+    });
+    const audio = new AudioBufferSource({ codec: 'aac', bitrate: s.audioBitrate });
+    output.addVideoTrack(video, { frameRate: s.frameRate.num / s.frameRate.den });
+    output.addAudioTrack(audio);
+    await output.start();
+
+    let samplesDone = 0;
+    const soundUpTo = async (seconds: number) => {
+      while (samplesDone < totalSamples && samplesDone / s.sampleRate < seconds) {
+        const length = Math.min(AUDIO_CHUNK_SECONDS * s.sampleRate, totalSamples - samplesDone);
+        await audio.add(await sound.render(samplesDone, length));
+        samplesDone += length;
+      }
+    };
+
+    let lastReport = 0;
+    for (let n = 0; n < total; n++) {
+      if (signal.aborted) throw new ExportCancelled();
+      await soundUpTo(frameTime(n, s.frameRate) + AUDIO_LEAD_SECONDS);
+      const pic = await pictures.at(timelineFrameFor(n, project, s.frameRate));
+      drawPicture(g, s.width, s.height, pic.sample, pic.still);
+      if (pic.sample || pic.still) drawFade(g, s.width, s.height, pic.fade);
+      const t = frameTime(n, s.frameRate);
+      await video.add(t, frameTime(n + 1, s.frameRate) - t);
+      const now = performance.now();
+      if (now - lastReport > 150 || n === total - 1) {
+        lastReport = now;
+        r.onProgress({ frame: n + 1, total, elapsedMs: now - started });
+      }
+    }
+    await soundUpTo(Infinity);
+    if (signal.aborted) throw new ExportCancelled();
+    await output.finalize();
+    const done = await api.finishExport(job);
+    if (!done.ok) return { ok: false, cancelled: false, message: done.message };
+    return { ok: true, path: done.path, bytes: done.bytes, ms: performance.now() - started, frames: total, hardware: r.encoder === 'hardware' };
+  } catch (error) {
+    await output?.cancel().catch(() => {});
+    await api.cancelExport(job);
+    if (error instanceof ExportCancelled || signal.aborted) return { ok: false, cancelled: true };
+    const why = error instanceof Error && error.message ? error.message : 'Something went wrong while encoding.';
+    return { ok: false, cancelled: false, message: `The export stopped, and nothing was saved. ${why}` };
+  } finally {
+    pictures.close();
+    sound.close();
+    await sources.closeAll();
+  }
+}
