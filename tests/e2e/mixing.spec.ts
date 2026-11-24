@@ -164,7 +164,8 @@ test('fades: drag a handle or use Shift+[ and Shift+]; pictures fade to black on
     await expect(v.getByTestId('clip-value')).toHaveText('Fade in 1.00 s (30 frames)');
   });
   await expect(v).toHaveAttribute('data-fade-in', '30');
-  await expect(a).toHaveAttribute('data-fade-in', '30');
+  // Only the picture: the sound has its own fades (docs/Plan_SplitEdits.md).
+  await expect(a).toHaveAttribute('data-fade-in', '0');
   await expect(v).toHaveAttribute('data-fade-in-shape', 'smooth');
 
   // Frame 0 is black; frame 15 (half way, smooth) is half as bright; frame 30 is as it was.
@@ -185,7 +186,7 @@ test('fades: drag a handle or use Shift+[ and Shift+]; pictures fade to black on
   await expect(menu.getByTestId('fade-out-linear')).toBeDisabled();
   await menu.getByTestId('fade-in-linear').click();
   await expect(menu).toHaveCount(0);
-  await expect(a).toHaveAttribute('data-fade-in-shape', 'linear');
+  await expect(v).toHaveAttribute('data-fade-in-shape', 'linear');
   // Linear at frame 15 of 30 is also half way.
   const linear = await settledPixel(win);
   for (let i = 0; i < 3; i++) expect(Math.abs(linear[i] - full[i] * 0.5)).toBeLessThanOrEqual(2);
@@ -195,7 +196,7 @@ test('fades: drag a handle or use Shift+[ and Shift+]; pictures fade to black on
   await v.click({ position: { x: 200, y: 30 } });
   await key(win, 'Shift+BracketRight');
   await expect(v).toHaveAttribute('data-fade-out', '30');
-  await expect(a).toHaveAttribute('data-fade-out', '30');
+  await expect(a).toHaveAttribute('data-fade-out', '0');
   await goToFrame(win, 299);
   expect(Math.max(...(await settledPixel(win)))).toBeLessThanOrEqual(2);
   await v.focus();

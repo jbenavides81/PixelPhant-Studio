@@ -414,8 +414,16 @@ test('split, delete, close the gap, unlink, and undo every step back to the star
   await mouseDrag(win, m, { x: m.x + 50 * zoom, y: m.y });
   expect(await spans(win, 'video')).toEqual([[150, 0, 60]]);
   expect(await spans(win, 'audio')).toEqual([[100, 0, 60]]);
-  // Link them again with the button.
+  // Out of sync, they can't be linked: a message says why.
   await clipNamed(win, 'video', 'b-1080p60.mp4').click();
+  await clipNamed(win, 'audio', 'b-1080p60.mp4').click({ modifiers: ['Control'] });
+  await win.getByRole('button', { name: 'Link', exact: true }).click();
+  await expect(win.getByTestId('message')).toContainText('play in sync');
+  await expect(clipNamed(win, 'video', 'b-1080p60.mp4')).toHaveAttribute('data-linked', '');
+  // Move the picture back into step (Alt+Shift+Left, 10 frames a press), then link them with the button.
+  await clipNamed(win, 'video', 'b-1080p60.mp4').click();
+  for (let i = 0; i < 5; i++) await key(win, 'Alt+Shift+ArrowLeft');
+  expect(await spans(win, 'video')).toEqual([[100, 0, 60]]);
   await clipNamed(win, 'audio', 'b-1080p60.mp4').click({ modifiers: ['Control'] });
   await win.getByRole('button', { name: 'Link', exact: true }).click();
   await expect(clipNamed(win, 'video', 'b-1080p60.mp4')).not.toHaveAttribute('data-linked', '');
@@ -424,7 +432,7 @@ test('split, delete, close the gap, unlink, and undo every step back to the star
   await key(win, 'Control+z');
   await menu(app, 'undo');
   const undo = win.getByRole('button', { name: 'Undo (Ctrl+Z)' });
-  for (let i = 0; i < 4; i++) await undo.click();
+  for (let i = 0; i < 9; i++) await undo.click();
   expect({ video: await spans(win, 'video'), audio: await spans(win, 'audio') }).toEqual(first);
   // Redo two (split, then delete), then undo them: back where it was.
   await key(win, 'Control+y');

@@ -9,10 +9,13 @@
 //   clips from the landing point on move along to make room, by the same amount on every track,
 //   so nothing drifts out of step.
 // - Linked clips (a video clip and its own sound) are moved, trimmed, split and deleted together,
-//   so they stay in sync.
+//   so they stay in sync: the same moment of the file plays at the same moment on the timeline in
+//   both (`at - in` is the same). Their edges can differ (docs/Plan_SplitEdits.md): a clip's sound
+//   can start before its picture (a J-cut) or carry on after it (an L-cut), made by trimming just
+//   one of them (`only`) or by rolling the cut between two clips.
 // A clip's level and fades (src/shared/mix.ts) go with it: a trim keeps its fades, shortened if the
 // clip gets too short for them, and a split gives the fade-in to the first half and the fade-out
-// to the second.
+// to the second. Linked clips each have their own fades.
 import type { Project } from './project';
 
 export type Clip = Project['tracks'][number]['clips'][number];
@@ -223,25 +226,33 @@ export function moveClips(p: Project, ids: Iterable<string>, delta: number): { p
 /** Which edge of a clip is being trimmed. */
 export type Edge = 'start' | 'end';
 
+export interface TrimOptions {
+  /** Trim just this clip, not its linked partner (a J-cut or L-cut). */
+  only?: boolean;
+  /** A clip on the track to treat as not there (the other clip in a roll). */
+  ignore?: string;
+}
+
 /**
  * The range a clip's edge can be dragged to (timeline frames), for the clip and its linked
- * partner together: not past the media's first or last frame, not over a neighbour on the track,
- * and always at least one frame long.
+ * partner together (or the clip alone, with `only`): not past the media's first or last frame,
+ * not over a neighbour on the track, and always at least one frame long.
  */
-export function trimRange(p: Project, id: string, edge: Edge): { min: number; max: number } | undefined {
+export function trimRange(p: Project, id: string, edge: Edge, options: TrimOptions = {}): { min: number; max: number } | undefined {
   const found = findClip(p, id);
   if (!found) return undefined;
   const clip = found.clip;
   let min = -Infinity;
   let max = Infinity;
-  for (const cid of withLinked(p, [id])) {
+  for (const cid of options.only ? [id] : withLinked(p, [id])) {
     const { track, clip: c } = findClip(p, cid)!;
     const m = mediaOf(p, c);
     const still = m?.kind === 'image';
     const total = m ? mediaFrames(p, m) : c.out;
     const offset = (edge === 'start' ? c.at : clipEnd(c)) - (edge === 'start' ? clip.at : clipEnd(clip));
-    const before = track.clips.filter((o) => o.id !== c.id && clipEnd(o) <= c.at).reduce((x, o) => Math.max(x, clipEnd(o)), 0);
-    const after = track.clips.filter((o) => o.id !== c.id && o.at >= clipEnd(c)).reduce((x, o) => Math.min(x, o.at), Infinity);
+    const others = track.clips.filter((o) => o.id !== c.id && o.id !== options.ignore);
+    const before = others.filter((o) => clipEnd(o) <= c.at).reduce((x, o) => Math.max(x, clipEnd(o)), 0);
+    const after = others.filter((o) => o.at >= clipEnd(c)).reduce((x, o) => Math.min(x, o.at), Infinity);
     if (edge === 'start') {
       // A picture's start can be stretched back as far as there's room; a video only to its first frame.
       const earliest = still ? Math.max(before, clipEnd(c) - total) : Math.max(before, c.at - c.in);
@@ -253,25 +264,74 @@ export function trimRange(p: Project, id: string, edge: Edge): { min: number; ma
       max = Math.min(max, latest - offset);
     }
   }
+  // Trimmed alone, a linked clip still shares at least one frame of time with its partner.
+  const partner = options.only && clip.linkedTo ? findClip(p, clip.linkedTo)?.clip : undefined;
+  if (partner) {
+    if (edge === 'start') max = Math.min(max, clipEnd(partner) - 1);
+    else min = Math.max(min, partner.at + 1);
+  }
   return { min, max };
 }
 
-/** Moves one edge of a clip (and its linked partner) to a timeline frame, within trimRange. */
-export function trimClip(p: Project, id: string, edge: Edge, frame: number): Project {
+/** Moves one edge of a clip (and its linked partner, unless `only`) to a timeline frame, within trimRange. */
+export function trimClip(p: Project, id: string, edge: Edge, frame: number, options: TrimOptions = {}): Project {
   const found = findClip(p, id);
-  const range = trimRange(p, id, edge);
+  const range = trimRange(p, id, edge, options);
   if (!found || !range) return p;
   const target = Math.min(range.max, Math.max(range.min, Math.round(frame)));
   const delta = target - (edge === 'start' ? found.clip.at : clipEnd(found.clip));
   if (delta === 0) return p;
-  const ids = withLinked(p, [id]);
-  return mapClips(p, (c) => {
-    if (!ids.has(c.id)) return c;
-    if (edge === 'end') return fitFades({ ...c, out: c.out + delta });
-    const still = mediaOf(p, c)?.kind === 'image';
-    // A picture has no "first frame": stretching its start just makes it longer.
-    return fitFades(still ? { ...c, at: c.at + delta, out: c.out - delta } : { ...c, at: c.at + delta, in: c.in + delta });
-  });
+  const ids = options.only ? new Set([id]) : withLinked(p, [id]);
+  return mapClips(p, (c) => (ids.has(c.id) ? moveEdge(p, c, edge, delta) : c));
+}
+
+function moveEdge(p: Project, c: Clip, edge: Edge, delta: number): Clip {
+  if (edge === 'end') return fitFades({ ...c, out: c.out + delta });
+  const still = mediaOf(p, c)?.kind === 'image';
+  // A picture has no "first frame": stretching its start just makes it longer.
+  return fitFades(still ? { ...c, at: c.at + delta, out: c.out - delta } : { ...c, at: c.at + delta, in: c.in + delta });
+}
+
+// ---- rolling the cut between two clips ----
+
+/** The clip on the same track whose edge touches this edge of a clip, if any. */
+export function touchingClip(p: Project, id: string, edge: Edge): Clip | undefined {
+  const found = findClip(p, id);
+  if (!found) return undefined;
+  const c = found.clip;
+  return found.track.clips.find((o) => o.id !== c.id && (edge === 'end' ? o.at === clipEnd(c) : clipEnd(o) === c.at));
+}
+
+/**
+ * Where the cut between a clip and the clip touching that edge can be rolled to: one gets longer
+ * and the other shorter, each alone (not their linked partners). Undefined if nothing touches.
+ */
+export function rollRange(p: Project, id: string, edge: Edge): { min: number; max: number; other: string } | undefined {
+  const other = touchingClip(p, id, edge);
+  if (!other) return undefined;
+  const mine = trimRange(p, id, edge, { only: true, ignore: other.id });
+  const theirs = trimRange(p, other.id, edge === 'end' ? 'start' : 'end', { only: true, ignore: id });
+  if (!mine || !theirs) return undefined;
+  return { min: Math.max(mine.min, theirs.min), max: Math.min(mine.max, theirs.max), other: other.id };
+}
+
+/** Rolls the cut at this edge of a clip to a timeline frame (see rollRange). */
+export function rollEdit(p: Project, id: string, edge: Edge, frame: number): Project {
+  const found = findClip(p, id);
+  const range = rollRange(p, id, edge);
+  if (!found || !range || range.min > range.max) return p;
+  const target = Math.min(range.max, Math.max(range.min, Math.round(frame)));
+  const delta = target - (edge === 'start' ? found.clip.at : clipEnd(found.clip));
+  if (delta === 0) return p;
+  const otherEdge: Edge = edge === 'end' ? 'start' : 'end';
+  return mapClips(p, (c) => (c.id === id ? moveEdge(p, c, edge, delta) : c.id === range.other ? moveEdge(p, c, otherEdge, delta) : c));
+}
+
+/** How far a linked clip's edge is from its partner's, in frames (+: the partner's edge is later). */
+export function edgeOffset(p: Project, c: Clip, edge: Edge): number {
+  const o = c.linkedTo ? findClip(p, c.linkedTo)?.clip : undefined;
+  if (!o) return 0;
+  return edge === 'start' ? o.at - c.at : clipEnd(o) - clipEnd(c);
 }
 
 // ---- splitting ----
@@ -291,13 +351,26 @@ export function splitClips(p: Project, ids: Iterable<string> | null, frame: numb
     const right = second.get(c.id);
     if (!right) return c;
     const cut = c.in + (frame - c.at);
-    const partner = c.linkedTo && second.get(c.linkedTo);
     const { fadeIn, fadeOut, linkedTo: _, ...shared } = c;
-    added.push({ trackId: track.id, clip: fitFades({ ...shared, id: right, in: cut, out: c.out, at: frame, ...(partner ? { linkedTo: partner } : {}), ...(fadeOut ? { fadeOut } : {}) }) });
-    // The first half keeps its partner only if the partner was split too (it always is when linked).
-    const { fadeOut: __, ...left } = c;
-    return fitFades({ ...left, out: cut, ...(fadeIn ? { fadeIn } : {}) });
+    // The pieces stay linked where both clips are split. Where only this one is (the frame is
+    // where its partner has run out, at a J-cut or L-cut), the piece over its partner keeps it.
+    const linked = c.linkedTo ? findClip(p, c.linkedTo)?.clip : undefined;
+    const partnerSplit = linked ? second.get(linked.id) : undefined;
+    const rightKeeps = !!linked && !partnerSplit && linked.at >= frame;
+    const rightLink = partnerSplit ?? (rightKeeps ? linked!.id : undefined);
+    added.push({ trackId: track.id, clip: fitFades({ ...shared, id: right, in: cut, out: c.out, at: frame, ...(rightLink ? { linkedTo: rightLink } : {}), ...(fadeOut ? { fadeOut } : {}) }) });
+    const { fadeOut: __, linkedTo: ___, ...left } = c;
+    const leftLink = linked && !rightKeeps ? linked.id : undefined;
+    return fitFades({ ...left, out: cut, ...(leftLink ? { linkedTo: leftLink } : {}), ...(fadeIn ? { fadeIn } : {}) });
   });
+  // A partner that wasn't split now points at the piece that kept it.
+  for (const c of targets) {
+    const linked = c.linkedTo ? findClip(p, c.linkedTo)?.clip : undefined;
+    if (linked && !second.has(linked.id) && linked.at >= frame) {
+      const right = second.get(c.id)!;
+      for (const t of next.tracks) t.clips = t.clips.map((x) => (x.id === linked.id ? { ...x, linkedTo: right } : x));
+    }
+  }
   return {
     project: { ...next, tracks: next.tracks.map((t) => ({ ...t, clips: sorted([...t.clips, ...added.filter((a) => a.trackId === t.id).map((a) => a.clip)]) })) },
     newIds: [...second.values()],
@@ -360,27 +433,30 @@ export function unlinkClips(p: Project, ids: Iterable<string>): Project {
   });
 }
 
-/** Links one video clip and one audio clip from the same file, if neither is linked yet. */
+/** Whether two clips of the same file play the same moment at the same time on the timeline. */
+export function inSync(a: Clip, b: Clip): boolean {
+  return a.media === b.media && a.at - a.in === b.at - b.in;
+}
+
+/**
+ * Links one video clip and one audio clip from the same file, if neither is linked yet and they're
+ * in sync. Null, with the reason, otherwise.
+ */
 export function canLink(p: Project, ids: Iterable<string>): [Clip, Clip] | null {
   const list = [...new Set(ids)].map((id) => findClip(p, id)).filter((x) => !!x);
   if (list.length !== 2) return null;
   const v = list.find((x) => x.track.kind === 'video');
   const a = list.find((x) => x.track.kind === 'audio');
-  if (!v || !a || v.clip.media !== a.clip.media || v.clip.linkedTo || a.clip.linkedTo) return null;
+  if (!v || !a || v.clip.linkedTo || a.clip.linkedTo || !inSync(v.clip, a.clip)) return null;
   return [v.clip, a.clip];
 }
 
+/** Links a picture and its sound. Each keeps its own fades. */
 export function linkClips(p: Project, ids: Iterable<string>): Project {
   const pair = canLink(p, ids);
   if (!pair) return p;
   const [v, a] = pair;
-  // Linked clips share their fades: the sound takes the picture's.
-  return mapClips(p, (c) => {
-    if (c.id === v.id) return { ...c, linkedTo: a.id };
-    if (c.id !== a.id) return c;
-    const { fadeIn: _, fadeOut: __, ...rest } = c;
-    return fitFades({ ...rest, linkedTo: v.id, ...(v.fadeIn ? { fadeIn: v.fadeIn } : {}), ...(v.fadeOut ? { fadeOut: v.fadeOut } : {}) });
-  });
+  return mapClips(p, (c) => (c.id === v.id ? { ...c, linkedTo: a.id } : c.id === a.id ? { ...c, linkedTo: v.id } : c));
 }
 
 // ---- checks ----
@@ -408,8 +484,8 @@ export function timelineProblems(p: Project): string[] {
     const o = findClip(p, c.linkedTo)?.clip;
     if (!o) problems.push(`${c.id} is linked to a missing clip`);
     else if (o.linkedTo !== c.id) problems.push(`${c.id} and ${o.id} aren't linked both ways`);
-    else if (o.at !== c.at || o.in !== c.in || o.out !== c.out || o.media !== c.media) problems.push(`${c.id} and ${o.id} are out of sync`);
-    else if (JSON.stringify([o.fadeIn, o.fadeOut]) !== JSON.stringify([c.fadeIn, c.fadeOut])) problems.push(`${c.id} and ${o.id} have different fades`);
+    else if (!inSync(c, o)) problems.push(`${c.id} and ${o.id} are out of sync`);
+    else if (c.at >= clipEnd(o) || o.at >= clipEnd(c)) problems.push(`${c.id} and ${o.id} don't overlap in time`);
   }
   return problems;
 }

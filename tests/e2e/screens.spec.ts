@@ -45,6 +45,12 @@ test('screenshots of every screen in every theme', async ({}, info) => {
   await win.keyboard.press('Shift+BracketLeft');
   for (let i = 0; i < 6; i++) await win.keyboard.press('Control+ArrowDown');
   await win.getByTestId('message').getByRole('button', { name: 'Dismiss the message' }).click();
+  // The sound starting after its picture (Alt+[ on the sound alone): a mark on the picture's start.
+  await win.getByLabel('Position').fill('20');
+  await expect(win.getByTestId('timeline-screen')).toHaveAttribute('data-frame', '20');
+  await win.getByTestId('track-audio').locator('[data-testid="clip"][data-name="a-1080p30.mp4"]').click({ position: { x: 120, y: 40 } });
+  await win.keyboard.press('Alt+BracketLeft');
+  await expect(tl.getByTestId('split-mark')).toHaveCount(1);
   await tl.locator('[data-testid="clip"][data-name="i-still.png"]').click();
   await win.getByLabel('Position').fill('100');
   await expect(win.getByTestId('timeline-screen')).toHaveAttribute('data-frame', '100');

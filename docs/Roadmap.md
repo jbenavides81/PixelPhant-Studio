@@ -142,7 +142,7 @@ Added 2026-11-22, from [docs/Plan_Mixing.md](Plan_Mixing.md), step B, approved b
 **Required checks:**
 - The mix is made by one piece of code, shared by playback and (in 1e) export. Rendered offline, levels match what was set within 0.1 dB, and a fade starts silent and reaches full level on the exact frames it should.
 - Picture fades show the right darkness on the exact frames.
-- Fades and levels move, trim, split and undo with their clips; linked clips keep the same fades.
+- Fades and levels move, trim, split and undo with their clips; linked clips keep the same fades unless you change one on its own (stop 1d2).
 - Version 1 projects still open.
 - **(added)** Ruler labels never overlap and show the right time at every zoom. The timeline's height changes by mouse and keyboard and is remembered, and editing works with tall tracks.
 - Input checksums are unchanged.
@@ -162,6 +162,27 @@ Added 2026-11-22, from [docs/Plan_Mixing.md](Plan_Mixing.md), step B, approved b
 **Required checks:**
 - A test kills the app mid-edit. On relaunch it recovers the edit, and the saved project is unchanged.
 - A damaged recovery file shows a plain message and doesn't block opening the app.
+
+### Stop 1d2: separate picture and sound edits (added)
+
+Added 2026-11-24, from [docs/Plan_SplitEdits.md](Plan_SplitEdits.md), approved by the owner.
+
+**Fades:**
+- A fade handle changes only the clip you grabbed, the picture or the sound. Holding Alt changes both.
+- Shift+[ and Shift+] fade the selected clip only; Alt+Shift+[ and Alt+Shift+] fade both.
+- The clip menu's **Match fades** copies a clip's fades onto its partner. Fade shapes change only the clip the menu is on.
+- Linking two clips keeps each one's fades.
+
+**J-cuts and L-cuts:**
+- Holding Alt while dragging a clip's edge trims only that clip, so the sound can start before its picture or carry on after it. Where another clip touches that edge, the cut between them moves instead (a roll).
+- Alt+[ and Alt+] trim only the selected clip to the playhead.
+- Linked clips stay linked and in sync; plain trims and moves keep the offset. A small mark shows where a clip runs past its partner.
+
+**Required checks:**
+- Unit tests: Alt-trims and rolls at every limit; linked clips stay in sync after every operation; fades change only where asked; Match fades and linking keep each clip's own fades.
+- Whole-app tests, by mouse and keyboard: a fade on the sound only; an L-cut; a J-cut by rolling; Match fades.
+- Playing across an L-cut, the sound comes from the right clip on the exact frames.
+- Version 1 and 2 projects still open and play the same. Input checksums are unchanged.
 
 ### Stop 1e: export (Resonance)
 

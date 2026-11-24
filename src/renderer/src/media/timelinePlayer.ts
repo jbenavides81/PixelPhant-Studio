@@ -452,6 +452,8 @@ export class TimelinePlayer {
     const project = this.project;
     if (!project || !this.state.ready) return;
     this.stop();
+    // A seek still waiting is overtaken: playing starts from the playhead, which it already moved.
+    this.wanted = null;
     const gen = ++this.generation;
     const end = this.state.end;
     const f = this.state.fps;
@@ -459,19 +461,35 @@ export class TimelinePlayer {
     if (rate > 0 && from >= end - 1) from = 0;
     if (rate < 0 && from <= 0) return this.set({ rate: 0 });
     this.set({ rate, shown: 0, dropped: 0 });
+    // The clock starts only once the first pictures are decoded (begin), so playback never starts
+    // by skipping frames: decoding starts at the keyframe before the playhead, which can take a
+    // moment in 4K. Until then the paused frame stays on screen.
     let clock: () => number;
+    let begin: (go: boolean) => void;
     if (rate === 1) {
       const ctx = audioContext();
       void ctx.resume();
-      const startAt = ctx.currentTime + 0.1;
+      let startAt = Number.POSITIVE_INFINITY;
       clock = () => from / f + Math.max(0, ctx.currentTime - startAt);
-      void this.pumpAudio(gen, project, ctx, from, startAt);
+      let resolve!: (t: number | null) => void;
+      const started = new Promise<number | null>((r) => (resolve = r));
+      begin = (go) => {
+        if (go) startAt = ctx.currentTime + 0.1;
+        resolve(go ? startAt : null);
+      };
+      void this.pumpAudio(gen, project, ctx, from, started);
     } else {
-      const started = performance.now();
-      clock = () => from / f + ((performance.now() - started) / 1000) * rate;
+      let started: number | null = null;
+      clock = () => from / f + (started === null ? 0 : ((performance.now() - started) / 1000) * rate);
+      begin = (go) => {
+        if (go) started = performance.now();
+      };
     }
-    if (rate > 0) void this.playForward(gen, project, from, clock);
-    else this.playBackward(gen, project, clock);
+    if (rate > 0) void this.playForward(gen, project, from, clock, begin);
+    else {
+      begin(true);
+      this.playBackward(gen, project, clock);
+    }
   }
 
   /** The video track from a frame on, as clips and gaps. */
@@ -589,7 +607,7 @@ export class TimelinePlayer {
     };
   }
 
-  private async playForward(gen: number, project: Project, from: number, clock: () => number) {
+  private async playForward(gen: number, project: Project, from: number, clock: () => number, begin: (go: boolean) => void) {
     const f = this.state.fps;
     const end = this.state.end;
     const segs = this.segments(project, from);
@@ -652,6 +670,7 @@ export class TimelinePlayer {
     };
     await pumping;
     pumping = null;
+    begin(live());
     if (live()) this.raf = requestAnimationFrame(tick);
     else cleanup();
   }
@@ -675,12 +694,17 @@ export class TimelinePlayer {
     this.raf = requestAnimationFrame(tick);
   }
 
-  /** Schedules the audio track's sound about a second ahead of what's playing. */
-  private async pumpAudio(gen: number, project: Project, ctx: AudioContext, from: number, startAt: number) {
+  /**
+   * Schedules the audio track's sound about a second ahead of what's playing, from when the
+   * picture is ready to start (`started`: null if playback stopped first).
+   */
+  private async pumpAudio(gen: number, project: Project, ctx: AudioContext, from: number, started: Promise<number | null>) {
     const f = projectFps(project);
     const fromT = from / f;
     const track = project.tracks.find((t) => t.kind === 'audio');
     if (!track) return;
+    const startAt = await started;
+    if (startAt === null || gen !== this.generation) return;
     const mix = this.mixer();
     const clips = track.clips.filter((c) => clipEnd(c) > from).sort((a, b) => a.at - b.at);
     for (const c of clips) {

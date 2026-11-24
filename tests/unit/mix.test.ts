@@ -14,6 +14,7 @@ import {
   setClipGain,
   setFade,
   setFadeShape,
+  matchFades,
   setMasterLevel,
   setTrackMix,
   soundFade,
@@ -198,12 +199,18 @@ describe('clip levels and fades as edits', () => {
     expect(setClipGain(p, ['c2'], 0)).toBe(p);
   });
 
-  it('fades go on both linked clips, keep their shape, and never overlap the other fade', () => {
+  it('a fade goes on the clip asked for (with its partner only when asked), keeps its shape, and never overlaps the other fade', () => {
     let p = project();
     p = setFade(p, ['c1'], 'in', 30);
     expect(clip(p, 'c1').fadeIn).toEqual({ frames: 30, shape: 'smooth' });
+    // The sound has its own fades (docs/Plan_SplitEdits.md).
+    expect(clip(p, 'c2').fadeIn).toBeUndefined();
+    p = setFade(p, ['c1'], 'in', 30, undefined, { withPartners: true });
     expect(clip(p, 'c2').fadeIn).toEqual({ frames: 30, shape: 'smooth' });
     p = setFadeShape(p, ['c2'], 'in', 'fast');
+    expect(clip(p, 'c2').fadeIn!.shape).toBe('fast');
+    expect(clip(p, 'c1').fadeIn!.shape).toBe('smooth');
+    p = setFadeShape(p, ['c2'], 'in', 'fast', { withPartners: true });
     expect(clip(p, 'c1').fadeIn!.shape).toBe('fast');
     p = setFade(p, ['c1'], 'in', 60);
     expect(clip(p, 'c1').fadeIn).toEqual({ frames: 60, shape: 'fast' });
@@ -212,11 +219,13 @@ describe('clip levels and fades as edits', () => {
     expect(setFadeShape(project(), ['c1'], 'out', 'slow')).toEqual(project());
     p = setFade(p, ['c1'], 'in', 0);
     expect(clip(p, 'c1').fadeIn).toBeUndefined();
+    expect(clip(p, 'c2').fadeIn).toEqual({ frames: 30, shape: 'fast' });
     expect(timelineProblems(p)).toEqual([]);
   });
 
   it('trimming keeps the fades, shortened if the clip gets too short for them', () => {
-    let p = setFade(setFade(project(), ['c1'], 'in', 30), ['c1'], 'out', 30);
+    const both = { withPartners: true };
+    let p = setFade(setFade(project(), ['c1'], 'in', 30, undefined, both), ['c1'], 'out', 30, undefined, both);
     p = trimClip(p, 'c1', 'start', 100);
     expect(clip(p, 'c1').fadeIn!.frames).toBe(30);
     p = trimClip(p, 'c1', 'end', 140);
@@ -227,7 +236,7 @@ describe('clip levels and fades as edits', () => {
   });
 
   it('a split gives the fade-in to the first half and the fade-out to the second; both keep the level', () => {
-    let p = setClipGain(setFade(setFade(project(), ['c1'], 'in', 30), ['c1'], 'out', 45), ['c2'], -3);
+    let p = setClipGain(setFade(setFade(project(), ['c2'], 'in', 30), ['c2'], 'out', 45), ['c2'], -3);
     const r = splitClips(p, null, 150);
     p = r.project;
     const halves = p.tracks.find((t) => t.kind === 'audio')!.clips;
@@ -238,13 +247,20 @@ describe('clip levels and fades as edits', () => {
     expect(timelineProblems(p)).toEqual([]);
   });
 
-  it('linking a picture and its sound gives the sound the picture\u2019s fades', () => {
+  it('linking a picture and its sound keeps each one\u2019s fades; Match fades copies them across', () => {
     let p = unlinkClips(setFade(project(), ['c1'], 'in', 20), ['c1']);
-    p = setFade(p, ['c2'], 'in', 0);
     p = setFade(p, ['c2'], 'out', 12);
     p = linkClips(p, ['c1', 'c2']);
+    expect(clip(p, 'c1').linkedTo).toBe('c2');
+    expect(clip(p, 'c2').fadeIn).toBeUndefined();
+    expect(clip(p, 'c2').fadeOut).toEqual({ frames: 12, shape: 'smooth' });
+    p = matchFades(p, 'c1');
     expect(clip(p, 'c2').fadeIn).toEqual({ frames: 20, shape: 'smooth' });
     expect(clip(p, 'c2').fadeOut).toBeUndefined();
+    expect(matchFades(p, 'c1')).toBe(p);
+    // From the sound's side, onto the picture.
+    p = matchFades(setFade(p, ['c2'], 'out', 40, 'slow'), 'c2');
+    expect(clip(p, 'c1').fadeOut).toEqual({ frames: 40, shape: 'slow' });
     expect(timelineProblems(p)).toEqual([]);
   });
 });

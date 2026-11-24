@@ -9,7 +9,7 @@
 // - A sound fade-in starts silent at the clip's start and reaches full level n frames later; a
 //   fade-out starts n frames before the clip's end and is silent at its end.
 import type { Project } from './project';
-import { clipLength, findClip, withLinked, type Clip, type Track } from './timeline';
+import { clipLength, findClip, fitFades, withLinked, type Clip, type Track } from './timeline';
 
 export const SILENT_DB = -60;
 export const MAX_DB = 12;
@@ -166,12 +166,21 @@ export function setClipGain(p: Project, ids: Iterable<string>, db: number | ((c:
 
 export type FadeEnd = 'in' | 'out';
 
+/** Which clips a fade change applies to. */
+export interface FadeOptions {
+  /** Their linked partners too (Alt), not just the clips given (docs/Plan_SplitEdits.md). */
+  withPartners?: boolean;
+}
+
+const fadeTargets = (p: Project, ids: Iterable<string>, options: FadeOptions) => (options.withPartners ? withLinked(p, ids) : new Set([...ids].filter((id) => findClip(p, id))));
+
 /**
- * Sets a fade's length (frames; 0 removes it) on clips and their linked partners, keeping its
- * shape (smooth for a new fade). It's shortened if it would overlap the fade at the other end.
+ * Sets a fade's length (frames; 0 removes it) on clips (and, with `withPartners`, their linked
+ * partners), keeping its shape (smooth for a new fade). It's shortened if it would overlap the
+ * fade at the other end.
  */
-export function setFade(p: Project, ids: Iterable<string>, end: FadeEnd, frames: number, shape?: FadeShape): Project {
-  const set = withLinked(p, ids);
+export function setFade(p: Project, ids: Iterable<string>, end: FadeEnd, frames: number, shape?: FadeShape, options: FadeOptions = {}): Project {
+  const set = fadeTargets(p, ids, options);
   if (set.size === 0) return p;
   const key = end === 'in' ? 'fadeIn' : 'fadeOut';
   const other = end === 'in' ? 'fadeOut' : 'fadeIn';
@@ -186,9 +195,9 @@ export function setFade(p: Project, ids: Iterable<string>, end: FadeEnd, frames:
 }
 
 /** Changes a fade's shape, where there is that fade. */
-export function setFadeShape(p: Project, ids: Iterable<string>, end: FadeEnd, shape: FadeShape): Project {
+export function setFadeShape(p: Project, ids: Iterable<string>, end: FadeEnd, shape: FadeShape, options: FadeOptions = {}): Project {
   const key = end === 'in' ? 'fadeIn' : 'fadeOut';
-  const set = new Set([...withLinked(p, ids)].filter((id) => findClip(p, id)?.clip[key]));
+  const set = new Set([...fadeTargets(p, ids, options)].filter((id) => findClip(p, id)?.clip[key]));
   if (set.size === 0) return p;
   return mapClipsById(p, set, (c) => (c[key]!.shape === shape ? c : { ...c, [key]: { ...c[key]!, shape } }));
 }
@@ -222,4 +231,18 @@ export function setMasterLevel(p: Project, db: number): Project {
 export function onlyMixerChanged(a: Project, b: Project): boolean {
   if (a.media !== b.media || a.settings !== b.settings || a.tracks.length !== b.tracks.length) return false;
   return a.tracks.every((t, i) => t.id === b.tracks[i].id && t.clips === b.tracks[i].clips);
+}
+
+/**
+ * Match fades on picture and sound: copies a clip's fades onto its linked partner (shortened if
+ * the partner is shorter).
+ */
+export function matchFades(p: Project, id: string): Project {
+  const c = findClip(p, id)?.clip;
+  const partner = c?.linkedTo ? findClip(p, c.linkedTo)?.clip : undefined;
+  if (!c || !partner) return p;
+  const { fadeIn: _, fadeOut: __, ...rest } = partner;
+  const next = fitFades({ ...rest, ...(c.fadeIn ? { fadeIn: c.fadeIn } : {}), ...(c.fadeOut ? { fadeOut: c.fadeOut } : {}) });
+  if (JSON.stringify([next.fadeIn, next.fadeOut]) === JSON.stringify([partner.fadeIn, partner.fadeOut])) return p;
+  return mapClipsById(p, new Set([partner.id]), () => next);
 }

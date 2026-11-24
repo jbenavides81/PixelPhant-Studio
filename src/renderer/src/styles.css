@@ -576,6 +576,10 @@ summary { cursor: pointer; }
 .pp-gain-line { position: absolute; left: 0; right: 0; height: 9px; margin-top: -4px; cursor: ns-resize; z-index: 2; }
 .pp-gain-line::after { content: ''; position: absolute; left: 0; right: 0; top: 4px; height: 1px; background: var(--pp-secondary); }
 .pp-gain-line[data-changed='true']::after { height: 2px; background: var(--pp-text); }
+/* Where a clip's sound or picture runs past its partner (a J-cut or L-cut, stop 1d2). */
+.pp-split-mark { position: absolute; bottom: 0; width: 3px; height: 50%; background: var(--pp-focus); pointer-events: none; z-index: 2; }
+.pp-split-mark[data-edge='start'] { left: 0; }
+.pp-split-mark[data-edge='end'] { right: 0; }
 .pp-fade-handle { position: absolute; top: 0; width: 10px; height: 10px; border: 1px solid var(--pp-text); border-radius: 2px; background: var(--pp-bg); cursor: ew-resize; z-index: 3; }
 .pp-fade-handle:hover { background: var(--pp-focus); }
 .pp-fade-shade { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }

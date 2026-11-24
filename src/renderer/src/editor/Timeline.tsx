@@ -8,6 +8,7 @@ import {
   canLink,
   clipEnd,
   deleteClips,
+  edgeOffset,
   findClip,
   fps as projectFps,
   insertMedia,
@@ -17,10 +18,13 @@ import {
   moveClips,
   placementLength,
   rippleDelete,
+  rollEdit,
+  rollRange,
   splitClips,
   timelineEnd,
   trimClip,
   trimRange,
+  touchingClip,
   unlinkClips,
   withLinked,
   type Clip,
@@ -31,6 +35,7 @@ import {
   dbText,
   FADE_SHAPES,
   fadeCurve,
+  matchFades,
   MAX_DB,
   normalizeLevel,
   setClipGain,
@@ -69,11 +74,24 @@ export interface TimelineControls {
 
 type Drag =
   | { kind: 'move'; ids: Set<string>; startX: number; delta: number; result: Project; landed: number; snap: number | null; active: boolean; clicked: string; additive: boolean }
-  | { kind: 'trim'; id: string; edge: Edge; startX: number; from: number; frame: number; result: Project; snap: number | null }
+  | {
+      kind: 'trim';
+      id: string;
+      edge: Edge;
+      /** both: the clip and its linked partner; only: this clip alone (Alt); roll: the cut with the touching clip (Alt). */
+      mode: TrimMode;
+      startX: number;
+      from: number;
+      frame: number;
+      result: Project;
+      snap: number | null;
+    }
   | { kind: 'box'; x0: number; y0: number; x1: number; y1: number; additive: boolean; active: boolean }
   | { kind: 'scrub' }
   | { kind: 'gain'; id: string; startY: number; height: number; from: number; db: number; result: Project }
-  | { kind: 'fade'; id: string; end: FadeEnd; startX: number; from: number; frames: number; result: Project };
+  | { kind: 'fade'; id: string; end: FadeEnd; startX: number; from: number; frames: number; result: Project; both: boolean };
+
+type TrimMode = 'both' | 'only' | 'roll';
 
 /** The clip menu (right-click, or the Menu key on a clip). */
 interface ClipMenu {
@@ -270,14 +288,16 @@ export function Timeline({
   );
 
   const trimToPlayhead = useCallback(
-    (edge: Edge) => {
+    (edge: Edge, only = false) => {
+      // Alt+[ and Alt+]: just the picture or the sound you selected, not both.
+      if (only && live.size !== 1) return onMessage('Select the picture or the sound of one clip first.');
       const id = selectionOrUnderPlayhead()[0];
       if (!id) return onMessage('Select a clip to trim first.');
-      const next = trimClip(project, id, edge, edge === 'start' ? playhead : playhead + 1);
+      const next = trimClip(project, id, edge, edge === 'start' ? playhead : playhead + 1, { only });
       if (next === project) return onMessage("The clip can't be trimmed there.");
       edit(() => next);
     },
-    [selectionOrUnderPlayhead, project, playhead, edit, onMessage],
+    [selectionOrUnderPlayhead, live, project, playhead, edit, onMessage],
   );
 
   const nudge = useCallback(
@@ -293,7 +313,7 @@ export function Timeline({
     if (live.size === 0) return onMessage('Select a clip to unlink or link first.');
     if (anyLinked(project, live)) edit((p) => unlinkClips(p, live));
     else if (canLink(project, live)) edit((p) => linkClips(p, live));
-    else onMessage('To link, select one video clip and one sound clip from the same file.');
+    else onMessage('To link, select one video clip and one sound clip from the same file, lined up so they play in sync.');
   }, [live, project, edit, onMessage]);
 
   const insertSelectedMedia = useCallback(() => {
@@ -319,15 +339,18 @@ export function Timeline({
     [project, levelTargets, edit, onMessage],
   );
 
-  /** Shift+[ and Shift+]: a fade from the clip's start to the playhead, or from the playhead to its end. */
+  /**
+   * Shift+[ and Shift+]: a fade from a clip's start to the playhead, or from the playhead to its
+   * end, on the selected clips only (the picture or the sound). With Alt, on their partners too.
+   */
   const fadeToPlayhead = useCallback(
-    (end: FadeEnd) => {
-      const id = levelTargets()[0];
-      const c = id ? findClip(project, id)?.clip : undefined;
-      if (!c) return onMessage('Select a clip to fade first.');
-      const frames = end === 'in' ? playhead - c.at : clipEnd(c) - playhead;
-      if (frames < 0 || playhead < c.at || playhead > clipEnd(c)) return onMessage('Put the playhead inside the clip first.');
-      const next = setFade(project, [id], end, frames);
+    (end: FadeEnd, both = false) => {
+      const ids = levelTargets();
+      if (ids.length === 0) return onMessage('Select a clip to fade first.');
+      const targets = [...(both ? withLinked(project, ids) : new Set(ids))].map((id) => findClip(project, id)!.clip).filter((c) => c.at <= playhead && playhead <= clipEnd(c));
+      if (targets.length === 0) return onMessage('Put the playhead inside the clip first.');
+      let next = project;
+      for (const c of targets) next = setFade(next, [c.id], end, end === 'in' ? playhead - c.at : clipEnd(c) - playhead);
       if (next === project) return onMessage("There's no room for that fade.");
       edit(() => next);
     },
@@ -381,10 +404,10 @@ export function Timeline({
     if (k === 'Insert' && plain) insertSelectedMedia();
     else if ((k === 's' || k === 'S') && plain && !e.shiftKey) split();
     else if (k === 'Delete' && plain) remove(e.shiftKey);
-    else if (e.code === 'BracketLeft' && e.shiftKey && !e.ctrlKey && !e.altKey) fadeToPlayhead('in');
-    else if (e.code === 'BracketRight' && e.shiftKey && !e.ctrlKey && !e.altKey) fadeToPlayhead('out');
-    else if (k === '[' && plain) trimToPlayhead('start');
-    else if (k === ']' && plain) trimToPlayhead('end');
+    else if (e.code === 'BracketLeft' && e.shiftKey && !e.ctrlKey) fadeToPlayhead('in', e.altKey);
+    else if (e.code === 'BracketRight' && e.shiftKey && !e.ctrlKey) fadeToPlayhead('out', e.altKey);
+    else if (e.code === 'BracketLeft' && !e.shiftKey && !e.ctrlKey && !e.metaKey) trimToPlayhead('start', e.altKey);
+    else if (e.code === 'BracketRight' && !e.shiftKey && !e.ctrlKey && !e.metaKey) trimToPlayhead('end', e.altKey);
     else if (e.ctrlKey && !e.altKey && (k === 'ArrowUp' || k === 'ArrowDown')) nudgeLevel(k === 'ArrowUp' ? 1 : -1);
     else if (e.altKey && !e.ctrlKey && (k === 'ArrowLeft' || k === 'ArrowRight')) nudge((k === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1));
     else if (e.ctrlKey && !e.altKey && (k === 'a' || k === 'A')) {
@@ -432,8 +455,10 @@ export function Timeline({
     if (fromLeft <= edgeZone || fromRight <= edgeZone) {
       const edge: Edge = fromLeft <= edgeZone ? 'start' : 'end';
       const at = edge === 'start' ? c.at : clipEnd(c);
+      // Alt: this clip alone, or, where another clip touches this edge, the cut between them.
+      const mode: TrimMode = !e.altKey ? 'both' : touchingClip(project, c.id, edge) ? 'roll' : 'only';
       setSelected(new Set([c.id]));
-      setDrag({ kind: 'trim', id: c.id, edge, startX: e.clientX, from: at, frame: at, result: project, snap: null });
+      setDrag({ kind: 'trim', id: c.id, edge, mode, startX: e.clientX, from: at, frame: at, result: project, snap: null });
       return;
     }
     const additive = e.ctrlKey;
@@ -471,7 +496,8 @@ export function Timeline({
     content.current!.setPointerCapture(e.pointerId);
     setSelected(new Set([c.id]));
     const frames = (which === 'in' ? c.fadeIn : c.fadeOut)?.frames ?? 0;
-    setDrag({ kind: 'fade', id: c.id, end: which, startX: e.clientX, from: frames, frames, result: project });
+    // Alt: the picture and the sound together.
+    setDrag({ kind: 'fade', id: c.id, end: which, startX: e.clientX, from: frames, frames, result: project, both: e.altKey });
   };
 
   const onBackgroundDown = (e: React.PointerEvent) => {
@@ -522,23 +548,26 @@ export function Timeline({
     if (d.kind === 'fade') {
       const px = e.clientX - d.startX;
       const frames = Math.max(0, d.from + Math.round((d.end === 'in' ? px : -px) / zoom));
-      const result = setFade(project, [d.id], d.end, frames);
+      const result = setFade(project, [d.id], d.end, frames, undefined, { withPartners: d.both });
       const c = findClip(result, d.id)!.clip;
       setDrag({ ...d, frames: (d.end === 'in' ? c.fadeIn : c.fadeOut)?.frames ?? 0, result });
       return;
     }
     if (d.kind === 'trim') {
       let frame = d.from + Math.round((e.clientX - d.startX) / zoom);
-      const s = snapTo([frame], withLinked(project, [d.id]));
+      const roll = d.mode === 'roll' ? rollRange(project, d.id, d.edge) : undefined;
+      const exclude = d.mode === 'both' ? withLinked(project, [d.id]) : new Set([d.id, ...(roll ? [roll.other] : [])]);
+      const s = snapTo([frame], exclude);
       if (s) frame = s[0];
-      const range = trimRange(project, d.id, d.edge)!;
+      const range = roll ?? trimRange(project, d.id, d.edge, { only: d.mode === 'only' })!;
       frame = Math.min(range.max, Math.max(range.min, frame));
-      const result = trimClip(project, d.id, d.edge, frame);
+      const result = roll ? rollEdit(project, d.id, d.edge, frame) : trimClip(project, d.id, d.edge, frame, { only: d.mode === 'only' });
       setDrag({ ...d, frame, result, snap: s && s[0] === frame ? s[0] : null });
       // The preview shows the exact frame being cut at: the first frame kept, or the last.
       const c = findClip(result, d.id)!;
       const videoClip = c.track.kind === 'video' ? c.clip : c.clip.linkedTo ? findClip(result, c.clip.linkedTo)?.clip : undefined;
-      if (videoClip) controls.preview(result, d.edge === 'start' ? videoClip.at : clipEnd(videoClip) - 1);
+      if (d.mode !== 'both') controls.preview(result, d.edge === 'start' ? frame : Math.max(0, frame - 1));
+      else if (videoClip) controls.preview(result, d.edge === 'start' ? videoClip.at : clipEnd(videoClip) - 1);
     }
   };
 
@@ -751,7 +780,13 @@ export function Timeline({
                       onPointerDown={(e) => onClipDown(e, c)}
                       onGainDown={(e) => onGainDown(e, c)}
                       onFadeDown={(e, which) => onFadeDown(e, c, which)}
-                      dragLabel={levelDrag?.id === c.id || (levelDrag && findClip(project, levelDrag.id)?.clip.linkedTo === c.id) ? levelDrag : null}
+                      dragLabel={
+                        levelDrag?.id === c.id || (levelDrag?.kind === 'fade' && levelDrag.both && findClip(project, levelDrag.id)?.clip.linkedTo === c.id)
+                          ? levelDrag
+                          : trimDrag && trimDrag.mode !== 'both' && trimDrag.id === c.id
+                            ? trimDrag
+                            : null
+                      }
                       onMenu={(x, y) => {
                         onActivate();
                         if (!shownSelection.has(c.id)) setSelected(new Set([c.id]));
@@ -814,7 +849,8 @@ export function Timeline({
                 x={menu.x}
                 y={menu.y}
                 onClose={() => setMenu(null)}
-                onShape={(which, shape) => edit((p) => setFadeShape(p, withLinked(p, live.size ? live : [menu.id]), which, shape))}
+                onShape={(which, shape) => edit((p) => setFadeShape(p, live.size ? live : [menu.id], which, shape))}
+                onMatchFades={() => edit((p) => matchFades(p, menu.id))}
                 onRemoveFades={() => edit((p) => setFade(setFade(p, live.size ? live : [menu.id], 'in', 0), live.size ? live : [menu.id], 'out', 0))}
                 onResetLevel={() => edit((p) => setClipGain(p, live.size ? live : [menu.id], 0))}
                 onNormalize={() => void normalize(live.size ? [...live] : [menu.id])}
@@ -942,7 +978,12 @@ function ClipBox({
       ? dbText(dragLabel.db)
       : dragLabel?.kind === 'fade'
         ? `Fade ${dragLabel.end} ${(dragLabel.frames / f).toFixed(2)} s (${dragLabel.frames} frames)`
-        : null;
+        : dragLabel?.kind === 'trim'
+          ? splitText(project, clip, dragLabel.edge, kind)
+          : null;
+  // Where this clip reaches past its partner (a J-cut or L-cut), a small mark at that edge.
+  const offStart = edgeOffset(project, clip, 'start');
+  const offEnd = edgeOffset(project, clip, 'end');
   return (
     <div
       className="pp-clip"
@@ -962,6 +1003,8 @@ function ClipBox({
       data-fade-out={clip.fadeOut?.frames ?? 0}
       data-fade-in-shape={clip.fadeIn?.shape ?? ''}
       data-fade-out-shape={clip.fadeOut?.shape ?? ''}
+      data-offset-start={offStart}
+      data-offset-end={offEnd}
       data-selected={selected ? 'true' : undefined}
       data-offline={offline ? 'true' : undefined}
       aria-pressed={selected}
@@ -992,6 +1035,8 @@ function ClipBox({
       </span>
       {clip.linkedTo && width > 40 && <Icon name="link" size={14} />}
       {(clip.fadeIn || clip.fadeOut) && <FadeShade width={width} clip={clip} zoom={zoom} />}
+      {offStart > 0 && <span className="pp-split-mark" data-edge="start" data-testid="split-mark" title={splitText(project, clip, 'start', kind)} />}
+      {offEnd < 0 && <span className="pp-split-mark" data-edge="end" data-testid="split-mark" title={splitText(project, clip, 'end', kind)} />}
       {kind === 'audio' && (
         <span
           className="pp-gain-line"
@@ -1063,6 +1108,7 @@ function ClipMenuPopup({
   y,
   onClose,
   onShape,
+  onMatchFades,
   onRemoveFades,
   onResetLevel,
   onNormalize,
@@ -1074,6 +1120,7 @@ function ClipMenuPopup({
   y: number;
   onClose: () => void;
   onShape: (which: FadeEnd, shape: FadeShape) => void;
+  onMatchFades: () => void;
   onRemoveFades: () => void;
   onResetLevel: () => void;
   onNormalize: () => void;
@@ -1143,6 +1190,16 @@ function ClipMenuPopup({
       {shapes('in')}
       {shapes('out')}
       <div className="pp-menu-sep" />
+      <button
+        type="button"
+        role="menuitem"
+        className="pp-menu-item"
+        disabled={!clip.linkedTo || !findClip(project, clip.linkedTo)}
+        onClick={act(onMatchFades)}
+        data-testid="menu-match-fades"
+      >
+        Match fades on {kind === 'video' ? 'the sound' : 'the picture'}
+      </button>
       <button type="button" role="menuitem" className="pp-menu-item" disabled={!clip.fadeIn && !clip.fadeOut} onClick={act(onRemoveFades)} data-testid="menu-remove-fades">
         Remove fades
       </button>
@@ -1174,4 +1231,29 @@ function ClipWave({ peaks, from, to, width }: { peaks: Uint8Array; from: number;
     }
   }, [peaks, from, to, w]);
   return <canvas ref={ref} className="pp-clip-wave" width={w} height={40} />;
+}
+
+/** "1 second 12 frames", "12 frames". */
+function lengthText(frames: number, fps: number): string {
+  const per = Math.max(1, Math.round(fps));
+  const s = Math.floor(frames / per);
+  const fr = frames % per;
+  const sec = s === 1 ? '1 second' : `${s} seconds`;
+  const frs = fr === 1 ? '1 frame' : `${fr} frames`;
+  return s && fr ? `${sec} ${frs}` : s ? sec : frs;
+}
+
+/**
+ * How a linked clip's edge sits against its partner's, from the sound's side: "Sound starts
+ * 12 frames before the picture", "Sound runs on 1 second after the picture".
+ */
+function splitText(project: Project, clip: Clip, edge: Edge, kind: Track['kind']): string {
+  const off = edgeOffset(project, clip, edge);
+  // From the sound's side: + means the sound reaches further out than the picture.
+  const sound = kind === 'audio' ? (edge === 'start' ? off : -off) : edge === 'start' ? -off : off;
+  const fps = projectFps(project);
+  if (!clip.linkedTo || off === 0) return edge === 'start' ? 'Sound and picture start together' : 'Sound and picture end together';
+  const n = lengthText(Math.abs(off), fps);
+  if (edge === 'start') return sound > 0 ? `Sound starts ${n} before the picture` : `Sound starts ${n} after the picture`;
+  return sound > 0 ? `Sound runs on ${n} after the picture` : `Sound ends ${n} before the picture`;
 }

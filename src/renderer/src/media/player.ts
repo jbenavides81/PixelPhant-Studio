@@ -350,22 +350,39 @@ export class Player {
     this.set({ rate, dropped: 0, shown: 0 });
 
     const withSound = rate === 1 && this.audioSink !== null;
+    // The clock starts once the first pictures are decoded (begin), so playing never starts by
+    // skipping frames.
     let clock: () => number;
+    let begin: (go: boolean) => void;
     if (withSound) {
       const ctx = audioContext();
       void ctx.resume();
-      const startAt = ctx.currentTime + 0.08;
+      let startAt = Number.POSITIVE_INFINITY;
       clock = () => from + Math.max(0, ctx.currentTime - startAt);
-      void this.pumpAudio(gen, ctx, from, startAt);
+      let resolve!: (t: number | null) => void;
+      const started = new Promise<number | null>((r) => (resolve = r));
+      begin = (go) => {
+        if (go) startAt = ctx.currentTime + 0.08;
+        resolve(go ? startAt : null);
+      };
+      void this.pumpAudio(gen, ctx, from, started);
     } else {
-      const started = performance.now();
-      clock = () => from + ((performance.now() - started) / 1000) * rate;
+      let started: number | null = null;
+      clock = () => from + (started === null ? 0 : ((performance.now() - started) / 1000) * rate);
+      begin = (go) => {
+        if (go) started = performance.now();
+      };
     }
-    if (rate > 0) void this.playForward(gen, from, clock);
-    else this.playBackward(gen, clock);
+    if (rate > 0) void this.playForward(gen, from, clock, begin);
+    else {
+      begin(true);
+      this.playBackward(gen, clock);
+    }
   }
 
-  private async pumpAudio(gen: number, ctx: AudioContext, from: number, startAt: number) {
+  private async pumpAudio(gen: number, ctx: AudioContext, from: number, started: Promise<number | null>) {
+    const startAt = await started;
+    if (startAt === null || gen !== this.generation) return;
     for await (const { buffer, timestamp } of this.audioSink!.buffers(from)) {
       if (gen !== this.generation) break;
       const node = ctx.createBufferSource();
@@ -383,8 +400,9 @@ export class Player {
     }
   }
 
-  private async playForward(gen: number, from: number, clock: () => number) {
+  private async playForward(gen: number, from: number, clock: () => number, begin: (go: boolean) => void) {
     if (!this.videoSink) {
+      begin(true);
       // Sound only: move the playhead along the waveform.
       const tick = () => {
         if (gen !== this.generation) return;
@@ -443,6 +461,7 @@ export class Player {
     };
     await pumping;
     pumping = null;
+    begin(gen === this.generation);
     if (gen === this.generation) this.raf = requestAnimationFrame(tick);
     else cleanup();
   }
