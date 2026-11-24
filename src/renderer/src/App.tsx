@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AppInfo, MenuCommand, OpenProjectResult, RecentProject } from '../../shared/api';
+import type { AppInfo, MenuCommand, OpenProjectResult, RecentProject, RecoveryItem } from '../../shared/api';
 import { DEFAULT_PRESET, newProject, PROJECT_EXTENSION, PROJECT_PRESETS, projectName, type Project } from '../../shared/project';
+import { BIG_EDIT_CHANGES } from '../../shared/recovery';
 import { emptyHistory, record, redo as redoStep, undo as undoStep, type History } from '../../shared/history';
 import type { Settings as SettingsType, SettingsChange } from '../../shared/settings';
 import { applyAppearance, onSystemThemeChange } from './appearance';
@@ -8,6 +9,7 @@ import { Dialog } from './components/Dialog';
 import { Icon, type IconName } from './components/Icon';
 import { About } from './screens/About';
 import { Editor } from './editor/Editor';
+import { RecoverDialog } from './screens/Recover';
 import { forgetAll } from './media/thumbs';
 import { Settings } from './screens/Settings';
 import { Shortcuts } from './screens/Shortcuts';
@@ -26,7 +28,11 @@ interface OpenProject {
   /** The project as last saved or opened (null if never saved): any other data is unsaved. */
   saved: Project | null;
   history: History;
+  /** Its recovery copy's name in the data folder's Recovery folder (autosave writes it). */
+  recoveryId: string;
 }
+
+const newRecoveryId = () => crypto.randomUUID();
 
 /** Options for a change to the project. */
 export interface UpdateOptions {
@@ -66,15 +72,21 @@ export function App() {
   const [importRequests, setImportRequests] = useState(0);
   const [cacheGeneration, setCacheGeneration] = useState(0);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  /** Recovery copies left by a crash or forced close. */
+  const [recoverable, setRecoverable] = useState<RecoveryItem[]>([]);
+  /** The Recover dialog shown when the app opens, if there's anything to recover. */
+  const [offerRecovery, setOfferRecovery] = useState(false);
   const projectRef = useRef<OpenProject | null>(null);
   projectRef.current = project;
 
   useEffect(() => {
     void (async () => {
-      const [i, s, r] = await Promise.all([api.appInfo(), api.getSettings(), api.recentProjects()]);
+      const [i, s, r, left] = await Promise.all([api.appInfo(), api.getSettings(), api.recentProjects(), api.listRecovery()]);
       setInfo(i);
       setSettings(s);
       setRecent(r);
+      setRecoverable(left);
+      if (left.length > 0) setOfferRecovery(true);
       applyAppearance(s);
       if (i.settingsNotice) setMessage({ text: i.settingsNotice });
     })();
@@ -89,6 +101,93 @@ export function App() {
   useEffect(() => {
     api.setUnsaved(isUnsaved(project));
   }, [project]);
+
+  // ---- autosave (the Custodian) ----
+  // While the project has unsaved changes, a copy goes to its recovery file about every minute
+  // (Settings), and straight away after a big edit. Saving, or discarding the changes, removes it.
+  // Writes go one after another, so a late write never brings back a copy that was removed.
+  const autosave = useRef({
+    chain: Promise.resolve(),
+    /** The project as last written to the recovery copy (null: there's no copy). */
+    written: null as Project | null,
+    /** A copy may be on disk for this project (written, being written, or recovered). */
+    onDisk: false,
+    id: '',
+    /** Changes since the last copy. */
+    changes: 0,
+    warned: false,
+    /** A recovered project about to open: its copy is already on disk. */
+    recovered: null as { id: string; data: Project } | null,
+  });
+  const queue = useCallback((job: () => Promise<void>) => {
+    const a = autosave.current;
+    a.chain = a.chain.then(job, job);
+    return a.chain;
+  }, []);
+  const writeCopy = useCallback(() => {
+    const p = projectRef.current;
+    const a = autosave.current;
+    if (!p || !isUnsaved(p) || a.written === p.data) return;
+    // A new project with nothing in it yet has nothing worth recovering.
+    if (!p.path && p.data.media.length === 0) return;
+    a.changes = 0;
+    a.onDisk = true;
+    const { recoveryId, path, data } = p;
+    void queue(async () => {
+      // Only if it's still the open project with unsaved changes.
+      const now = projectRef.current;
+      if (!now || now.recoveryId !== recoveryId || !isUnsaved(now)) return;
+      const ok = await api.writeRecovery(recoveryId, path, data);
+      if (ok) {
+        a.written = data;
+      } else if (!a.warned) {
+        a.warned = true;
+        setMessage({ text: "Autosave couldn't write its recovery copy. Save the project now to keep your changes safe (Ctrl+S)." });
+      }
+    });
+  }, [queue]);
+  const dropCopy = useCallback(
+    (id: string) => {
+      void queue(async () => {
+        setRecoverable(await api.discardRecovery(id));
+      });
+    },
+    [queue],
+  );
+
+  useEffect(() => {
+    const a = autosave.current;
+    if (a.id && a.id !== project?.recoveryId) {
+      // Another project, or none: the last one's changes were saved or discarded.
+      if (a.onDisk) dropCopy(a.id);
+      a.onDisk = false;
+      a.written = null;
+      a.changes = 0;
+      a.warned = false;
+    }
+    if (project && a.recovered?.id === project.recoveryId) {
+      a.written = a.recovered.data;
+      a.onDisk = true;
+      a.recovered = null;
+    }
+    a.id = project?.recoveryId ?? '';
+    if (!project) return;
+    if (!isUnsaved(project)) {
+      if (a.onDisk) dropCopy(project.recoveryId);
+      a.onDisk = false;
+      a.written = null;
+      a.changes = 0;
+      return;
+    }
+    // A big edit: many changes since the last copy, or media added or removed.
+    if (a.changes >= BIG_EDIT_CHANGES || (a.written && a.written.media.length !== project.data.media.length)) writeCopy();
+  }, [project, dropCopy, writeCopy]);
+
+  const autosaveMs = info?.autosaveSeconds ? info.autosaveSeconds * 1000 : (settings?.autosaveMinutes ?? 1) * 60_000;
+  useEffect(() => {
+    const timer = window.setInterval(writeCopy, autosaveMs);
+    return () => window.clearInterval(timer);
+  }, [autosaveMs, writeCopy]);
 
   const changeSettings = useCallback(async (change: SettingsChange) => {
     setSettings(await api.changeSettings(change));
@@ -109,7 +208,7 @@ export function App() {
   const createProject = useCallback((presetId: string) => {
     const preset = PROJECT_PRESETS.find((p) => p.id === presetId) ?? DEFAULT_PRESET;
     setChoosingPreset(false);
-    setProject({ session: ++sessions, data: newProject(preset), path: null, saved: null, history: emptyHistory() });
+    setProject({ session: ++sessions, data: newProject(preset), path: null, saved: null, history: emptyHistory(), recoveryId: newRecoveryId() });
     setMessage(null);
     setScreen('project');
   }, []);
@@ -117,7 +216,7 @@ export function App() {
   const showOpened = useCallback(async (result: OpenProjectResult) => {
     setRecent(await api.recentProjects());
     if (result.ok) {
-      setProject({ session: ++sessions, data: result.project, path: result.path, saved: result.project, history: emptyHistory() });
+      setProject({ session: ++sessions, data: result.project, path: result.path, saved: result.project, history: emptyHistory(), recoveryId: newRecoveryId() });
       setMessage(null);
       setScreen('project');
     } else if (result.reason !== 'cancelled') {
@@ -137,6 +236,39 @@ export function App() {
     },
     [mayReplace, showOpened],
   );
+
+  /** Opens a recovery copy as the project, with its changes still unsaved. The project file isn't touched. */
+  const recover = useCallback(
+    async (id: string) => {
+      setOfferRecovery(false);
+      if (!(await mayReplace())) return;
+      const result = await api.readRecovery(id);
+      if (!result.ok) {
+        setMessage({ text: result.message });
+        setRecoverable(await api.listRecovery());
+        return;
+      }
+      // It keeps its recovery id: autosave goes on writing the same copy, and saving removes it.
+      autosave.current.recovered = { id, data: result.project };
+      setProject({ session: ++sessions, data: result.project, path: result.projectPath, saved: null, history: emptyHistory(), recoveryId: id });
+      setRecoverable((list) => list.filter((r) => r.id !== id));
+      setMessage({
+        text: result.projectPath
+          ? `Recovered ${projectName(result.projectPath)}. The project file hasn't been changed: save to keep the recovered work (Ctrl+S).`
+          : 'Recovered the untitled project. Save it to keep the recovered work (Ctrl+S).',
+      });
+      setScreen('project');
+    },
+    [mayReplace],
+  );
+
+  /** Discarding a recovery copy asks first: it can't be undone. */
+  const [discarding, setDiscarding] = useState<RecoveryItem | null>(null);
+  const discardRecovered = useCallback((id: string) => {
+    setDiscarding(recoverableRef.current.find((r) => r.id === id) ?? null);
+  }, []);
+  const recoverableRef = useRef(recoverable);
+  recoverableRef.current = recoverable;
 
   const save = useCallback(async (saveAs: boolean) => {
     const current = projectRef.current;
@@ -165,15 +297,19 @@ export function App() {
       if (!p) return p;
       const data = change(p.data);
       if (options?.historyFrom) {
-        return options.historyFrom === data ? p : { ...p, data, history: record(p.history, options.historyFrom) };
+        if (options.historyFrom === data) return p;
+        autosave.current.changes++;
+        return { ...p, data, history: record(p.history, options.historyFrom) };
       }
       if (data === p.data) return p;
+      if (options?.history !== false) autosave.current.changes++;
       return { ...p, data, history: options?.history === false ? p.history : record(p.history, p.data) };
     });
     if (note) setMessage({ text: note });
   }, []);
 
   const undo = useCallback(() => {
+    autosave.current.changes++;
     setProject((p) => {
       const step = p && undoStep(p.history, p.data);
       return step ? { ...p!, data: step.project, history: step.history } : p;
@@ -181,6 +317,7 @@ export function App() {
   }, []);
 
   const redo = useCallback(() => {
+    autosave.current.changes++;
     setProject((p) => {
       const step = p && redoStep(p.history, p.data);
       return step ? { ...p!, data: step.project, history: step.history } : p;
@@ -304,6 +441,9 @@ export function App() {
             onOpenRecent={(p) => void openPath(p)}
             onRemoveRecent={(p) => void api.removeRecent(p).then(setRecent)}
             onClearRecent={() => void api.clearRecent().then(setRecent)}
+            recoverable={recoverable}
+            onRecover={(id) => void recover(id)}
+            onDiscardRecovered={discardRecovered}
           />
         )}
         {/* The editor stays loaded on other screens, so its preview and tabs are as you left them. */}
@@ -349,6 +489,38 @@ export function App() {
       </main>
 
       {showShortcuts && <Shortcuts onClose={() => setShowShortcuts(false)} />}
+      {offerRecovery && recoverable.length > 0 && (
+        <RecoverDialog items={recoverable} onRecover={(id) => void recover(id)} onDiscard={discardRecovered} onLater={() => setOfferRecovery(false)} />
+      )}
+      {discarding && (
+        <Dialog title="Discard the recovered work?" onCancel={() => setDiscarding(null)} testId="discard-recovery-dialog">
+          <p>
+            {discarding.ok
+              ? `The changes autosave kept for ${discarding.name} are deleted. This can't be undone.`
+              : "The damaged recovery copy is deleted. This can't be undone."}
+          </p>
+          {discarding.ok && discarding.projectPath && <p className="pp-muted">The project file itself isn't changed.</p>}
+          <div className="pp-dialog-buttons">
+            <button type="button" className="pp-button" onClick={() => setDiscarding(null)}>
+              Keep it
+            </button>
+            <button
+              type="button"
+              className="pp-button pp-primary"
+              onClick={() => {
+                const id = discarding.id;
+                setDiscarding(null);
+                void api.discardRecovery(id).then((list) => {
+                  setRecoverable(list);
+                  if (list.length === 0) setOfferRecovery(false);
+                });
+              }}
+            >
+              Discard
+            </button>
+          </div>
+        </Dialog>
+      )}
       {choosingPreset && <NewProjectDialog onCreate={createProject} onCancel={() => setChoosingPreset(false)} />}
     </div>
   );

@@ -1,6 +1,7 @@
-import type { RecentProject } from '../../../shared/api';
+import type { RecentProject, RecoveryItem } from '../../../shared/api';
 import { PROJECT_EXTENSION } from '../../../shared/project';
 import { Icon } from '../components/Icon';
+import { RecoveryList } from './Recover';
 
 export function Start({
   recent,
@@ -10,6 +11,9 @@ export function Start({
   onOpenRecent,
   onRemoveRecent,
   onClearRecent,
+  recoverable,
+  onRecover,
+  onDiscardRecovered,
 }: {
   recent: RecentProject[];
   rememberRecent: boolean;
@@ -18,6 +22,9 @@ export function Start({
   onOpenRecent: (path: string) => void;
   onRemoveRecent: (path: string) => void;
   onClearRecent: () => void;
+  recoverable: RecoveryItem[];
+  onRecover: (id: string) => void;
+  onDiscardRecovered: (id: string) => void;
 }) {
   return (
     <div className="pp-screen pp-start">
@@ -38,6 +45,14 @@ export function Start({
         <p>or drag a .{PROJECT_EXTENSION} project file here</p>
         <p className="pp-muted">Shortcuts: Ctrl+N new, Ctrl+O open</p>
       </div>
+
+      {recoverable.length > 0 && (
+        <section className="pp-section" aria-labelledby="recover-heading">
+          <h2 id="recover-heading">Work you can recover</h2>
+          <p className="pp-muted">PixelPhantΩ Studio didn't close properly, and autosave kept these changes that weren't saved.</p>
+          <RecoveryList items={recoverable} onRecover={onRecover} onDiscard={onDiscardRecovered} />
+        </section>
+      )}
 
       <section className="pp-section" aria-labelledby="recent-heading">
         <div className="pp-section-head">

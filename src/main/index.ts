@@ -13,6 +13,7 @@ import { buildMenu } from './menu';
 import { APP_ORIGIN, blockNetwork, registerAppScheme, serveApp } from './network';
 import { isTestWindow, placeAndShow } from './placement';
 import { clearRecent, forgetRecent, openProjectDialog, openProjectPath, recentProjects, saveProject } from './projects';
+import { RecoveryStore } from './recovery';
 import { SettingsStore } from './settingsStore';
 
 const here = import.meta.dirname;
@@ -22,6 +23,9 @@ const TITLE = isTrial ? 'PixelPhantΩ Studio (trial)' : 'PixelPhantΩ Studio';
 
 let store: SettingsStore;
 let cache: Cache;
+let recovery: RecoveryStore;
+/** The screens stopped unexpectedly: their recovery copies stay for the next launch. */
+let screensGone = false;
 let mainWindow: BrowserWindow | null = null;
 /** The project has changes that aren't saved: closing the window asks first. */
 let unsaved = false;
@@ -73,6 +77,8 @@ function createWindow(): BrowserWindow {
     void askDiscard(win).then((discard) => {
       if (discard) {
         unsaved = false;
+        // The changes are discarded, so their recovery copy goes too.
+        recovery.discardMine();
         win.close();
       }
     });
@@ -85,6 +91,9 @@ function createWindow(): BrowserWindow {
     if (!ownScreens) event.preventDefault();
   });
   win.webContents.on('will-attach-webview', (event) => event.preventDefault());
+  win.webContents.on('render-process-gone', () => {
+    screensGone = true;
+  });
 
   buildMenu(win);
   placeAndShow(win);
@@ -98,7 +107,7 @@ function registerHandlers(): void {
     if (!mainWindow) throw new Error('No window');
     return mainWindow;
   };
-  ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), trial: isTrial, settingsNotice: store.notice }));
+  ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), trial: isTrial, settingsNotice: store.notice, autosaveSeconds: testAutosaveSeconds() }));
   ipcMain.handle('settings:get', () => store.get());
   ipcMain.handle('settings:change', (_e, change: SettingsChange) => {
     const next = store.set(applyChange(store.get(), change ?? {}));
@@ -112,6 +121,17 @@ function registerHandlers(): void {
     unsaved = value === true;
   });
   ipcMain.handle('project:confirm-discard', () => (unsaved ? askDiscard(win()) : true));
+  ipcMain.handle('recovery:write', (_e, id: unknown, projectPath: unknown, project: unknown) => recovery.write(id, projectPath, project));
+  ipcMain.handle('recovery:discard', (_e, id: unknown) => {
+    recovery.discard(id);
+    return recovery.list();
+  });
+  ipcMain.handle('recovery:list', () => recovery.list());
+  ipcMain.handle('recovery:read', (_e, id: unknown) => {
+    const result = recovery.read(id);
+    if (result.ok) recovery.adopt(id);
+    return result;
+  });
   ipcMain.handle('recent:list', () => recentProjects(store));
   ipcMain.handle('recent:remove', (_e, filePath: string) => forgetRecent(store, filePath));
   ipcMain.handle('recent:clear', () => clearRecent(store));
@@ -138,6 +158,12 @@ function registerHandlers(): void {
   ipcMain.handle('cache:clear', () => cache.clear());
   // For the whole-app tests: how many media files are open now.
   (globalThis as Record<string, unknown>).__pixelphantOpenFiles = openCount;
+}
+
+/** Whole-app tests can make autosave run every few seconds. Never in normal use. */
+function testAutosaveSeconds(): number | null {
+  const n = Number(process.env.PIXELPHANT_AUTOSAVE_SECONDS);
+  return isTestWindow() && Number.isFinite(n) && n >= 1 && n <= 600 ? n : null;
 }
 
 async function gpuInfo(): Promise<GpuInfo> {
@@ -176,6 +202,7 @@ if (!onlyInstance) {
   app.whenReady().then(() => {
     store = new SettingsStore(dataDir());
     cache = new Cache(dataDir(), () => store.get().cacheLimitGb * 1024 ** 3);
+    recovery = new RecoveryStore(dataDir());
     blockNetwork(rendererDir, devServer);
     serveApp(rendererDir);
     registerHandlers();
@@ -192,5 +219,10 @@ if (!onlyInstance) {
     }
   });
 
-  app.on('window-all-closed', () => app.quit());
+  // A normal close: anything left of this run's recovery copies isn't needed (saving or
+  // discarding removes them already). After the screens stop unexpectedly, they stay.
+  app.on('window-all-closed', () => {
+    if (!screensGone) recovery?.discardMine();
+    app.quit();
+  });
 }

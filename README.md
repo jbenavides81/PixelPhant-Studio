@@ -6,14 +6,15 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Status:** version 0.4.0, stop 1c2 of Phase 1. You can:
+**Status:** version 0.5.0, stop 1d of Phase 1. You can:
 
 - create, save and open projects, and choose their size and frame rate;
 - import video, sound and pictures by Import media (Ctrl+I), by dragging them in from Windows' File Explorer, or from the built-in **Explorer** tab, which shows your folders and previews a file before you add it;
 - see each file's thumbnail or waveform, length, size, frame rate and format in **Project media**, with missing files shown as offline and **Find file** to link them again;
 - cut on the **timeline**: one video track and one sound track. Drag clips onto it from Project media, the Explorer tab or File Explorer; move them, trim either end, split, delete, and delete while closing the gap. A video's own sound comes with it, linked, and can be unlinked. Dropping a clip onto another never covers it: the later clips move along to make room. Snapping, zoom, and undo and redo for every edit. The ruler shows short times (`0:05`, `1:30`, and frames like `15f` when zoomed in). Drag the bar above the timeline to make it taller: the tracks grow with it, and the height is remembered;
 - set levels and fades: the **Mixer** tab has a fader, a meter, mute and solo for the sound track, and a master fader. Each sound clip has a level line you drag up or down, each clip has fade handles on its top corners (pictures fade from and to black), and the clip menu (right-click) chooses a fade's shape (smooth, linear, fast or slow) and can **Normalize** a clip so its loudest point is at −1 dB. The export will use the same mix;
-- preview the timeline or any one file: play and pause (Space), J/K/L to shuttle backwards, pause and forwards, the arrow keys to step one frame, Home and End, and a timecode. The timeline plays from clip to clip with no gap. A volume slider and a mute button change only what you hear while editing, never the project or the export, and are remembered.
+- preview the timeline or any one file: play and pause (Space), J/K/L to shuttle backwards, pause and forwards, the arrow keys to step one frame, Home and End, and a timecode. The timeline plays from clip to clip with no gap. A volume slider and a mute button change only what you hear while editing, never the project or the export, and are remembered;
+- count on **autosave**: while a project has changes you haven't saved, a recovery copy is written about every minute (Settings, Autosave and cache) and straight away after a big edit, such as adding media. It goes in the app's data folder, never over or next to your project. Saving removes it, and so does choosing not to keep the changes. If the app crashes or is forced to close, the next launch offers to **Recover** your work, showing when the copy was saved. **Decide later** keeps the copies on the Start screen until you recover or discard them. Closing the window, closing the project or opening another one with unsaved changes asks first.
 
 Everything you can do by dragging, you can also do with the keyboard. **Help > Keyboard shortcuts** (F1) lists every shortcut. Exporting comes in a later stop (see [docs/Roadmap.md](docs/Roadmap.md)).
 
@@ -68,7 +69,7 @@ Test windows open on the left-most monitor and never take keyboard focus, so you
 
 `npm run dist` makes `release/PixelPhant-Studio-Setup-<version>.exe`. The installer isn't signed yet, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**, if you trust where the file came from.
 
-Settings, the cache and recovery files live in `%APPDATA%\PixelPhant Studio`. Uninstalling the app never deletes your projects.
+Settings, the cache and recovery copies (in its `Recovery` folder) live in `%APPDATA%\PixelPhant Studio`. Uninstalling the app never deletes your projects.
 
 ## How it's built
 

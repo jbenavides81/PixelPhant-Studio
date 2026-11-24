@@ -4,6 +4,8 @@
 import { expect, test } from '@playwright/test';
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { newProject as blankProject } from '../../src/shared/project';
+import { serializeRecovery } from '../../src/shared/recovery';
 import { THEME_CHOICES } from '../../src/shared/themes';
 import { answerDialogs, choose, FIXTURES, goTo, importFiles, launch, menu, newProject, SCREENS, setTheme, tempDir } from './helpers';
 
@@ -127,5 +129,59 @@ test('screenshots of every screen in every theme', async ({}, info) => {
   writeFileSync(path.join(SCREENS, 'contact-sheet.png'), Buffer.from(sheet.split(',')[1], 'base64'));
   expect(shots.length).toBe(9 * COLUMNS);
   await answerDialogs(app, { messageResponse: 0 });
+  await app.close();
+});
+
+// Recovering work (stop 1d): the dialog when the app opens, the list on Start, and the question
+// before discarding, in every theme (test-results/screens/recover-sheet.png).
+test('screenshots of recovering work in every theme', async ({}, info) => {
+  test.setTimeout(180_000);
+  mkdirSync(SCREENS, { recursive: true });
+  const shots: Buffer[] = [];
+  const themes = THEME_CHOICES.map((t) => t.id).filter((t) => t !== 'system');
+  const project = { ...blankProject(), media: [] };
+  for (const theme of themes) {
+    const userData = tempDir();
+    writeFileSync(path.join(userData, 'settings.json'), JSON.stringify({ theme }));
+    const dir = path.join(userData, 'Recovery');
+    mkdirSync(dir);
+    const savedAt = new Date().toISOString();
+    writeFileSync(path.join(dir, '11111111-2222-4333-8444-555555555555.recovery'), serializeRecovery({ savedAt, projectPath: 'D:\\Videos\\Summer trip Ω.pphant', project }));
+    writeFileSync(path.join(dir, '22222222-3333-4444-8555-666666666666.recovery'), serializeRecovery({ savedAt, projectPath: null, project }));
+    writeFileSync(path.join(dir, '33333333-4444-4555-8666-777777777777.recovery'), '{"format":"pixelphant-recovery"');
+    const { app, win } = await launch(info.project.name, userData);
+    await win.setViewportSize({ width: 1280, height: 800 });
+    await expect(win.getByTestId('recover-dialog')).toBeVisible();
+    await win.waitForFunction((t) => document.documentElement.dataset.theme === t, theme);
+    shots.push(await win.screenshot());
+    await win.getByRole('button', { name: 'Decide later' }).click();
+    shots.push(await win.screenshot());
+    await win.getByTestId('recovery-list').locator('li').first().getByRole('button', { name: 'Discard' }).click();
+    await expect(win.getByTestId('discard-recovery-dialog')).toBeVisible();
+    shots.push(await win.screenshot());
+    for (const [i, name] of ['recover', 'recover-start', 'recover-discard'].entries()) writeFileSync(path.join(SCREENS, `${theme}-${name}.png`), shots[shots.length - 3 + i]);
+    await app.close();
+  }
+  const { app, win } = await launch(info.project.name);
+  const sheet = await win.evaluate(
+    async ({ images, columns }) => {
+      const W = 320;
+      const H = 200;
+      const c = document.createElement('canvas');
+      c.width = W * columns;
+      c.height = H * (images.length / columns);
+      const g = c.getContext('2d')!;
+      for (const [i, src] of images.entries()) {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        g.drawImage(img, (i % columns) * W, Math.floor(i / columns) * H, W, H);
+      }
+      return c.toDataURL('image/png');
+    },
+    { images: shots.map((s) => `data:image/png;base64,${s.toString('base64')}`), columns: 3 },
+  );
+  writeFileSync(path.join(SCREENS, 'recover-sheet.png'), Buffer.from(sheet.split(',')[1], 'base64'));
+  expect(shots.length).toBe(themes.length * 3);
   await app.close();
 });

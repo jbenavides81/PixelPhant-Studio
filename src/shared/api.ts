@@ -11,6 +11,8 @@ export interface AppInfo {
   trial: boolean;
   /** Set when settings.json couldn't be used as it was. */
   settingsNotice: string | null;
+  /** Whole-app tests only: autosave every this many seconds instead of the setting. */
+  autosaveSeconds: number | null;
 }
 
 /** What Electron reports about the graphics card (About, and the AMD checks). */
@@ -49,6 +51,13 @@ export interface SaveProjectRequest {
   saveAs: boolean;
 }
 
+/** A recovery copy left by a crash or forced close, shown on Start and when the app opens. */
+export type RecoveryItem =
+  | { id: string; ok: true; name: string; projectPath: string | null; savedAt: string; clips: number; media: number }
+  | { id: string; ok: false; message: string; savedAt: string };
+
+export type ReadRecoveryResult = { ok: true; projectPath: string | null; project: Project } | { ok: false; message: string };
+
 export type MenuCommand =
   | 'new-project'
   | 'open-project'
@@ -79,6 +88,15 @@ export interface PixelPhantApi {
   removeRecent(path: string): Promise<RecentProject[]>;
   clearRecent(): Promise<RecentProject[]>;
   onMenu(listener: (command: MenuCommand) => void): () => void;
+
+  // ---- autosave and recovery (the Custodian) ----
+  /** Writes the recovery copy for an open project. False: it couldn't be written. */
+  writeRecovery(id: string, projectPath: string | null, project: Project): Promise<boolean>;
+  /** Removes a recovery copy (after saving, or when the changes are discarded). */
+  discardRecovery(id: string): Promise<RecoveryItem[]>;
+  /** Recovery copies left from before this launch, newest first. */
+  listRecovery(): Promise<RecoveryItem[]>;
+  readRecovery(id: string): Promise<ReadRecoveryResult>;
 
   // ---- media files (read only) ----
   /** File > Import: the media files chosen, or none. */

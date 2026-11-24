@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { MenuCommand, PixelPhantApi, SaveProjectRequest, SettingsChange } from '../shared/api';
+import type { Project } from '../shared/project';
 
 // The only things the screens can ask the rest of the app to do.
 const api: PixelPhantApi = {
@@ -23,6 +24,10 @@ const api: PixelPhantApi = {
       ipcRenderer.removeListener('menu', handler);
     };
   },
+  writeRecovery: (id: string, projectPath: string | null, project: Project) => ipcRenderer.invoke('recovery:write', id, projectPath, project),
+  discardRecovery: (id: string) => ipcRenderer.invoke('recovery:discard', id),
+  listRecovery: () => ipcRenderer.invoke('recovery:list'),
+  readRecovery: (id: string) => ipcRenderer.invoke('recovery:read', id),
   chooseMedia: () => ipcRenderer.invoke('media:choose'),
   chooseReplacement: (missingName: string, startFolder: string) => ipcRenderer.invoke('media:choose-replacement', missingName, startFolder),
   fileFacts: (paths: string[]) => ipcRenderer.invoke('media:facts', paths),
