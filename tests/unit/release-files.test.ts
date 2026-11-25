@@ -1,5 +1,5 @@
 // The files that ship with the app: notices, icon and the installer settings.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PATHS } from '../../src/renderer/src/components/iconPaths';
@@ -21,9 +21,31 @@ describe('third-party notices', () => {
     expect(text).not.toMatch(/Licence: A?GPL/);
   });
 
-  it('every package the screens import is listed', () => {
-    const names = (SHIPPED as { name: string }[]).map((s) => s.name);
-    for (const dep of ['react', 'react-dom', 'zod', 'mediabunny', 'inter-ui', 'electron']) expect(names).toContain(dep);
+  it('lists every package that ships: what the app imports, and what those packages need', () => {
+    // Every package named in the app's code (imports, and the font files the styles point at).
+    const files = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? files(path.join(dir, d.name)) : [path.join(dir, d.name)]));
+    const used = new Set<string>();
+    for (const f of files(path.join(ROOT, 'src'))) {
+      const text = readFileSync(f, 'utf8');
+      for (const m of text.matchAll(/(?:from|import)\s*\(?\s*'([^'.][^']*)'/g)) {
+        if (m[1].startsWith('node:')) continue;
+        used.add(m[1].startsWith('@') ? m[1].split('/').slice(0, 2).join('/') : m[1].split('/')[0]);
+      }
+      for (const m of text.matchAll(/node_modules\/((?:@[^/]+\/)?[^/']+)/g)) used.add(m[1]);
+    }
+    // And what those packages need when they run.
+    const all = new Set<string>();
+    const visit = (name: string) => {
+      if (all.has(name)) return;
+      all.add(name);
+      const deps = JSON.parse(readFileSync(path.join(ROOT, 'node_modules', name, 'package.json'), 'utf8')).dependencies ?? {};
+      // @types packages are type descriptions for TypeScript, with no code: nothing of them ships.
+      for (const d of Object.keys(deps)) if (name !== 'electron' && !d.startsWith('@types/')) visit(d);
+    };
+    for (const name of used) visit(name);
+    expect([...used].sort()).toEqual(['electron', 'inter-ui', 'mediabunny', 'react', 'react-dom', 'zod']);
+    expect([...all].sort()).toEqual((SHIPPED as { name: string }[]).map((s) => s.name).sort());
   });
 });
 

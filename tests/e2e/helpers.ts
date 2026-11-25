@@ -27,7 +27,7 @@ export function tempDir(): string {
  * Starts PixelPhantΩ Studio with its own throwaway data folder. The window opens on the
  * left-most monitor without taking keyboard focus, and the real mouse passes through it.
  */
-export async function launch(project: string, userData?: string, extraEnv: Record<string, string> = {}): Promise<Running> {
+export async function launch(project: string, userData?: string, extraEnv: Record<string, string> = {}, exe?: string): Promise<Running> {
   const data = userData ?? tempDir();
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
@@ -37,7 +37,8 @@ export async function launch(project: string, userData?: string, extraEnv: Recor
   // Always last: a test run never uses the real or trial data folders.
   env.PIXELPHANT_USER_DATA = data;
   env.PIXELPHANT_TEST_WINDOW = 'left';
-  const app = project === 'packaged' ? await electron.launch({ executablePath: PACKAGED_EXE, env }) : await electron.launch({ args: [ROOT], env });
+  // "installer" runs the app the installer test just installed, given as `exe`.
+  const app = exe ? await electron.launch({ executablePath: exe, env }) : project === 'packaged' ? await electron.launch({ executablePath: PACKAGED_EXE, env }) : await electron.launch({ args: [ROOT], env });
   const win = await app.firstWindow();
   await win.waitForSelector('.pp-nav');
   return { app, win, userData: data };

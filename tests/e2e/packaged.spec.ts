@@ -48,6 +48,9 @@ test('the installed files: no FFmpeg of our own, and the notices and licence shi
   expect(files.filter((f) => f.includes('ffmpeg') || f.includes('avcodec') || f.includes('avformat'))).toEqual(['ffmpeg.dll']);
   expect(files).toContain(path.join('resources', 'third-party-notices.md'));
   expect(files).toContain(path.join('resources', 'license'));
+  // Chromium's and Electron's own notices, which THIRD-PARTY-NOTICES.md points to.
+  expect(files).toContain('licenses.chromium.html');
+  expect(files).toContain('license.electron.txt');
   expect(files).toContain(path.join('resources', 'app.asar'));
   // No node_modules or source maps outside the app archive.
   expect(files.filter((f) => f.includes('node_modules') || f.endsWith('.map'))).toEqual([]);

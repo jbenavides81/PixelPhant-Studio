@@ -6,31 +6,153 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Status:** version 0.7.0, stop 1e of Phase 1. You can:
+**Version 1.0.0:** the cut editor. Bring in your footage, cut it on a timeline, set levels and fades, and export an MP4. Titles, transitions and more tracks come next; see [docs/Roadmap.md](docs/Roadmap.md).
 
-- create, save and open projects, and choose their size and frame rate;
-- import video, sound and pictures by Import media (Ctrl+I), by dragging them in from Windows' File Explorer, or from the built-in **Explorer** tab, which shows your folders and previews a file before you add it;
-- see each file's thumbnail or waveform, length, size, frame rate and format in **Project media**, with missing files shown as offline and **Find file** to link them again;
-- cut on the **timeline**: one video track and one sound track. Drag clips onto it from Project media, the Explorer tab or File Explorer; move them, trim either end, split, delete, and delete while closing the gap. A video's own sound comes with it, linked, and can be unlinked. Dropping a clip onto another never covers it: the later clips move along to make room. Snapping, zoom, and undo and redo for every edit. The ruler shows short times (`0:05`, `1:30`, and frames like `15f` when zoomed in). Drag the bar above the timeline to make it taller: the tracks grow with it, and the height is remembered;
-- set levels and fades: the **Mixer** tab has a fader, a meter, mute and solo for the sound track, and a master fader. Each sound clip has a level line you drag up or down, each clip has fade handles on its top corners (pictures fade from and to black), and the clip menu (right-click) chooses a fade's shape (smooth, linear, fast or slow) and can **Normalize** a clip so its loudest point is at −1 dB. The export will use the same mix;
-- edit a video's picture and its sound apart: a fade handle changes only the clip you grab (hold **Alt** to change both), and **Match fades** in the clip menu copies them across. Hold **Alt** while dragging a clip's edge to trim just that clip, so the sound starts before its picture (a J-cut) or carries on after it (an L-cut); where another clip touches the edge, Alt-dragging moves the cut between them. Alt+[ and Alt+] do the same by keyboard. The picture and its sound stay linked and in sync, and a small mark shows where one runs past the other;
-- preview the timeline or any one file: play and pause (Space), J/K/L to shuttle backwards, pause and forwards, the arrow keys to step one frame, Home and End, and a timecode. The timeline plays from clip to clip with no gap. A volume slider and a mute button change only what you hear while editing, never the project or the export, and are remembered;
-- **export** the timeline as an MP4 video (File > Export, Ctrl+E, or the Export button): H.264 video and AAC sound, the same size and frame rate as the project or 1080p at 30 or 60 frames a second, or 4K at 30. Where the graphics card can make HEVC, a smaller 4K HEVC file is offered too. The file looks and sounds like the preview: the same frames, fades and mix. A progress bar shows the time left, and Cancel stops it. The file is written as `<name>.mp4.partial` until it's finished, so a cancelled or failed export leaves nothing behind, and a file that's already there is replaced only after asking. On the build PC, 10 minutes of 1080p30 exports in about 2 minutes, and 4K at about 1.5 times real time;
-- count on **autosave**: while a project has changes you haven't saved, a recovery copy is written about every minute (Settings, Autosave and cache) and straight away after a big edit, such as adding media. It goes in the app's data folder, never over or next to your project. Saving removes it, and so does choosing not to keep the changes. If the app crashes or is forced to close, the next launch offers to **Recover** your work, showing when the copy was saved. **Decide later** keeps the copies on the Start screen until you recover or discard them. Closing the window, closing the project or opening another one with unsaved changes asks first.
+## What it does
 
-Everything you can do by dragging, you can also do with the keyboard. **Help > Keyboard shortcuts** (F1) lists every shortcut. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
+### Projects
 
-**AMD:** video is decoded and encoded on the graphics card where it can be; on the build PC (Ryzen 9 5900X, Radeon RX 7900 XTX) that's H.264, HEVC, VP9 and AV1 decoding and H.264 and HEVC encoding. About shows what your PC uses. Other graphics cards, and PCs without one, work too.
+- **New project** asks for the size and frame rate: 720p, 1080p, 4K or vertical (1080 × 1920), at 24, 25, 29.97, 30 or 60 frames a second. You can change them later in the editor.
+- **Save** (Ctrl+S), **Save as** (Ctrl+Shift+S) and **Open** (Ctrl+O). Projects are `.pphant` files.
+- The Start screen lists your **recent projects**. Settings can clear the list or turn it off.
+
+### Media
+
+- **Import media** (Ctrl+I), or drag files in from Windows' File Explorer.
+- Or use the built-in **Explorer** tab, which shows your folders and previews a file before you add it.
+- **Project media** shows each file's thumbnail or waveform, length, size, frame rate and format.
+- **Video:** MP4, MOV, M4V, WebM and MKV, with H.264, HEVC (including 10-bit), VP9 or AV1, up to 4K.
+- **Sound:** WAV, MP3, M4A and AAC, Ogg, Opus and FLAC.
+- **Pictures:** PNG, JPEG, WebP, GIF and BMP.
+- Formats it can't play yet, such as ProRes, get a plain message naming the format.
+- Damaged files get a plain message too, and the app keeps working.
+- If a file is moved or deleted, it shows as **offline**, and **Find file** links it again. A clip is never dropped silently.
+
+### The timeline
+
+- One video track and one sound track.
+- Drag clips onto it from Project media, the Explorer tab or File Explorer. A video's own sound comes with it, linked; you can unlink it.
+- Move clips, trim either end, split (S), delete, and delete while closing the gap.
+- Dropping a clip onto another never covers it: the later clips move along to make room. Every drag shows where it will land before you let go.
+- Snapping and zoom.
+- Undo and redo for every edit, up to 200 steps.
+- The ruler shows short times, such as `0:05`, `1:30`, and `15f` (frames) when zoomed in.
+- Drag the bar above the timeline to make it taller. The tracks grow with it, and the height is remembered.
+- Clips of 29.97, 30 and 60 frames a second mix in one project: each frame of the timeline shows the source frame closest to it.
+
+### Levels and fades
+
+- **The Mixer tab:**
+  - a fader, a meter, mute and solo for the sound track;
+  - a master fader.
+- **Each sound clip** has a level line you drag up or down.
+- **Each clip** has fade handles on its top corners. Pictures fade from and to black.
+- **The clip menu** (right-click):
+  - chooses a fade's shape: smooth, linear, fast or slow;
+  - can **Normalize** a clip, so its loudest point is at −1 dB.
+
+### Picture and sound apart
+
+- A fade handle changes only the clip you grab. Hold **Alt** to change both the picture and its sound.
+- **Match fades** in the clip menu copies the fades across.
+- Hold **Alt** while dragging a clip's edge to trim just that clip. The sound can then start before its picture (a J-cut) or carry on after it (an L-cut).
+- Where another clip touches the edge, Alt-dragging moves the cut between them.
+- Alt+[ and Alt+] do the same by keyboard.
+- The picture and its sound stay linked and in sync, and a small mark shows where one runs past the other.
+
+### Preview
+
+- Play the timeline, or any one file.
+- **Keys:**
+  - Space plays and pauses;
+  - J, K and L shuttle backwards, pause and forwards;
+  - the arrow keys step one frame;
+  - Home and End go to the start and the end.
+- A timecode shows where you are. The timeline plays from clip to clip with no gap.
+- A volume slider and a mute button change only what you hear while editing, never the project or the export.
+
+### Export
+
+- **File > Export** (Ctrl+E), or the **Export…** button, makes an MP4 file with H.264 video and AAC sound.
+- **Presets:**
+  - the project's own size and frame rate;
+  - 1080p at 30 or 60 frames a second;
+  - 4K at 30.
+  - Where the graphics card can make HEVC, a smaller 4K HEVC file is offered too.
+- The file looks and sounds like the preview: the same frames, fades and mix.
+- A progress bar shows the time left, and **Cancel** stops it.
+- The file is written as `<name>.mp4.partial` until it's finished, so a cancelled or failed export leaves nothing behind.
+- A file that's already there is replaced only after asking, and a file the project uses is never replaced.
+- On the build PC, 10 minutes of 1080p30 exports in about 2 minutes, and 4K at about 1.5 times real time.
+
+### Autosave and recovery
+
+- While a project has changes you haven't saved, a recovery copy is written about every minute (Settings, **Autosave and cache**), and straight away after a big edit such as adding media.
+- The copy goes in the app's data folder, never over or next to your project. Saving removes it, and so does choosing not to keep the changes.
+- If the app crashes or is forced to close, the next launch offers to **Recover** your work, showing when the copy was saved.
+- **Decide later** keeps the copies on the Start screen until you recover or discard them.
+- Closing the window, closing the project or opening another one with unsaved changes asks first.
+
+### Settings, keyboard and themes
+
+- **Themes:** BC6's seven themes (Graphite, Void, Signal, Eclipse, Neon District, Mask and Emergence), Megalopolis, High Contrast, and Match system. Each passes a contrast test.
+- **Three text sizes.**
+- Everything you can do by dragging, you can also do with the keyboard. **Help > Keyboard shortcuts** (F1) lists every shortcut.
+- **About** shows the version, the licence, the third-party notices, and whether this PC decodes and encodes video on its graphics card.
+
+**AMD:** video is decoded and encoded on the graphics card where it can be. On the build PC (Ryzen 9 5900X, Radeon RX 7900 XTX) that's:
+- decoding H.264, HEVC, VP9 and AV1;
+- encoding H.264 and HEVC.
+
+Other graphics cards, and PCs without one, work too.
+
+## Installing
+
+1. Run `PixelPhant-Studio-Setup-1.0.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
+3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
+4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.
+
+You need Windows 10 or 11, 64-bit. A graphics card makes 4K editing and exporting much faster, but isn't required.
+
+## Uninstalling
+
+Open Windows **Settings > Apps > Installed apps**, find **PixelPhantΩ Studio**, and choose **Uninstall**.
+
+- **Your projects and footage are never touched.** They stay wherever you saved them.
+- **Your settings, cache and recovery copies are kept too**, in case you install it again. They're in `%APPDATA%\PixelPhant Studio`. To remove them as well, delete that folder after uninstalling.
+
+## Where things are kept
+
+| What | Where |
+|---|---|
+| The app | `%LOCALAPPDATA%\Programs\PixelPhant Studio` (or the folder you chose) |
+| Settings | `%APPDATA%\PixelPhant Studio\settings.json` |
+| Recovery copies | `%APPDATA%\PixelPhant Studio\Recovery` |
+| Thumbnails and waveforms | `%APPDATA%\PixelPhant Studio\Cache` (5 GB by default; **Clear cache** in Settings) |
+| Trial mode's data | `%APPDATA%\PixelPhant Studio Trial` |
+| Projects and exports | Wherever you save them |
+
+A project never depends on the cache: clearing it only means thumbnails and waveforms are made again.
+
+## If something goes wrong
+
+- **A clip shows as offline.** Its file was moved, renamed or deleted. Choose **Find file** in Project media to link it again. Exporting waits until every file on the timeline is found.
+- **A file won't import.** The message names the reason, such as a damaged file or a format it can't play yet (ProRes, for example). Converting the file to H.264 MP4 in another program works.
+- **The app closed unexpectedly.** Start it again and choose **Recover**.
+- **Playback stutters on 4K.** Check About: if the graphics card isn't used for video, updating its driver usually helps.
 
 ## How it works
 
-PixelPhantΩ Studio is an Electron app (React and TypeScript). Video is decoded and encoded by WebCodecs, which is built into Electron and uses your graphics card where it can. [Mediabunny](https://github.com/Vanilagy/mediabunny) reads and writes the video files. There is no separate FFmpeg program; the reasons and the measurements are in [docs/Phase0_Plan.md](docs/Phase0_Plan.md).
+PixelPhantΩ Studio is an Electron app (React and TypeScript).
 
-Projects are `.pphant` files: readable JSON, with times on the timeline counted in whole frames so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
-
-The timeline's edits are plain functions in `src/shared/timeline.ts`, and levels and fades are in `src/shared/mix.ts`, each tested on its own along with its undo. The sound is mixed by Chromium's built-in sound engine (the Web Audio API): each clip's level and fades, then its track's fader, then the master. The export uses the same mixing code, rendered offline, and draws each picture with the same code as the preview, so the file looks and sounds like it. WebCodecs encodes the video on the graphics card where it can (or on the processor), and Mediabunny writes the MP4 in pieces that the main process saves to disk. Project files are format version 2; version 1 projects still open. Undo keeps up to 200 steps. Each frame of the timeline shows the source frame closest to it, so 29.97, 30 and 60 fps clips mix in one project.
-
-Media files are only ever read. The app's main process opens them read-only and hands the window the pieces it asks for, so a 20 GB file is never loaded whole. Thumbnails and waveforms are kept in a cache (`%APPDATA%\PixelPhant Studio\Cache`, 5 GB by default) that can be cleared in Settings.
+- **Video** is decoded and encoded by WebCodecs, which is built into Electron and uses your graphics card where it can. [Mediabunny](https://github.com/Vanilagy/mediabunny) reads and writes the video files.
+- **No FFmpeg.** There's no separate FFmpeg program; the reasons and the measurements are in [docs/Phase0_Plan.md](docs/Phase0_Plan.md).
+- **Projects** are readable JSON, format version 2 (version 1 projects still open). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
+- **Edits** are plain functions in `src/shared/timeline.ts`, and levels and fades are in `src/shared/mix.ts`. Each is tested on its own, along with its undo.
+- **Sound** is mixed by Chromium's built-in sound engine (the Web Audio API): each clip's level and fades, then its track's fader, then the master.
+- **The export** uses the same mixing code, rendered offline, and draws each picture with the same code as the preview. WebCodecs encodes the video, and Mediabunny writes the MP4 in pieces that the app saves to disk.
+- **Media files are only ever read.** The app's main process opens them read-only and hands the window only the pieces it asks for, so a 20 GB file is never loaded whole.
 
 ## Running it from source
 
@@ -57,25 +179,30 @@ npm run trial:reset
 | Command | What it does |
 |---|---|
 | `npm run typecheck` | TypeScript, with no errors allowed |
-| `npm test` | Unit tests, including the style rules and every theme's contrast |
+| `npm test` | Unit tests, including the style rules, every theme's contrast, and that the notices list everything that ships |
 | `npm run fixtures` | Makes the test media in `tests/fixtures/out` (generated, never real footage), then reads back every frame to check it |
 | `npm run e2e` | Builds the app and runs the whole-app tests |
 | `npm run e2e:packaged` | Builds the installed version and runs every whole-app test on it |
+| `npm run e2e:installer` | Builds the installer, installs the app for this Windows user into a throwaway folder, starts it (also in trial mode), then uninstalls it and checks your projects and the app's data are still there. It doesn't run if PixelPhantΩ Studio is already installed. |
 | `npm run icons` | Draws the app icon (`build/`) and its contact sheet (`docs/icon-sheet.png`) |
 | `npm run notices` | Rewrites `THIRD-PARTY-NOTICES.md` from the installed packages |
-| `npm run dist` | Builds the installer in `release/` |
 
 Test windows open on the left-most monitor and never take keyboard focus, so you can keep working while they run.
 
-## Installing
+## Building the installer
 
-`npm run dist` makes `release/PixelPhant-Studio-Setup-<version>.exe`. The installer isn't signed yet, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**, if you trust where the file came from.
+```bash
+npm run dist
+```
 
-Settings, the cache and recovery copies (in its `Recovery` folder) live in `%APPDATA%\PixelPhant Studio`. Uninstalling the app never deletes your projects.
+This makes `release/PixelPhant-Studio-Setup-<version>.exe`. The file name has no spaces and no Ω, so it uploads cleanly to GitHub.
 
 ## How it's built
 
-The BC6 way: a plan first, then small stops, each tested and reviewed before it's committed. Start with [docs/PixelPhant_Claude_Code_Prompt.md](docs/PixelPhant_Claude_Code_Prompt.md), [docs/PixelPhant_Video_Master_Outline.md](docs/PixelPhant_Video_Master_Outline.md) and [docs/Roadmap.md](docs/Roadmap.md). Manual test scripts are in [docs/manual-tests](docs/manual-tests).
+The BC6 way: a plan first, then small stops, each tested and reviewed before it's committed.
+
+- Start with [docs/PixelPhant_Claude_Code_Prompt.md](docs/PixelPhant_Claude_Code_Prompt.md), [docs/PixelPhant_Video_Master_Outline.md](docs/PixelPhant_Video_Master_Outline.md) and [docs/Roadmap.md](docs/Roadmap.md).
+- Manual test scripts are in [docs/manual-tests](docs/manual-tests). [v1-full.md](docs/manual-tests/v1-full.md) covers all of version 1.0 on the installed app.
 
 ## Licence
 

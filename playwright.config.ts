@@ -14,7 +14,9 @@ export default defineConfig({
   globalSetup: './tests/e2e/cleanup.ts',
   globalTeardown: './tests/e2e/cleanup.ts',
   projects: [
-    { name: 'dev', testIgnore: /packaged\.spec\.ts/ },
-    { name: 'packaged' },
+    { name: 'dev', testIgnore: /(packaged|installer)\.spec\.ts/ },
+    { name: 'packaged', testIgnore: /installer\.spec\.ts/ },
+    // The real installer: installs, starts and uninstalls the app (npm run e2e:installer).
+    { name: 'installer', testMatch: /installer\.spec\.ts/ },
   ],
 });
