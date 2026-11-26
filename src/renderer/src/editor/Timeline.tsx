@@ -17,21 +17,29 @@ import {
   mediaFrames,
   moveClips,
   placementLength,
+  placementLocked,
+  editable,
   rippleDelete,
   rollEdit,
   rollRange,
   splitClips,
   timelineEnd,
+  trackShiftFor,
   trimClip,
   trimRange,
   touchingClip,
+  tracksFor,
   unlinkClips,
   withLinked,
   type Clip,
   type Edge,
   type Track,
+  type TrackKind,
 } from '../../../shared/timeline';
+import { addTrack, isLocked, moveTrack, removeTrack, renameTrack, setTrackOptions, trackName, trackNumber, tracksOf, TRACK_NAME_MAX } from '../../../shared/tracks';
+import { MAX_TRACKS } from '../../../shared/project';
 import {
+  setTrackMix,
   dbText,
   FADE_SHAPES,
   fadeCurve,
@@ -47,14 +55,15 @@ import {
   type FadeShape,
 } from '../../../shared/mix';
 import type { Update } from '../App';
-import { Icon } from '../components/Icon';
+import { Icon, type IconName } from '../components/Icon';
 import { measurePeak } from '../media/measure';
 import { rulerLabel, rulerSteps } from '../../../shared/ruler';
 import { carriesFiles, carriesMedia, dragging, droppedMedia, droppedPaths } from './drag';
 import type { MediaView } from './useProjectMedia';
 
-// The timeline (Conduit): one video track and one audio track. Everything is done by dragging,
-// and everything has a keyboard way too (see Keyboard shortcuts).
+// The timeline (Conduit): up to 10 picture tracks and 10 sound tracks (docs/Plan_Phase2.md). The
+// top picture track is drawn over the ones below. Everything is done by dragging, and everything
+// has a keyboard way too (see Keyboard shortcuts).
 
 const SNAP_PX = 10;
 const EDGE_PX = 8;
@@ -73,7 +82,21 @@ export interface TimelineControls {
 }
 
 type Drag =
-  | { kind: 'move'; ids: Set<string>; startX: number; delta: number; result: Project; landed: number; snap: number | null; active: boolean; clicked: string; additive: boolean }
+  | {
+      kind: 'move';
+      ids: Set<string>;
+      startX: number;
+      startY: number;
+      delta: number;
+      /** How many tracks up (+) or down the clips move, among their own kind. */
+      tracks: number;
+      result: Project;
+      landed: number;
+      snap: number | null;
+      active: boolean;
+      clicked: string;
+      additive: boolean;
+    }
   | {
       kind: 'trim';
       id: string;
@@ -100,10 +123,21 @@ interface ClipMenu {
   y: number;
 }
 
+/** The track menu (right-click, or the Menu key on a track's header). */
+interface TrackMenu {
+  id: string;
+  x: number;
+  y: number;
+}
+
 interface DropMark {
   frame: number;
   length: number | null;
   snap: number | null;
+  /** The number of the tracks it goes on (picture and sound track 2, say). */
+  track: number;
+  /** The kinds of track it goes on, when known. */
+  kinds: TrackKind[];
 }
 
 export function Timeline({
@@ -138,7 +172,8 @@ export function Timeline({
   onShortcuts: () => void;
   /** Called on any use of the timeline: the preview switches to it. */
   onActivate: () => void;
-  onDropPaths: (paths: string[], frame: number) => void;
+  /** Files dropped on the timeline, at a frame, on the tracks with this number. */
+  onDropPaths: (paths: string[], frame: number, track: number) => void;
   onMessage: (text: string) => void;
   /** True when the timeline has been made taller: the tracks grow to fill it. */
   grow?: boolean;
@@ -149,13 +184,16 @@ export function Timeline({
   const [drag, setDrag] = useState<Drag | null>(null);
   const [drop, setDrop] = useState<DropMark | null>(null);
   const [menu, setMenu] = useState<ClipMenu | null>(null);
-  const [view, setView] = useState({ left: 0, width: 800, height: 0 });
+  const [trackMenu, setTrackMenu] = useState<TrackMenu | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [view, setView] = useState({ left: 0, top: 0, width: 800, height: 0, bar: 0 });
   const scroller = useRef<HTMLDivElement>(null);
+  const headsList = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const dragRef = useRef<Drag | null>(null);
   dragRef.current = drag;
-  const menuRef = useRef<ClipMenu | null>(null);
-  menuRef.current = menu;
+  const menuRef = useRef<ClipMenu | TrackMenu | null>(null);
+  menuRef.current = menu ?? trackMenu;
   const projectRef = useRef(project);
   projectRef.current = project;
   const visibleRef = useRef(visible);
@@ -165,13 +203,14 @@ export function Timeline({
   const end = timelineEnd(project);
   // A taller timeline makes the tracks taller, up to twice their size (docs/Plan_TimelineLayout.md).
   // Only when it has a set height: at its usual height, the tracks decide the timeline's height.
-  const sizes = trackSizes(grow ? view.height : 0);
-  const trackSpan = (t: Track) => spanOf(t, sizes);
+  const sizes = trackSizes(grow ? view.height : 0, project);
+  const rows = trackRows(project, sizes);
+  const tracksHeight = rows.reduce((h, r) => h + r.height, 0);
   const playhead = controls.frame;
 
   // Clips taken off the timeline (by undo, say) drop out of the selection.
   const live = useMemo(() => new Set([...selected].filter((id) => findClip(project, id))), [selected, project]);
-  const shownSelection = useMemo(() => withLinked(project, live), [project, live]);
+  const shownSelection = useMemo(() => new Set([...withLinked(project, live)].filter((id) => !isLocked(project, id))), [project, live]);
 
   // ---- geometry ----
 
@@ -183,14 +222,21 @@ export function Timeline({
     [zoom],
   );
 
+  const measureView = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return;
+    // The track headers scroll up and down with the tracks.
+    if (headsList.current) headsList.current.scrollTop = el.scrollTop;
+    setView({ left: el.scrollLeft, top: el.scrollTop, width: el.clientWidth, height: el.clientHeight, bar: el.offsetHeight - el.clientHeight });
+  }, []);
+
   useLayoutEffect(() => {
     const el = scroller.current!;
-    const measure = () => setView({ left: el.scrollLeft, width: el.clientWidth, height: el.clientHeight });
-    measure();
-    const ro = new ResizeObserver(measure);
+    measureView();
+    const ro = new ResizeObserver(measureView);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [measureView]);
 
   /** Zooms, keeping the frame under `anchorX` (pixels from the scroller's left) in place. */
   const zoomTo = useCallback(
@@ -318,10 +364,83 @@ export function Timeline({
 
   const insertSelectedMedia = useCallback(() => {
     if (!selectedMediaId) return onMessage('Select a file in Project media first, then press Insert.');
+    if (placementLocked(project, [selectedMediaId], 1)) return onMessage('Track 1 is locked, so nothing can be added to it.');
     const r = insertMedia(project, [selectedMediaId], playhead);
     edit(() => r.project);
     setSelected(new Set(r.clipIds));
   }, [selectedMediaId, project, playhead, edit, onMessage]);
+
+  /**
+   * Alt+Up and Alt+Down: the selected clips to the track above or below. A picture goes up a
+   * layer, and its sound to the sound track with the same number; sound alone moves as it looks.
+   */
+  const nudgeTrack = useCallback(
+    (up: boolean) => {
+      if (live.size === 0) return onMessage('Select the clips to move first.');
+      const hasPicture = [...withLinked(project, live)].some((id) => findClip(project, id)?.track.kind === 'video');
+      const by = hasPicture === up ? 1 : -1;
+      const shift = trackShiftFor(project, live, by);
+      if (shift === 0) return onMessage(`The clips can't move ${up ? 'up' : 'down'} a track: there's no track there, or it's locked.`);
+      const r = moveClips(project, live, 0, shift);
+      if (r.moved) edit(() => r.project);
+    },
+    [live, project, edit, onMessage],
+  );
+
+  // ---- tracks ----
+
+  const kindWord = (kind: TrackKind) => (kind === 'video' ? 'video' : 'sound');
+
+  const addTrackOf = useCallback(
+    (kind: TrackKind) => {
+      const r = addTrack(project, kind);
+      if (!r) return onMessage(`There can be up to ${MAX_TRACKS} ${kindWord(kind)} tracks.`);
+      edit(() => r.project);
+      onMessage(`Added ${trackName(r.project, r.project.tracks.find((t) => t.id === r.id)!)}.`);
+    },
+    [project, edit, onMessage],
+  );
+
+  const removeTrackById = useCallback(
+    (id: string) => {
+      const t = project.tracks.find((x) => x.id === id);
+      if (!t) return;
+      if (tracksOf(project, t.kind).length <= 1) return onMessage('There has to be at least one video track and one sound track.');
+      const name = trackName(project, t);
+      const n = t.clips.length;
+      edit((p) => removeTrack(p, id));
+      setSelected(new Set());
+      onMessage(`Removed ${name}${n ? ` and its ${n === 1 ? 'clip' : `${n} clips`}` : ''}. Press Ctrl+Z to undo.`);
+    },
+    [project, edit, onMessage],
+  );
+
+  const moveTrackBy = useCallback(
+    (id: string, up: boolean) => {
+      const t = project.tracks.find((x) => x.id === id);
+      if (!t) return;
+      // Picture tracks are shown from the top layer down, sound tracks from 1 down.
+      const next = moveTrack(project, id, (t.kind === 'video') === up ? 1 : -1);
+      if (next === project) return onMessage(`${trackName(project, t)} can't move ${up ? 'up' : 'down'} any further.`);
+      edit(() => next);
+      onMessage(`${trackName(next, next.tracks.find((x) => x.id === id)!)} moved ${up ? 'up' : 'down'}.`);
+    },
+    [project, edit, onMessage],
+  );
+
+  const toggleTrack = useCallback(
+    (id: string, what: 'lock' | 'hidden' | 'mute' | 'solo') => {
+      const t = project.tracks.find((x) => x.id === id);
+      if (!t) return;
+      if (what === 'lock') {
+        edit((p) => setTrackOptions(p, id, { lock: !t.lock }));
+        // Clips on a locked track can't stay selected.
+        if (!t.lock) setSelected((s) => new Set([...s].filter((c) => !t.clips.some((x) => x.id === c))));
+      } else if (what === 'hidden') edit((p) => setTrackOptions(p, id, { hidden: !t.hidden }));
+      else update((p) => setTrackMix(p, id, what === 'mute' ? { mute: !t.mute } : { solo: !t.solo }));
+    },
+    [project, edit, update],
+  );
 
   /** The clips that level and fade keys work on: the selection, or the clips at the playhead. */
   const levelTargets = useCallback((): string[] => selectionOrUnderPlayhead(), [selectionOrUnderPlayhead]);
@@ -410,9 +529,15 @@ export function Timeline({
     else if (e.code === 'BracketRight' && !e.shiftKey && !e.ctrlKey && !e.metaKey) trimToPlayhead('end', e.altKey);
     else if (e.ctrlKey && !e.altKey && (k === 'ArrowUp' || k === 'ArrowDown')) nudgeLevel(k === 'ArrowUp' ? 1 : -1);
     else if (e.altKey && !e.ctrlKey && (k === 'ArrowLeft' || k === 'ArrowRight')) nudge((k === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1));
-    else if (e.ctrlKey && !e.altKey && (k === 'a' || k === 'A')) {
+    else if (e.altKey && !e.ctrlKey && !e.shiftKey && (k === 'ArrowUp' || k === 'ArrowDown')) {
+      // On a track's header, the track itself moves; anywhere else, the selected clips.
+      const head = t.closest<HTMLElement>('[data-track-head]');
+      if (head) moveTrackBy(head.dataset.trackHead!, k === 'ArrowUp');
+      else nudgeTrack(k === 'ArrowUp');
+    } else if (e.ctrlKey && !e.altKey && (k === 'a' || k === 'A')) {
       onActivate();
-      setSelected(new Set(allClips(projectRef.current).map((c) => c.id)));
+      const p = projectRef.current;
+      setSelected(editable(p, allClips(p).map((c) => c.id)));
     } else if (k === 'Escape' && plain) setSelected(new Set());
     else if (e.ctrlKey && !e.altKey && (k === 'l' || k === 'L')) toggleLink();
     else if ((k === 'n' || k === 'N') && plain) {
@@ -447,6 +572,8 @@ export function Timeline({
     if (e.button !== 0) return;
     e.stopPropagation();
     onActivate();
+    const lockedOn = findClip(project, c.id)?.track;
+    if (lockedOn?.lock) return onMessage(`${trackName(project, lockedOn)} is locked. Unlock it to change its clips.`);
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const fromLeft = e.clientX - box.left;
     const fromRight = box.right - e.clientX;
@@ -473,7 +600,7 @@ export function Timeline({
       ids = new Set([c.id]);
       setSelected(ids);
     }
-    setDrag({ kind: 'move', ids, startX: e.clientX, delta: 0, result: project, landed: c.at, snap: null, active: false, clicked: c.id, additive });
+    setDrag({ kind: 'move', ids, startX: e.clientX, startY: e.clientY, delta: 0, tracks: 0, result: project, landed: c.at, snap: null, active: false, clicked: c.id, additive });
   };
 
   /** Dragging a sound clip's level line up or down. */
@@ -505,7 +632,8 @@ export function Timeline({
     onActivate();
     content.current!.setPointerCapture(e.pointerId);
     const { x, y } = contentPoint(e);
-    if (y < RULER_H) {
+    // The ruler stays at the top while the tracks scroll up and down under it.
+    if (y - (scroller.current?.scrollTop ?? 0) < RULER_H) {
       controls.seek(Math.floor(frameAt(e.clientX)));
       setDrag({ kind: 'scrub' });
       return;
@@ -527,7 +655,7 @@ export function Timeline({
     }
     if (d.kind === 'move') {
       const px = e.clientX - d.startX;
-      if (!d.active && Math.abs(px) < 4) return;
+      if (!d.active && Math.abs(px) < 4 && Math.abs(e.clientY - d.startY) < 4) return;
       const moving = withLinked(project, d.ids);
       const clips = allClips(project).filter((c) => moving.has(c.id));
       const start = Math.min(...clips.map((c) => c.at));
@@ -536,8 +664,13 @@ export function Timeline({
       const s = snapTo([start + delta, stop + delta], moving);
       if (s) delta += s[1];
       delta = Math.max(-start, delta);
-      const r = moveClips(project, moving, delta);
-      setDrag({ ...d, active: true, delta, result: r.project, landed: r.at, snap: s ? s[0] : null });
+      // Over another track of the clicked clip's kind, the clips go to that track (and their
+      // partners to the track with the same number).
+      const clickedTrack = findClip(project, d.clicked)?.track;
+      const row = clickedTrack ? nearestRow(rows, clickedTrack.kind, contentPoint(e).y) : undefined;
+      const tracks = clickedTrack && row ? trackShiftFor(project, moving, row.number - trackNumber(project, clickedTrack)) : 0;
+      const r = moveClips(project, moving, delta, tracks);
+      setDrag({ ...d, active: true, delta, tracks, result: r.project, landed: r.at, snap: s ? s[0] : null });
       return;
     }
     if (d.kind === 'gain') {
@@ -598,9 +731,8 @@ export function Timeline({
       const [x0, x1] = [Math.min(d.x0, d.x1), Math.max(d.x0, d.x1)];
       const [y0, y1] = [Math.min(d.y0, d.y1), Math.max(d.y0, d.y1)];
       const hit = new Set(d.additive ? live : []);
-      for (const t of project.tracks) {
-        const [top, bottom] = trackSpan(t);
-        if (bottom < y0 || top > y1) continue;
+      for (const { track: t, top, height } of rows) {
+        if (top + height < y0 || top > y1 || t.lock) continue;
         for (const c of t.clips) if (c.at * zoom < x1 && clipEnd(c) * zoom > x0) hit.add(c.id);
       }
       setSelected(hit);
@@ -619,18 +751,31 @@ export function Timeline({
     return null;
   };
 
+  /** The number of the tracks a drop at this height goes on: the row under it (track 1 over the ruler). */
+  const dropTrack = (clientY: number): number => {
+    const y = clientY - content.current!.getBoundingClientRect().top;
+    const row = rows.find((r) => y >= r.top && y < r.top + r.height);
+    return row?.number ?? (y >= RULER_H + tracksHeight ? rows.at(-1)?.number ?? 1 : 1);
+  };
+
   const onDragOver = (e: React.DragEvent) => {
     if (!carriesMedia(e) && !carriesFiles(e)) return;
     e.preventDefault();
     e.stopPropagation();
-    e.dataTransfer.dropEffect = 'copy';
     const ids = draggedMedia();
+    const track = dropTrack(e.clientY);
+    if (ids && placementLocked(project, ids, track)) {
+      e.dataTransfer.dropEffect = 'none';
+      setDrop(null);
+      return;
+    }
+    e.dataTransfer.dropEffect = 'copy';
     const length = ids ? placementLength(project, ids) : null;
     let frame = Math.round(frameAt(e.clientX));
     const s = snapTo(length ? [frame, frame + length] : [frame], new Set());
     if (s) frame += s[1];
-    const at = ids ? insertMedia(project, ids, frame).at : landingFrame(project, frame);
-    setDrop({ frame: at, length, snap: s ? s[0] : null });
+    const at = ids ? insertMedia(project, ids, frame, track).at : landingFrame(project, frame);
+    setDrop({ frame: at, length, snap: s ? s[0] : null, track, kinds: ids ? [...tracksFor(project, ids)] : ['video', 'audio'] });
   };
 
   const onDrop = (e: React.DragEvent) => {
@@ -638,6 +783,7 @@ export function Timeline({
     e.preventDefault();
     e.stopPropagation();
     const at = drop?.frame ?? landingFrame(project, Math.round(frameAt(e.clientX)));
+    const track = drop?.track ?? dropTrack(e.clientY);
     setDrop(null);
     onActivate();
     // Keys go to the timeline after a drop, not to the list the files came from.
@@ -645,7 +791,8 @@ export function Timeline({
     if (carriesMedia(e)) {
       const ids = droppedMedia(e).filter((id) => project.media.some((m) => m.id === id));
       if (!ids.length) return;
-      const r = insertMedia(project, ids, at);
+      if (placementLocked(project, ids, track)) return onMessage(`Track ${track} is locked, so nothing can be added to it.`);
+      const r = insertMedia(project, ids, at, track);
       edit(() => r.project);
       setSelected(new Set(r.clipIds));
       controls.seek(r.at);
@@ -654,7 +801,7 @@ export function Timeline({
     const paths = droppedPaths(e);
     if (paths.some((p) => /\.pphant$/i.test(p))) onMessage("Projects can't be added to the timeline.");
     const media = paths.filter((p) => !/\.pphant$/i.test(p));
-    if (media.length) onDropPaths(media, at);
+    if (media.length) onDropPaths(media, at, track);
   };
 
   // ---- drawing ----
@@ -665,6 +812,8 @@ export function Timeline({
   const levelDrag = drag?.kind === 'gain' || drag?.kind === 'fade' ? drag : null;
   const shown = moveDrag ? moveDrag.result : trimDrag ? trimDrag.result : levelDrag ? levelDrag.result : project;
   const movingIds = moveDrag ? withLinked(project, moveDrag.ids) : null;
+  // A move onto a new track shows that track while dragging.
+  const shownRows = shown === project ? rows : trackRows(shown, trackSizes(grow ? view.height : 0, shown));
   const snapLine = moveDrag?.snap ?? trimDrag?.snap ?? drop?.snap ?? null;
 
   return (
@@ -721,26 +870,61 @@ export function Timeline({
       </div>
 
       <div className="pp-tl-body">
-        <div className="pp-tl-heads" aria-hidden="true">
-          <div style={{ height: RULER_H }} />
-          <div className="pp-tl-head" style={{ height: sizes.video }}>
-            <Icon name="video" size={18} />
-            Video
+        <div className="pp-tl-heads" role="group" aria-label="Tracks">
+          <div className="pp-tl-corner" style={{ height: RULER_H }}>
+            <button
+              type="button"
+              className="pp-button pp-small"
+              data-testid="add-track"
+              title="Add a video track or a sound track"
+              aria-haspopup="menu"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                setTrackMenu({ id: '', x: r.left, y: r.bottom });
+              }}
+            >
+              <Icon name="new" size={14} />
+              Add track
+            </button>
           </div>
-          <div className="pp-tl-head" style={{ height: sizes.audio }}>
-            <Icon name="audio" size={18} />
-            Sound
+          <div
+            className="pp-tl-heads-list"
+            ref={headsList}
+            onWheel={(e) => {
+              if (scroller.current) scroller.current.scrollTop += e.deltaY;
+            }}
+          >
+            {rows.map((r) => (
+              <TrackHead
+                key={r.track.id}
+                project={project}
+                track={r.track}
+                height={r.height}
+                renaming={renaming === r.track.id}
+                onRename={(name) => {
+                  setRenaming(null);
+                  if (name !== null) edit((p) => renameTrack(p, r.track.id, name));
+                }}
+                onStartRename={() => setRenaming(r.track.id)}
+                onToggle={(what) => toggleTrack(r.track.id, what)}
+                onMenu={(x, y) => setTrackMenu({ id: r.track.id, x, y })}
+              />
+            ))}
           </div>
         </div>
         <div
           className="pp-tl-scroll"
           ref={scroller}
-          onScroll={(e) => setView({ left: e.currentTarget.scrollLeft, width: e.currentTarget.clientWidth, height: e.currentTarget.clientHeight })}
+          style={grow ? undefined : { maxHeight: RULER_H + USUAL_TRACKS_H + view.bar }}
+          onScroll={measureView}
           onWheel={(e) => {
             if (e.ctrlKey) {
               e.preventDefault();
               zoomTo(zoom * (e.deltaY < 0 ? 1.25 : 0.8), frameAt(e.clientX));
-            } else if (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+            } else if (e.shiftKey) {
+              // Shift and the wheel: up and down through the tracks.
+              e.currentTarget.scrollTop += e.deltaY || e.deltaX;
+            } else if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
               e.currentTarget.scrollLeft += e.deltaY;
             }
           }}
@@ -748,7 +932,7 @@ export function Timeline({
           <div
             className="pp-tl-content"
             ref={content}
-            style={{ width: totalWidth, height: RULER_H + sizes.video + sizes.audio }}
+            style={{ width: totalWidth, height: RULER_H + tracksHeight }}
             data-testid="timeline"
             data-zoom={zoom}
             data-snapping={snapping ? 'true' : 'false'}
@@ -763,11 +947,20 @@ export function Timeline({
             onDrop={onDrop}
           >
             <Ruler fps={f} zoom={zoom} left={view.left} width={view.width} />
-            {project.tracks.map((t) => {
-              const [top, bottom] = trackSpan(t);
-              const clips = (shown.tracks.find((x) => x.id === t.id)?.clips ?? []).filter((c) => !movingIds?.has(c.id));
+            {shownRows.map(({ track: t, number, top, height }) => {
+              const clips = t.clips.filter((c) => !movingIds?.has(c.id));
               return (
-                <div key={t.id} className="pp-tl-track" data-kind={t.kind} data-testid={`track-${t.kind}`} style={{ top, height: bottom - top }}>
+                <div
+                  key={t.id}
+                  className="pp-tl-track"
+                  data-kind={t.kind}
+                  data-testid={`track-${t.kind}`}
+                  data-track={t.id}
+                  data-number={number}
+                  data-locked={t.lock ? 'true' : undefined}
+                  data-hidden={t.hidden ? 'true' : undefined}
+                  style={{ top, height }}
+                >
                   {clips.map((c) => (
                     <ClipBox
                       key={c.id}
@@ -805,9 +998,8 @@ export function Timeline({
                     />
                   ))}
                   {moveDrag &&
-                    moveDrag.result.tracks
-                      .find((x) => x.id === t.id)!
-                      .clips.filter((c) => movingIds!.has(c.id))
+                    t.clips
+                      .filter((c) => movingIds!.has(c.id))
                       .map((c) => {
                         const was = findClip(project, c.id)!.clip;
                         const px = moveDrag.delta * zoom;
@@ -820,7 +1012,7 @@ export function Timeline({
                           </div>
                         );
                       })}
-                  {drop && (t.kind === 'video' || drop.length !== null) && (
+                  {drop && drop.track === number && drop.kinds.includes(t.kind) && (t.kind === 'video' || drop.length !== null || !drop.kinds.includes('video')) && (
                     <div
                       className={drop.length === null ? 'pp-drop-line' : 'pp-clip-ghost'}
                       data-testid="drop-outline"
@@ -856,6 +1048,19 @@ export function Timeline({
                 onNormalize={() => void normalize(live.size ? [...live] : [menu.id])}
               />
             )}
+            {trackMenu && (trackMenu.id === '' || project.tracks.some((t) => t.id === trackMenu.id)) && (
+              <TrackMenuPopup
+                project={project}
+                track={project.tracks.find((t) => t.id === trackMenu.id) ?? null}
+                x={trackMenu.x}
+                y={trackMenu.y}
+                onClose={() => setTrackMenu(null)}
+                onAdd={addTrackOf}
+                onRename={(id) => setRenaming(id)}
+                onMove={moveTrackBy}
+                onRemove={removeTrackById}
+              />
+            )}
             {end === 0 && !drop && (
               <p className="pp-tl-empty pp-muted" style={{ left: view.left + 16 }}>
                 Drag clips here from Project media, the Explorer tab or File Explorer. Or select a file in Project media and press Insert.
@@ -872,14 +1077,57 @@ const RULER_H = 34;
 const VIDEO_H = 64;
 const AUDIO_H = 52;
 const MAX_TRACK_SCALE = 2;
-/** The ruler and the tracks at their usual size, in pixels. */
+/** The ruler and one track of each kind at their usual size, in pixels. */
 export const TIMELINE_BASE_HEIGHT = RULER_H + VIDEO_H + AUDIO_H;
+/** At its usual height, the timeline shows up to two tracks of each kind; more scroll. */
+const USUAL_TRACKS_H = 2 * (VIDEO_H + AUDIO_H);
 
-/** Track heights for a scroll area `height` pixels tall: their usual size, up to twice that. */
-function trackSizes(height: number): { video: number; audio: number; scale: number } {
-  const room = (height - RULER_H) / (VIDEO_H + AUDIO_H);
+/**
+ * Track heights for a scroll area `height` pixels tall: their usual size, up to twice that, as
+ * far as the tracks fill it.
+ */
+function trackSizes(height: number, p: Project): { video: number; audio: number; scale: number } {
+  const base = tracksOf(p, 'video').length * VIDEO_H + tracksOf(p, 'audio').length * AUDIO_H;
+  const room = (height - RULER_H) / Math.max(1, base);
   const scale = Math.min(MAX_TRACK_SCALE, Math.max(1, Number.isFinite(room) ? room : 1));
   return { video: Math.floor(VIDEO_H * scale), audio: Math.floor(AUDIO_H * scale), scale };
+}
+
+/** A track's row on the timeline: picture tracks from the top layer down, then sound tracks 1, 2… */
+interface Row {
+  track: Track;
+  number: number;
+  top: number;
+  height: number;
+}
+
+function trackRows(p: Project, sizes: { video: number; audio: number }): Row[] {
+  const rows: Row[] = [];
+  let top = RULER_H;
+  const add = (track: Track, number: number) => {
+    const height = track.kind === 'video' ? sizes.video : sizes.audio;
+    rows.push({ track, number, top, height });
+    top += height;
+  };
+  const video = tracksOf(p, 'video');
+  for (let i = video.length - 1; i >= 0; i--) add(video[i], i + 1);
+  tracksOf(p, 'audio').forEach((t, i) => add(t, i + 1));
+  return rows;
+}
+
+/** The row of a kind nearest to a height on the timeline (pixels from its top). */
+function nearestRow(rows: readonly Row[], kind: TrackKind, y: number): Row | undefined {
+  let best: Row | undefined;
+  let gap = Infinity;
+  for (const r of rows) {
+    if (r.track.kind !== kind) continue;
+    const d = y < r.top ? r.top - y : y >= r.top + r.height ? y - (r.top + r.height - 1) : 0;
+    if (d < gap) {
+      gap = d;
+      best = r;
+    }
+  }
+  return best;
 }
 
 /**
@@ -897,10 +1145,6 @@ function gainFromY(y: number, height: number): number {
   const db = frac <= 0.25 ? MAX_DB * (1 - frac / 0.25) : SILENT_DB * ((frac - 0.25) / 0.75);
   const v = Math.round(db * 10) / 10;
   return Math.abs(v) < 0.4 ? 0 : v;
-}
-
-function spanOf(t: Track, sizes: { video: number; audio: number }): [number, number] {
-  return t.kind === 'video' ? [RULER_H, RULER_H + sizes.video] : [RULER_H + sizes.video, RULER_H + sizes.video + sizes.audio];
 }
 
 /**
@@ -1209,6 +1453,247 @@ function ClipMenuPopup({
       <button type="button" role="menuitem" className="pp-menu-item" disabled={!hasSound} onClick={act(onResetLevel)} data-testid="menu-reset-level">
         Reset the level to 0 dB
       </button>
+    </div>
+  );
+}
+
+/**
+ * A track's header: its name, and buttons for lock, show or hide (pictures) and mute and solo
+ * (sound). Double-click the name, or press F2, to rename it; right-click, or the Menu key, for the
+ * track menu; Alt+Up and Alt+Down move the track.
+ */
+function TrackHead({
+  project,
+  track,
+  height,
+  renaming,
+  onRename,
+  onStartRename,
+  onToggle,
+  onMenu,
+}: {
+  project: Project;
+  track: Track;
+  height: number;
+  renaming: boolean;
+  /** The new name, or null when renaming was cancelled. */
+  onRename: (name: string | null) => void;
+  onStartRename: () => void;
+  onToggle: (what: 'lock' | 'hidden' | 'mute' | 'solo') => void;
+  onMenu: (x: number, y: number) => void;
+}) {
+  const name = trackName(project, track);
+  const video = track.kind === 'video';
+  // Renaming ends once: Enter or leaving the box keeps the name, Escape doesn't (and the box
+  // closing afterwards mustn't count as leaving it).
+  const ended = useRef(false);
+  useEffect(() => {
+    if (renaming) ended.current = false;
+  }, [renaming]);
+  const finish = (value: string | null) => {
+    if (ended.current) return;
+    ended.current = true;
+    onRename(value);
+  };
+  const toggle =(what: 'lock' | 'hidden' | 'mute' | 'solo', on: boolean, icon: IconName, label: string) => (
+    <button
+      type="button"
+      className="pp-icon-button pp-small"
+      aria-pressed={on}
+      aria-label={`${label} ${name}`}
+      title={`${label} (${name})`}
+      data-testid={`track-${what}`}
+      onClick={() => onToggle(what)}
+    >
+      <Icon name={icon} size={16} />
+    </button>
+  );
+  return (
+    <div
+      className="pp-tl-head"
+      role="group"
+      tabIndex={0}
+      aria-label={`${name}, ${video ? 'video' : 'sound'} track${track.lock ? ', locked' : ''}${track.hidden ? ', hidden' : ''}${track.mute ? ', muted' : ''}${track.solo ? ', solo' : ''}`}
+      data-testid="track-head"
+      data-track-head={track.id}
+      data-kind={track.kind}
+      data-locked={track.lock ? 'true' : undefined}
+      style={{ height }}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+          e.preventDefault();
+          const r = e.currentTarget.getBoundingClientRect();
+          onMenu(r.left + 8, r.bottom);
+        } else if (e.key === 'F2') {
+          e.preventDefault();
+          onStartRename();
+        }
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onMenu(e.clientX, e.clientY);
+      }}
+    >
+      <div className="pp-tl-head-name">
+        <Icon name={video ? 'video' : 'audio'} size={16} />
+        {renaming ? (
+          <input
+            type="text"
+            className="pp-tl-rename"
+            aria-label={`New name for ${name}`}
+            data-testid="track-rename"
+            defaultValue={track.name ?? ''}
+            placeholder={name}
+            maxLength={TRACK_NAME_MAX}
+            autoFocus
+            onFocus={(e) => e.currentTarget.select()}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter') finish(e.currentTarget.value);
+              else if (e.key === 'Escape') finish(null);
+            }}
+            onBlur={(e) => finish(e.currentTarget.value)}
+          />
+        ) : (
+          <span className="pp-tl-head-label" data-testid="track-name" title={`${name}. Double-click to rename.`} onDoubleClick={onStartRename}>
+            {name}
+          </span>
+        )}
+      </div>
+      <div className="pp-tl-head-buttons">
+        {video ? toggle('hidden', !!track.hidden, track.hidden ? 'eyeOff' : 'eye', track.hidden ? 'Show' : 'Hide') : toggle('mute', !!track.mute, 'muted', 'Mute')}
+        {!video && toggle('solo', !!track.solo, 'solo', 'Solo')}
+        {toggle('lock', !!track.lock, track.lock ? 'lock' : 'unlock', track.lock ? 'Unlock' : 'Lock')}
+        <button
+          type="button"
+          className="pp-icon-button pp-small"
+          aria-label={`Track menu for ${name}`}
+          title="Rename, move, add or remove tracks"
+          aria-haspopup="menu"
+          data-testid="track-menu-button"
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            onMenu(r.left, r.bottom);
+          }}
+        >
+          <Icon name="more" size={16} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Keyboard and closing for a pop-up menu: arrows, Home, End, Escape, and a click elsewhere. */
+function usePopupMenu(x: number, y: number, onClose: () => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState({ left: x, top: y });
+  useLayoutEffect(() => {
+    const r = ref.current!.getBoundingClientRect();
+    setPlace({
+      left: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)),
+      top: y + r.height + 8 > window.innerHeight ? Math.max(8, y - r.height) : y,
+    });
+  }, [x, y]);
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>('[role^="menuitem"]:not([disabled])')?.focus();
+    const away = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) onClose();
+    };
+    window.addEventListener('pointerdown', away, true);
+    return () => window.removeEventListener('pointerdown', away, true);
+  }, [onClose]);
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const items = [...(ref.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])') ?? [])];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'Escape' || e.key === 'Tab') {
+      e.preventDefault();
+      onClose();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+    } else if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      items[e.key === 'Home' ? 0 : items.length - 1]?.focus();
+    }
+    e.stopPropagation();
+  };
+  return { ref, style: place, onKeyDown };
+}
+
+/** The track menu: rename, move up or down, add a track, remove this one. Without a track (the Add track button), only adding. */
+function TrackMenuPopup({
+  project,
+  track,
+  x,
+  y,
+  onClose,
+  onAdd,
+  onRename,
+  onMove,
+  onRemove,
+}: {
+  project: Project;
+  track: Track | null;
+  x: number;
+  y: number;
+  onClose: () => void;
+  onAdd: (kind: TrackKind) => void;
+  onRename: (id: string) => void;
+  onMove: (id: string, up: boolean) => void;
+  onRemove: (id: string) => void;
+}) {
+  const menu = usePopupMenu(x, y, onClose);
+  const act = (f: () => void) => () => {
+    f();
+    onClose();
+  };
+  const full = (kind: TrackKind) => tracksOf(project, kind).length >= MAX_TRACKS;
+  const same = track ? tracksOf(project, track.kind) : [];
+  const n = track ? trackNumber(project, track) : 0;
+  // Picture tracks are shown with the top layer first, so "up" is a higher number for them.
+  const canUp = track ? (track.kind === 'video' ? n < same.length : n > 1) : false;
+  const canDown = track ? (track.kind === 'video' ? n > 1 : n < same.length) : false;
+  return (
+    <div
+      ref={menu.ref}
+      className="pp-menu"
+      role="menu"
+      aria-label={track ? trackName(project, track) : 'Add track'}
+      data-testid="track-menu"
+      style={menu.style}
+      onKeyDown={menu.onKeyDown}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {track && (
+        <>
+          <button type="button" role="menuitem" className="pp-menu-item" onClick={act(() => onRename(track.id))} data-testid="menu-rename-track">
+            Rename… (F2)
+          </button>
+          <button type="button" role="menuitem" className="pp-menu-item" disabled={!canUp} onClick={act(() => onMove(track.id, true))} data-testid="menu-track-up">
+            Move up (Alt+Up arrow)
+          </button>
+          <button type="button" role="menuitem" className="pp-menu-item" disabled={!canDown} onClick={act(() => onMove(track.id, false))} data-testid="menu-track-down">
+            Move down (Alt+Down arrow)
+          </button>
+          <div className="pp-menu-sep" />
+        </>
+      )}
+      <button type="button" role="menuitem" className="pp-menu-item" disabled={full('video')} onClick={act(() => onAdd('video'))} data-testid="menu-add-video-track">
+        Add a video track
+      </button>
+      <button type="button" role="menuitem" className="pp-menu-item" disabled={full('audio')} onClick={act(() => onAdd('audio'))} data-testid="menu-add-sound-track">
+        Add a sound track
+      </button>
+      {track && (
+        <>
+          <div className="pp-menu-sep" />
+          <button type="button" role="menuitem" className="pp-menu-item" disabled={same.length <= 1} onClick={act(() => onRemove(track.id))} data-testid="menu-remove-track">
+            Remove {trackName(project, track)}
+            {track.clips.length ? ` and its ${track.clips.length === 1 ? 'clip' : `${track.clips.length} clips`}` : ''}
+          </button>
+        </>
+      )}
     </div>
   );
 }

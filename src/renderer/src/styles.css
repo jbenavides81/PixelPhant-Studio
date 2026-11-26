@@ -403,7 +403,7 @@ summary { cursor: pointer; }
 .pp-mixer-strips { display: flex; gap: 0.75rem; align-items: stretch; }
 .pp-strip { display: flex; flex-direction: column; align-items: center; gap: 0.4rem; padding: 0.6rem; min-width: 7.5rem; border: 1px solid var(--pp-border-strong); border-radius: 6px; background: var(--pp-bg); }
 .pp-strip-name { margin: 0; font-size: 1rem; font-weight: 600; }
-.pp-strip-body { display: flex; gap: 0.6rem; align-items: stretch; height: 11rem; }
+.pp-strip-body { display: flex; gap: 0.6rem; align-items: stretch; height: 9.5rem; }
 .pp-meter { position: relative; width: 12px; border: 1px solid var(--pp-border-strong); border-radius: 2px; background: var(--pp-surface); overflow: hidden; }
 .pp-meter-fill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--pp-accent); }
 .pp-meter-fill[data-hot='true'], .pp-meter-hold[data-hot='true'] { background: var(--pp-danger); }
@@ -413,6 +413,11 @@ summary { cursor: pointer; }
 .pp-strip-value { font-variant-numeric: tabular-nums; font-weight: 600; }
 .pp-strip-peak { font-variant-numeric: tabular-nums; }
 .pp-strip-buttons { display: flex; gap: 0.25rem; }
+.pp-pan { display: flex; flex-direction: column; align-items: stretch; gap: 0.1rem; width: 6.5rem; }
+.pp-pan-head { display: flex; justify-content: space-between; gap: 0.3rem; }
+.pp-pan input { width: 100%; margin: 0; accent-color: var(--pp-accent); cursor: pointer; }
+.pp-pan output { font-variant-numeric: tabular-nums; }
+.pp-mixer-strips { flex-wrap: wrap; }
 .pp-small { padding: 0.2rem 0.55rem; }
 .pp-button[aria-pressed='true'].pp-small { background: var(--pp-accent); color: var(--pp-on-accent); border-color: var(--pp-accent); }
 .pp-mixer-note { margin: 0; max-width: 36rem; }
@@ -532,11 +537,37 @@ summary { cursor: pointer; }
 .pp-tl-sep { width: 1px; align-self: stretch; margin: 0 0.35rem; background: var(--pp-border); }
 .pp-tl-grow { flex: 1; }
 .pp-tl-body { flex: 1; display: flex; min-width: 0; min-height: 0; }
-.pp-tl-heads { flex: none; width: 5.5rem; border-right: 1px solid var(--pp-border); }
-.pp-tl-head { display: flex; align-items: center; gap: 0.35rem; padding: 0 0.5rem; border-top: 1px solid var(--pp-border); color: var(--pp-muted); }
-.pp-tl-scroll { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; }
+.pp-tl-heads { flex: none; display: flex; flex-direction: column; width: 10rem; min-height: 0; overflow: hidden; border-right: 1px solid var(--pp-border); }
+.pp-tl-corner { flex: none; display: flex; align-items: center; padding: 0 0.4rem; border-bottom: 1px solid var(--pp-border-strong); box-sizing: border-box; }
+.pp-tl-corner .pp-button { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 0; padding: 0.05rem 0.45rem; line-height: 1.25; }
+/* Scrolled up and down with the tracks (Timeline.tsx keeps it in step). */
+/* It fills the height the tracks have, and never sets it (flex-basis 0). */
+.pp-tl-heads-list { flex: 1 1 0; min-height: 0; overflow: hidden; }
+.pp-tl-head {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.1rem;
+  padding: 0 0.4rem;
+  border-bottom: 1px solid var(--pp-border);
+  box-sizing: border-box;
+  overflow: hidden;
+  color: var(--pp-muted);
+}
+.pp-tl-head:focus-visible { outline: 3px solid var(--pp-focus); outline-offset: -3px; }
+.pp-tl-head-name { display: flex; align-items: center; gap: 0.35rem; min-width: 0; color: var(--pp-text); }
+.pp-tl-head-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-tl-head-buttons { display: flex; gap: 0.15rem; }
+.pp-tl-head .pp-icon-button { min-width: 1.75rem; min-height: 1.6rem; padding: 0.1rem; color: var(--pp-muted); }
+.pp-tl-head .pp-icon-button[aria-pressed='true'] { background: var(--pp-accent); border-color: var(--pp-accent); color: var(--pp-on-accent); }
+input[type='text'].pp-tl-rename { min-height: 1.6rem; width: 100%; min-width: 0; padding: 0 0.3rem; }
+.pp-tl-track[data-locked='true'] { background: var(--pp-bg); }
+.pp-tl-track[data-locked='true'] .pp-clip { cursor: not-allowed; border-style: dotted; }
+.pp-tl-track[data-hidden='true'] .pp-clip { opacity: 0.5; }
+.pp-tl-scroll { flex: 1; min-width: 0; overflow: auto; }
 .pp-tl-content { position: relative; touch-action: none; user-select: none; cursor: default; }
-.pp-ruler { position: absolute; left: 0; right: 0; top: 0; border-bottom: 1px solid var(--pp-border-strong); cursor: ew-resize; overflow: hidden; }
+/* The ruler stays at the top while the tracks scroll up and down under it. */
+.pp-ruler { position: sticky; top: 0; z-index: 5; box-sizing: border-box; background: var(--pp-surface); border-bottom: 1px solid var(--pp-border-strong); cursor: ew-resize; overflow: hidden; }
 .pp-ruler-label {
   position: absolute;
   top: 3px;
@@ -606,7 +637,7 @@ summary { cursor: pointer; }
 .pp-drop-line { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: var(--pp-focus); pointer-events: none; }
 .pp-snap-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--pp-warning); pointer-events: none; z-index: 3; }
 .pp-tl-box { position: absolute; border: 1px dashed var(--pp-focus); pointer-events: none; z-index: 3; }
-.pp-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--pp-accent); pointer-events: none; z-index: 4; }
+.pp-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--pp-accent); pointer-events: none; z-index: 6; }
 .pp-playhead-grip { position: absolute; top: 0; left: -6px; width: 14px; height: 10px; background: var(--pp-accent); border-radius: 0 0 7px 7px; }
 .pp-tl-empty { position: absolute; top: 44px; margin: 0; max-width: 40rem; pointer-events: none; }
 

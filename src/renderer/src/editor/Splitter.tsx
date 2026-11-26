@@ -59,6 +59,8 @@ export function useTimelineHeight(editor: RefObject<HTMLElement | null>, saved: 
   const wanted = draft !== null ? (draft > 0 ? draft : null) : saved > 0 ? saved : null;
   /** The last height sent to the settings that hasn't come back as `saved` yet. */
   const pending = useRef<number | null>(null);
+  /** The height asked for last (0: usual), read by the keys before the screen catches up. */
+  const asked = useRef<number | null>(null);
   useEffect(() => {
     if (saved === pending.current) pending.current = null;
     if (!drag.current && pending.current === null) setDraft(null);
@@ -74,6 +76,7 @@ export function useTimelineHeight(editor: RefObject<HTMLElement | null>, saved: 
     (h: number) => {
       const l = measure();
       const v = !l || h <= l.min + 2 ? 0 : Math.round(clamp(h, l));
+      asked.current = v;
       if (v !== (pending.current ?? saved)) {
         pending.current = v;
         setDraft(v);
@@ -126,7 +129,9 @@ export function useTimelineHeight(editor: RefObject<HTMLElement | null>, saved: 
       onKeyDown={(e) => {
         const l = measure();
         if (!l) return;
-        const now = current();
+        // The height asked for last, even if the screen hasn't caught up yet (End then PageUp).
+        const last = asked.current ?? height ?? 0;
+        const now = last > 0 ? last : l.min;
         const next =
           e.key === 'ArrowUp' ? now + KEY_STEP
           : e.key === 'ArrowDown' ? now - KEY_STEP

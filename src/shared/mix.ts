@@ -10,6 +10,7 @@
 //   fade-out starts n frames before the clip's end and is silent at its end.
 import type { Project } from './project';
 import { clipLength, findClip, fitFades, withLinked, type Clip, type Track } from './timeline';
+import { isLocked } from './tracks';
 
 export const SILENT_DB = -60;
 export const MAX_DB = 12;
@@ -120,6 +121,31 @@ export function trackGain(p: Project, track: Track): number {
   return dbToGain(track.level ?? 0);
 }
 
+/** Keeps a pan in range: -100 (left) to 100 (right), whole steps. */
+export function clampPan(pan: number): number {
+  if (!Number.isFinite(pan)) return 0;
+  return Math.min(100, Math.max(-100, Math.round(pan)));
+}
+
+/**
+ * A pan as left and right multipliers. The centre leaves the sound as it is, so a project sounds
+ * the same as before pan existed. Turning towards one side keeps that side as it is and turns
+ * the other side down along a quarter of a cosine: 3 dB down halfway, silent at the end (the
+ * −3 dB pan law, docs/Plan_Mixing.md question 6). It never makes anything louder.
+ */
+export function panGains(pan: number): { left: number; right: number } {
+  const p = clampPan(pan) / 100;
+  const far = Math.cos((Math.abs(p) * Math.PI) / 2);
+  const off = Math.abs(far) < 1e-9 ? 0 : far;
+  return p < 0 ? { left: 1, right: off } : { left: p > 0 ? off : 1, right: 1 };
+}
+
+/** "Centre", "Left 30", "Right 100". */
+export function panText(pan: number): string {
+  const p = clampPan(pan);
+  return p === 0 ? 'Centre' : p < 0 ? `Left ${-p}` : `Right ${p}`;
+}
+
 export function masterGain(p: Project): number {
   return dbToGain(p.master?.level ?? 0);
 }
@@ -149,7 +175,7 @@ function mapClipsById(p: Project, ids: ReadonlySet<string>, f: (c: Clip) => Clip
 
 /** The sound clips among these clips and their linked partners. */
 export function soundClips(p: Project, ids: Iterable<string>): string[] {
-  return [...withLinked(p, ids)].filter((id) => findClip(p, id)?.track.kind === 'audio');
+  return [...withLinked(p, ids)].filter((id) => findClip(p, id)?.track.kind === 'audio' && !isLocked(p, id));
 }
 
 /** Sets the level of the sound clips among `ids` (a picture clip's own sound counts). */
@@ -172,7 +198,8 @@ export interface FadeOptions {
   withPartners?: boolean;
 }
 
-const fadeTargets = (p: Project, ids: Iterable<string>, options: FadeOptions) => (options.withPartners ? withLinked(p, ids) : new Set([...ids].filter((id) => findClip(p, id))));
+const fadeTargets = (p: Project, ids: Iterable<string>, options: FadeOptions) =>
+  new Set([...(options.withPartners ? withLinked(p, ids) : ids)].filter((id) => findClip(p, id) && !isLocked(p, id)));
 
 /**
  * Sets a fade's length (frames; 0 removes it) on clips (and, with `withPartners`, their linked
@@ -202,8 +229,8 @@ export function setFadeShape(p: Project, ids: Iterable<string>, end: FadeEnd, sh
   return mapClipsById(p, set, (c) => (c[key]!.shape === shape ? c : { ...c, [key]: { ...c[key]!, shape } }));
 }
 
-/** Changes a sound track's fader, mute or solo. Default values are left out of the file. */
-export function setTrackMix(p: Project, trackId: string, change: { level?: number; mute?: boolean; solo?: boolean }): Project {
+/** Changes a sound track's fader, mute, solo or pan. Default values are left out of the file. */
+export function setTrackMix(p: Project, trackId: string, change: { level?: number; mute?: boolean; solo?: boolean; pan?: number }): Project {
   let changed = false;
   const tracks = p.tracks.map((t) => {
     if (t.id !== trackId) return t;
@@ -211,10 +238,12 @@ export function setTrackMix(p: Project, trackId: string, change: { level?: numbe
     if (change.level !== undefined) next.level = clampDb(change.level);
     if (change.mute !== undefined) next.mute = change.mute;
     if (change.solo !== undefined) next.solo = change.solo;
+    if (change.pan !== undefined) next.pan = clampPan(change.pan);
     if (next.level === 0) delete next.level;
     if (!next.mute) delete next.mute;
     if (!next.solo) delete next.solo;
-    changed = next.level !== t.level || next.mute !== t.mute || next.solo !== t.solo;
+    if (!next.pan) delete next.pan;
+    changed = next.level !== t.level || next.mute !== t.mute || next.solo !== t.solo || next.pan !== t.pan;
     return changed ? next : t;
   });
   return changed ? { ...p, tracks } : p;
@@ -227,10 +256,13 @@ export function setMasterLevel(p: Project, db: number): Project {
   return v === 0 ? rest : { ...rest, master: { level: v } };
 }
 
-/** Whether two projects differ only in the mixer (faders, mute, solo, master), so playback can carry on. */
+/**
+ * Whether two projects differ only in the mixer (faders, mute, solo, pan, master) or in a track's
+ * name or lock, so playback can carry on.
+ */
 export function onlyMixerChanged(a: Project, b: Project): boolean {
   if (a.media !== b.media || a.settings !== b.settings || a.tracks.length !== b.tracks.length) return false;
-  return a.tracks.every((t, i) => t.id === b.tracks[i].id && t.clips === b.tracks[i].clips);
+  return a.tracks.every((t, i) => t.id === b.tracks[i].id && t.clips === b.tracks[i].clips && !!t.hidden === !!b.tracks[i].hidden);
 }
 
 /**
@@ -240,7 +272,7 @@ export function onlyMixerChanged(a: Project, b: Project): boolean {
 export function matchFades(p: Project, id: string): Project {
   const c = findClip(p, id)?.clip;
   const partner = c?.linkedTo ? findClip(p, c.linkedTo)?.clip : undefined;
-  if (!c || !partner) return p;
+  if (!c || !partner || isLocked(p, partner.id)) return p;
   const { fadeIn: _, fadeOut: __, ...rest } = partner;
   const next = fitFades({ ...rest, ...(c.fadeIn ? { fadeIn: c.fadeIn } : {}), ...(c.fadeOut ? { fadeOut: c.fadeOut } : {}) });
   if (JSON.stringify([next.fadeIn, next.fadeOut]) === JSON.stringify([partner.fadeIn, partner.fadeOut])) return p;

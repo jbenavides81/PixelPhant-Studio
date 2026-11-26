@@ -16,14 +16,16 @@ import { frameTime, KEYFRAME_SECONDS, outputFrames, outputSamples, timelineFrame
 import { MAX_IMAGE_BYTES } from '../../../shared/media';
 import { pictureFade } from '../../../shared/mix';
 import type { Project } from '../../../shared/project';
-import { clipAt, clipEnd, fps as projectFps, mediaOf, sourceSeconds, type Clip } from '../../../shared/timeline';
-import { drawFade, drawPicture } from './draw';
+import { clipEnd, clipOn, fps as projectFps, mediaOf, sourceSeconds, type Clip } from '../../../shared/timeline';
+import { tracksOf } from '../../../shared/tracks';
+import { drawLayers, type Layer } from './draw';
 import { MixGraph } from './mixGraph';
 import { openInput, readWhole, type OpenedInput } from './source';
 
-// The export (Resonance; Phase 0 plan, section 11). Every output frame shows the source frame
-// the preview shows there (the closest one), drawn by the same code (draw.ts), and the sound is
-// the same mix (mixGraph.ts), rendered offline. WebCodecs encodes H.264 (or HEVC) and AAC, on the
+// The export (Resonance; Phase 0 plan, section 11). Every output frame shows the source frames
+// the preview shows there (the closest ones), every picture track laid over the ones below by the
+// same code (draw.ts), and the sound is the same mix of every sound track (mixGraph.ts), rendered
+// offline. WebCodecs encodes H.264 (or HEVC) and AAC, on the
 // graphics card where it can, and Mediabunny writes the MP4 in pieces, which the main process
 // saves to "<name>.mp4.partial" until the export succeeds.
 
@@ -123,7 +125,7 @@ class Sources {
 }
 
 /**
- * The picture at each timeline frame, asked for in order. Each clip is decoded once, from its
+ * One picture track's picture at each timeline frame, asked for in order. Each clip is decoded once, from its
  * start: for frame k, the last source frame at or before the time the preview asks for (the
  * closest one, as timeline.ts sourceSeconds says).
  */
@@ -138,6 +140,7 @@ class Pictures {
   constructor(
     private readonly project: Project,
     private readonly sources: Sources,
+    private readonly trackId: string,
   ) {}
 
   private async pull(): Promise<VideoSample | null> {
@@ -173,7 +176,7 @@ class Pictures {
 
   /** The picture at timeline frame k (not closed: it may show again on the next output frame). */
   async at(k: number): Promise<{ sample: VideoSample | null; still: ImageBitmap | null; fade: number }> {
-    const clip = clipAt(this.project, 'video', k) ?? null;
+    const clip = clipOn(this.project.tracks.find((t) => t.id === this.trackId), k) ?? null;
     if (clip !== this.clip) await this.startClip(clip, k);
     const fade = clip ? pictureFade(clip, k) : 1;
     if (!clip || !this.src) return { sample: null, still: this.still, fade };
@@ -305,7 +308,10 @@ export async function runExport(r: ExportRequest): Promise<ExportOutcome> {
   const total = outputFrames(project, s.frameRate);
   const totalSamples = outputSamples(total, s.frameRate, s.sampleRate);
   const sources = new Sources(r.ready);
-  const pictures = new Pictures(project, sources);
+  // Hidden picture tracks aren't in the file, as they aren't in the preview.
+  const pictures = tracksOf(project, 'video')
+    .filter((t) => !t.hidden)
+    .map((t) => new Pictures(project, sources, t.id));
   const sound = new Sound(project, sources, s.sampleRate);
   let output: Output | null = null;
   try {
@@ -341,9 +347,13 @@ export async function runExport(r: ExportRequest): Promise<ExportOutcome> {
     for (let n = 0; n < total; n++) {
       if (signal.aborted) throw new ExportCancelled();
       await soundUpTo(frameTime(n, s.frameRate) + AUDIO_LEAD_SECONDS);
-      const pic = await pictures.at(timelineFrameFor(n, project, s.frameRate));
-      drawPicture(g, s.width, s.height, pic.sample, pic.still);
-      if (pic.sample || pic.still) drawFade(g, s.width, s.height, pic.fade);
+      const k = timelineFrameFor(n, project, s.frameRate);
+      const layers: Layer[] = [];
+      for (const p of pictures) {
+        const pic = await p.at(k);
+        layers.push({ sample: pic.sample, still: pic.still, alpha: pic.fade });
+      }
+      drawLayers(g, s.width, s.height, layers);
       const t = frameTime(n, s.frameRate);
       await video.add(t, frameTime(n + 1, s.frameRate) - t);
       const now = performance.now();
@@ -365,7 +375,7 @@ export async function runExport(r: ExportRequest): Promise<ExportOutcome> {
     const why = error instanceof Error && error.message ? error.message : 'Something went wrong while encoding.';
     return { ok: false, cancelled: false, message: `The export stopped, and nothing was saved. ${why}` };
   } finally {
-    pictures.close();
+    for (const p of pictures) p.close();
     sound.close();
     await sources.closeAll();
   }

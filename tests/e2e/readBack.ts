@@ -6,7 +6,7 @@ import { ROOT } from './helpers';
 export interface ReadBack {
   duration: number;
   video: { width: number; height: number; codec: string; frames: number; rate: number; ids: number[]; light: number[]; times: number[] } | null;
-  audio: { codec: string; sampleRate: number; channels: number; duration: number; onset: number | null; peaks: number[] } | null;
+  audio: { codec: string; sampleRate: number; channels: number; duration: number; onset: number | null; peaks: number[]; peaksRight: number[] } | null;
 }
 
 /** Reads an exported file back with Mediabunny (tests/e2e/read-back.cjs), decoding every frame unless quick. */

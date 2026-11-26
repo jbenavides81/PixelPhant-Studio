@@ -192,6 +192,86 @@ test('screenshots of recovering work in every theme', async ({}, info) => {
   await app.close();
 });
 
+// Several tracks (stop 2a): track headers (renamed, locked, hidden, muted, solo), the track menu,
+// and the Mixer with two sound tracks and pan, in every theme (test-results/screens/tracks-sheet.png).
+test('screenshots of several tracks in every theme', async ({}, info) => {
+  test.setTimeout(300_000);
+  mkdirSync(SCREENS, { recursive: true });
+  const { app, win } = await launch(info.project.name);
+  await win.setViewportSize({ width: 1280, height: 800 });
+  await newProject(win);
+  await importFiles(app, win, ['a-1080p30.mp4', 'g-tone.wav', 'i-still.png'].map((n) => path.join(FIXTURES, n)));
+  await expect(win.getByTestId('media-list').locator('[data-state="ready"]')).toHaveCount(3, { timeout: 30_000 });
+  const row = (n: string) => win.getByTestId('media-list').locator(`[data-name="${n}"]`).locator('.pp-media-main');
+  const tl = win.getByTestId('timeline');
+  const addTrack = async (kind: 'video' | 'sound') => {
+    await win.getByTestId('add-track').click();
+    await win.getByTestId('track-menu').getByTestId(`menu-add-${kind}-track`).click();
+  };
+  await addTrack('video');
+  await addTrack('video');
+  await addTrack('sound');
+  const at = async (track: string) => {
+    await tl.locator(`[data-track="${track}"]`).scrollIntoViewIfNeeded();
+    const r = (await tl.locator(`[data-track="${track}"]`).boundingBox())!;
+    const t = (await tl.boundingBox())!;
+    return r.y - t.y + r.height / 2;
+  };
+  await row('a-1080p30.mp4').dragTo(tl, { targetPosition: { x: 1, y: await at('v1') } });
+  await row('i-still.png').dragTo(tl, { targetPosition: { x: 200, y: await at('v3') } });
+  await row('g-tone.wav').dragTo(tl, { targetPosition: { x: 300, y: await at('a2') } });
+  await expect(tl.getByTestId('clip')).toHaveCount(4);
+  const head = (id: string) => win.locator(`[data-track-head="${id}"]`);
+  await head('v3').getByTestId('track-name').dblclick();
+  await win.getByTestId('track-rename').fill('Logos and titles');
+  await win.keyboard.press('Enter');
+  await head('v2').getByTestId('track-hidden').click();
+  await head('v1').getByTestId('track-lock').click();
+  await head('a1').getByTestId('track-mute').click();
+  await head('a2').getByTestId('track-solo').click();
+  await win.getByRole('tab', { name: 'Mixer' }).click();
+  await win.getByTestId('pan-a2').focus();
+  for (let i = 0; i < 8; i++) await win.keyboard.press('ArrowLeft');
+  await expect(win.getByTestId('pan-value-a2')).toHaveText('Left 40');
+  const dismiss = win.getByTestId('message').getByRole('button', { name: 'Dismiss the message' });
+  if (await dismiss.isVisible()) await dismiss.click();
+  const shots: Buffer[] = [];
+  const themes = THEME_CHOICES.map((t) => t.id).filter((t) => t !== 'system');
+  for (const theme of themes) {
+    await setTheme(win, theme);
+    await goTo(win, 'Project');
+    await head('a2').focus();
+    await win.keyboard.press('Shift+F10');
+    await expect(win.getByTestId('track-menu')).toBeVisible();
+    shots.push(await win.screenshot());
+    await win.keyboard.press('Escape');
+    await expect(win.getByTestId('track-menu')).toHaveCount(0);
+    for (const [i, name] of ['tracks'].entries()) writeFileSync(path.join(SCREENS, `${theme}-${name}.png`), shots[shots.length - 1 + i]);
+  }
+  const sheet = await win.evaluate(
+    async ({ images, columns }) => {
+      const W = 640;
+      const H = 400;
+      const c = document.createElement('canvas');
+      c.width = W * columns;
+      c.height = H * Math.ceil(images.length / columns);
+      const g = c.getContext('2d')!;
+      for (const [i, src] of images.entries()) {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        g.drawImage(img, (i % columns) * W, Math.floor(i / columns) * H, W, H);
+      }
+      return c.toDataURL('image/png');
+    },
+    { images: shots.map((s) => `data:image/png;base64,${s.toString('base64')}`), columns: 3 },
+  );
+  writeFileSync(path.join(SCREENS, 'tracks-sheet.png'), Buffer.from(sheet.split(',')[1], 'base64'));
+  expect(shots.length).toBe(themes.length);
+  await answerDialogs(app, { messageResponse: 0 });
+  await app.close();
+});
+
 // Exporting (stop 1e): the Export dialog before, during and after, in every theme
 // (test-results/screens/export-sheet.png).
 test('screenshots of exporting in every theme', async ({}, info) => {

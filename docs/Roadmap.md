@@ -219,19 +219,55 @@ Added 2026-11-24, from [docs/Plan_SplitEdits.md](Plan_SplitEdits.md), approved b
 
 ## Phase 2: layers
 
-Its own plan first. Expected contents:
-- **(added)** overlapping two clips on a track makes a crossfade; dragging the overlap changes its length;
-- **(added)** fade handles on each clip's top corners, dragged to fade picture or sound in and out;
-- **(added)** dragging clips between tracks, and dragging titles and transitions from a panel onto the timeline;
-- several video and audio tracks, and still images;
-- titles (Muse);
-- crossfades and dissolves (the Boundary);
-- volume, fades and waveforms on the timeline (Echo);
-- speed changes;
-- preview copies for 4K (Digital Ghosts);
-- WebM/AV1 and ProRes export;
-- possibly a command line that renders a project;
-- **(added)** mixing for sound and picture: see [Mixing and envelopes](#mixing-and-envelopes).
+From [docs/Plan_Phase2.md](Plan_Phase2.md), approved by the owner on 2026-11-24 with every recommendation. The details of each part are in the plan.
+
+**Already built in Phase 1:** still images (1c); fade handles on each clip's top corners (1c2, separate for picture and sound in 1d2); volume, fades and waveforms on the timeline, and the mixer (1c2).
+
+**Decisions (plan, section 7):**
+- Up to 10 picture tracks and 10 sound tracks. A video on picture track 2 puts its sound on sound track 2.
+- A crossfade is made by holding Ctrl while dropping or moving a clip onto another, or by dragging a transition onto a cut. A plain drop still never covers anything.
+- Transitions: Dissolve, Dip to black, Dip to white, Wipe and Push.
+- Titles use Inter and Inter Display only.
+- Speeds from 25% to 400%, with the sound's pitch kept by default.
+- ProRes waits (it would need FFmpeg). The command line moves to Phase 4.
+- AV1 encoding on the graphics card was checked again on 2026-11-24: still not offered in Electron 44.7.2, so WebM exports run on the processor.
+
+| Stop | What | Version |
+|---|---|---|
+| 2a | Several tracks | 1.1.0 |
+| 2b | Picture layers: position, size, crop, opacity and blend | 1.2.0 |
+| 2c | Envelopes: volume, pan and opacity | 1.3.0 |
+| 2d | Crossfades and transitions (the Boundary) | 1.4.0 |
+| 2e | Titles (Muse) | 1.5.0 |
+| 2f | Speed changes | 1.6.0 |
+| 2g | Preview copies (Digital Ghosts) | 1.7.0 |
+| 2h | More export formats: WebM with VP9 or AV1 | 1.8.0 |
+| 2i | The 2.0 release | 2.0.0 |
+
+### Stop 2a: several tracks
+
+**Tracks:**
+- Add, remove, rename and reorder picture and sound tracks, up to 10 of each.
+- Each header has its name and Lock; picture tracks have Show or hide; sound tracks have Mute and Solo.
+- Pictures higher in the list are drawn over the ones below.
+- Clips drag between tracks. A video's linked sound goes to the sound track with the same number, added if needed.
+- Dropping still never covers anything: later clips move along on every track, locked ones included.
+- The Mixer has a strip for every sound track, each with pan (−3 dB pan law).
+- Keyboard: Alt+Up and Alt+Down move clips between tracks; the track menu adds, removes, renames and reorders.
+
+**The project file:** format version 3. Version 1 and 2 projects open unchanged.
+
+**Required checks:**
+- Unit tests: every edit on several tracks; clips moving between tracks; linked clips stay in sync; locked tracks can't be edited.
+- Version 1 and 2 projects open and play the same.
+- Whole-app tests, by mouse and keyboard: add, rename, reorder and remove tracks; drag a clip between tracks; mute, solo and pan a second sound track.
+- The export mixes every sound track, and matches the preview within 0.1 dB.
+
+### Stops 2b to 2i
+
+Their checks are in [docs/Plan_Phase2.md](Plan_Phase2.md), section 5, and are copied here as each stop starts.
+
+**Not in Phase 2:** ProRes (it waits for its own plan), a command line (Phase 4), and sound effects such as EQ (step E of the mixing plan, its own plan later).
 
 ## Phase 3: colour and captions
 

@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 1.0.0:** the cut editor. Bring in your footage, cut it on a timeline, set levels and fades, and export an MP4. Titles, transitions and more tracks come next; see [docs/Roadmap.md](docs/Roadmap.md).
+**Version 1.1.0:** the cut editor, now with several tracks. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, set levels, pan and fades, and export an MP4. Phase 2 adds picture layers, transitions, titles and more, one step at a time; see [docs/Plan_Phase2.md](docs/Plan_Phase2.md) and [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -30,21 +30,26 @@ An open-source, offline video editor for Windows. A BC6 app.
 
 ### The timeline
 
-- One video track and one sound track.
-- Drag clips onto it from Project media, the Explorer tab or File Explorer. A video's own sound comes with it, linked; you can unlink it.
+- **Up to 10 video tracks and 10 sound tracks.** A new project has one of each; **Add track** (above the track names) adds more.
+- **Pictures stack up:** a higher video track is drawn over the ones below. A fade on a higher track fades to the tracks below it; on Video 1, to black.
+- **Each track's name** can be changed (double-click it, or F2). Each has **Lock** (its clips can't be changed), and video tracks have **Hide** (left out of the preview and the export). Sound tracks have **Mute** and **Solo**.
+- **The track menu** (right-click a track's name) renames, moves a track up or down, adds tracks and removes one. Removing a track removes its clips, and can be undone.
+- Drag clips onto any track from Project media, the Explorer tab or File Explorer. A video's own sound comes with it, linked, on the sound track with the same number (Video 2's sound goes on Sound 2, which is added if needed); you can unlink it.
+- **Drag a clip up or down** to move it to another track (or Alt+Up and Alt+Down). Its sound goes to the sound track with the same number.
 - Move clips, trim either end, split (S), delete, and delete while closing the gap.
-- Dropping a clip onto another never covers it: the later clips move along to make room. Every drag shows where it will land before you let go.
+- Dropping a clip onto another never covers it: the later clips move along to make room, on every track (locked ones too), so nothing drifts out of sync. Every drag shows where it will land before you let go.
 - Snapping and zoom.
 - Undo and redo for every edit, up to 200 steps.
 - The ruler shows short times, such as `0:05`, `1:30`, and `15f` (frames) when zoomed in.
-- Drag the bar above the timeline to make it taller. The tracks grow with it, and the height is remembered.
+- Drag the bar above the timeline to make it taller. The tracks grow with it, and the height is remembered. With more tracks than fit, the tracks scroll up and down (Shift and the mouse wheel), and the ruler stays at the top.
 - Clips of 29.97, 30 and 60 frames a second mix in one project: each frame of the timeline shows the source frame closest to it.
 
 ### Levels and fades
 
 - **The Mixer tab:**
-  - a fader, a meter, mute and solo for the sound track;
+  - a fader, a meter, mute, solo and **pan** (left to right) for each sound track;
   - a master fader.
+- **Pan:** the centre leaves the sound as it is. Turning it towards one side keeps that side as it is and turns the other side down: 3 dB down halfway, silent at the end. It never makes anything louder.
 - **Each sound clip** has a level line you drag up or down.
 - **Each clip** has fade handles on its top corners. Pictures fade from and to black.
 - **The clip menu** (right-click):
@@ -108,7 +113,7 @@ Other graphics cards, and PCs without one, work too.
 
 ## Installing
 
-1. Run `PixelPhant-Studio-Setup-1.0.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+1. Run `PixelPhant-Studio-Setup-1.1.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
 2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
 3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
 4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.
@@ -148,9 +153,10 @@ PixelPhantΩ Studio is an Electron app (React and TypeScript).
 
 - **Video** is decoded and encoded by WebCodecs, which is built into Electron and uses your graphics card where it can. [Mediabunny](https://github.com/Vanilagy/mediabunny) reads and writes the video files.
 - **No FFmpeg.** There's no separate FFmpeg program; the reasons and the measurements are in [docs/Phase0_Plan.md](docs/Phase0_Plan.md).
-- **Projects** are readable JSON, format version 2 (version 1 projects still open). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
-- **Edits** are plain functions in `src/shared/timeline.ts`, and levels and fades are in `src/shared/mix.ts`. Each is tested on its own, along with its undo.
-- **Sound** is mixed by Chromium's built-in sound engine (the Web Audio API): each clip's level and fades, then its track's fader, then the master.
+- **Projects** are readable JSON, format version 3 (version 1 and 2 projects still open; projects saved by 1.1 need 1.1 or later). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
+- **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, and levels, pan and fades in `src/shared/mix.ts`. Each is tested on its own, along with its undo.
+- **Sound** is mixed by Chromium's built-in sound engine (the Web Audio API): each clip's level and fades, then its track's fader and pan, then the master. Every sound track plays at once.
+- **Pictures** from every video track that isn't hidden are decoded at once and drawn from Video 1 up (src/renderer/src/media/draw.ts), by the same code in the preview and the export.
 - **The export** uses the same mixing code, rendered offline, and draws each picture with the same code as the preview. WebCodecs encodes the video, and Mediabunny writes the MP4 in pieces that the app saves to disk.
 - **Media files are only ever read.** The app's main process opens them read-only and hands the window only the pieces it asks for, so a 20 GB file is never loaded whole.
 

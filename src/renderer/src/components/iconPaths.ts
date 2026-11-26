@@ -52,6 +52,12 @@ export const PATHS = {
   mixer: [{ d: 'M16 10 V54 M32 10 V54 M48 10 V54' }, { d: 'M10 38 H22 M26 20 H38 M42 30 H54' }],
   fade: [{ d: 'M8 52 C24 52 28 12 56 12' }, { d: 'M8 52 H56' }],
   keyboard: [{ d: 'M6 18 H58 V46 H6 Z' }, { d: 'M14 26 H16 M22 26 H24 M30 26 H32 M38 26 H40 M46 26 H48 M14 32 H16 M46 32 H48 M20 39 H44' }],
+  lock: [{ d: 'M14 30 H50 V56 H14 Z' }, { d: 'M22 30 V20 A10 10 0 0 1 42 20 V30' }, { d: 'M32 40 V46' }],
+  unlock: [{ d: 'M14 30 H50 V56 H14 Z' }, { d: 'M22 30 V20 A10 10 0 0 1 41 16' }, { d: 'M32 40 V46' }],
+  eye: [{ d: 'M6 32 C16 16 48 16 58 32 C48 48 16 48 6 32 Z' }, { d: circle(32, 32, 7), fill: true }],
+  eyeOff: [{ d: 'M6 32 C16 16 48 16 58 32 C48 48 16 48 6 32 Z' }, { d: 'M12 52 L52 12' }],
+  solo: [{ d: 'M12 40 V32 A20 20 0 0 1 52 32 V40' }, { d: 'M12 38 H20 V54 H12 Z' }, { d: 'M44 38 H52 V54 H44 Z' }],
+  more: [{ d: circle(14, 32, 3), fill: true }, { d: circle(32, 32, 3), fill: true }, { d: circle(50, 32, 3), fill: true }],
 } satisfies Record<string, IconShape[]>;
 
 export type IconName = keyof typeof PATHS;

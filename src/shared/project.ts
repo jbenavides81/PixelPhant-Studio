@@ -1,15 +1,18 @@
 import { z } from 'zod';
 
-// The project file (.pphant), format version 2 (Phase 0 plan, section 6; version 2 adds levels and
-// fades, docs/Plan_Mixing.md). It's JSON: a list of edits that points at media files on disk. The
-// app never changes those media files. Version 1 projects open unchanged, with every level at
-// 0 dB and no fades, and are saved as version 2.
+// The project file (.pphant), format version 3 (Phase 0 plan, section 6). Version 2 added levels
+// and fades (docs/Plan_Mixing.md); version 3 adds several tracks, each with a name, lock, show or
+// hide (pictures) and pan (sound) (docs/Plan_Phase2.md). It's JSON: a list of edits that points at
+// media files on disk. The app never changes those media files. Version 1 and 2 projects open
+// unchanged, with everything new at its default, and are saved as version 3.
 //
 // Times on the timeline (`in`, `out`, `at`) are whole frames at the project's frame rate, never
 // seconds, so they can't drift. Frame rates are fractions: 29.97 is 30000/1001.
 
 export const PROJECT_FORMAT = 'pixelphant-project';
-export const PROJECT_VERSION = 2;
+export const PROJECT_VERSION = 3;
+/** The most tracks of each kind (pictures, sound). */
+export const MAX_TRACKS = 10;
 export const PROJECT_EXTENSION = 'pphant';
 /** A project file bigger than this isn't a project (thousands of clips are a few MB). */
 export const MAX_PROJECT_BYTES = 50 * 1024 * 1024;
@@ -84,18 +87,26 @@ const trackSchema = z
     id,
     kind: z.enum(['video', 'audio']),
     clips: z.array(clipSchema),
+    /** The name shown in its header. Missing means "Video 2", "Sound 1" and so on, by its place. */
+    name: z.string().min(1).max(40).optional(),
+    /** Its clips can't be selected or changed. Missing means unlocked. */
+    lock: z.boolean().optional(),
+    /** Picture tracks: hidden from the preview and the export. Missing means shown. */
+    hidden: z.boolean().optional(),
     /** Sound tracks: the mixer's fader, mute and solo. Missing means 0 dB, on, not solo. */
     level: level.optional(),
     mute: z.boolean().optional(),
     solo: z.boolean().optional(),
+    /** Sound tracks: left (-100) to right (100). Missing means the centre. */
+    pan: z.number().int().min(-100).max(100).optional(),
   })
   .strict();
 
 export const projectSchema = z
   .object({
     format: z.literal(PROJECT_FORMAT),
-    // Version 1 is read as version 2: it just has nothing set.
-    version: z.union([z.literal(1), z.literal(PROJECT_VERSION)]).transform((): typeof PROJECT_VERSION => PROJECT_VERSION),
+    // Versions 1 and 2 are read as version 3: they just have nothing new set.
+    version: z.union([z.literal(1), z.literal(2), z.literal(PROJECT_VERSION)]).transform((): typeof PROJECT_VERSION => PROJECT_VERSION),
     settings: settingsSchema,
     media: z.array(mediaSchema),
     tracks: z.array(trackSchema),
@@ -204,6 +215,10 @@ function crossCheck(p: Project): string[] {
     if (mediaIds.has(m.id)) problems.push(`media ${m.id} is listed twice`);
     mediaIds.add(m.id);
   }
+  for (const kind of ['video', 'audio'] as const) {
+    const n = p.tracks.filter((t) => t.kind === kind).length;
+    if (n > MAX_TRACKS) problems.push(`there are ${n} ${kind} tracks; the most is ${MAX_TRACKS}`);
+  }
   const trackIds = new Set<string>();
   const clipIds = new Map<string, string>();
   for (const t of p.tracks) {
@@ -215,9 +230,14 @@ function crossCheck(p: Project): string[] {
       if (!mediaIds.has(c.media)) problems.push(`clip ${c.id} uses media ${c.media}, which isn't in the project`);
     }
   }
+  const kindOf = new Map(p.tracks.map((t) => [t.id, t.kind]));
   for (const t of p.tracks) {
     for (const c of t.clips) {
-      if (c.linkedTo !== undefined && !clipIds.has(c.linkedTo)) problems.push(`clip ${c.id} is linked to clip ${c.linkedTo}, which doesn't exist`);
+      if (c.linkedTo === undefined) continue;
+      const other = clipIds.get(c.linkedTo);
+      if (other === undefined) problems.push(`clip ${c.id} is linked to clip ${c.linkedTo}, which doesn't exist`);
+      // A picture is linked to its sound: one on a picture track, the other on a sound track.
+      else if (kindOf.get(other) === t.kind) problems.push(`clip ${c.id} is linked to clip ${c.linkedTo}, on the same kind of track`);
     }
   }
   return problems;

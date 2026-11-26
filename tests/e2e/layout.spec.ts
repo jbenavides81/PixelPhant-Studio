@@ -169,10 +169,10 @@ test('the bar above the timeline: drag or keys make it taller, tracks grow, it i
   await key(win, 'Home');
   await expect.poll(() => height(video)).toBe(128);
   await dropMedia(win, 'a-1080p30.mp4', 0, 'video');
-  await dropMedia(win, 'g-tone.wav', 400, 'audio');
+  await dropMedia(win, 'g-tone.wav', 300, 'audio');
   const v = clipNamed(win, 'video', 'a-1080p30.mp4');
   const a = clipNamed(win, 'audio', 'g-tone.wav');
-  await expect(a).toHaveAttribute('data-at', '400');
+  await expect(a).toHaveAttribute('data-at', '300');
   const zoom = Number(await win.getByTestId('timeline').getAttribute('data-zoom'));
   const h = await centre(v.getByTestId('fade-in-handle'));
   await mouseDrag(win, h, { x: h.x + 30 * zoom, y: h.y });
@@ -182,7 +182,7 @@ test('the bar above the timeline: drag or keys make it taller, tracks grow, it i
   expect(Number(await a.getAttribute('data-gain'))).toBeLessThan(-5);
   const ac = await centre(a);
   await mouseDrag(win, { x: ac.x, y: ac.y + 15 }, { x: ac.x + 50 * zoom, y: ac.y + 15 });
-  expect(Math.abs(Number(await a.getAttribute('data-at')) - 450)).toBeLessThanOrEqual(2);
+  expect(Math.abs(Number(await a.getAttribute('data-at')) - 350)).toBeLessThanOrEqual(2);
 
   // Set a height, restart: it's the same.
   await bar.focus();

@@ -253,12 +253,12 @@ export function Editor({
 
   /** Files dropped on the timeline: added to Project media (if they're new) and placed, in one step. */
   const dropOnTimeline = useCallback(
-    async (paths: string[], frame: number) => {
+    async (paths: string[], frame: number, track = 1) => {
       const fresh = paths.filter((p) => !findByPath(project, p));
       let placedAt = frame;
       const r = await media.importPaths(fresh, (q) => {
         const ids = paths.map((p) => findByPath(q, p)?.id).filter((id): id is string => !!id);
-        const placed = insertMedia(q, ids, frame);
+        const placed = insertMedia(q, ids, frame, track);
         placedAt = placed.at;
         return placed.project;
       });
@@ -434,7 +434,7 @@ export function Editor({
         onRedo={onRedo}
         onShortcuts={onShortcuts}
         onActivate={activateTimeline}
-        onDropPaths={(paths, frame) => void dropOnTimeline(paths, frame)}
+        onDropPaths={(paths, frame, track) => void dropOnTimeline(paths, frame, track)}
         onMessage={(text) => onMessage({ text })}
       />
 

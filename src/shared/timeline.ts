@@ -16,7 +16,12 @@
 // A clip's level and fades (src/shared/mix.ts) go with it: a trim keeps its fades, shortened if the
 // clip gets too short for them, and a split gives the fade-in to the first half and the fade-out
 // to the second. Linked clips each have their own fades.
-import type { Project } from './project';
+//
+// There can be several tracks of each kind (src/shared/tracks.ts, docs/Plan_Phase2.md). Clips on a
+// locked track, and clips whose linked partner is on one, are never changed by an edit, but they
+// still move along when room is made or a gap is closed, so nothing drifts out of sync.
+import { MAX_TRACKS, type Project } from './project';
+import { ensureTrack, trackAt, trackNumber, tracksOf } from './tracks';
 
 export type Clip = Project['tracks'][number]['clips'][number];
 export type Track = Project['tracks'][number];
@@ -67,8 +72,24 @@ export function mediaOf(p: Project, clip: Clip): Media | undefined {
 }
 
 /** The clip on a track at a timeline frame. */
+export function clipOn(track: Track | undefined, frame: number): Clip | undefined {
+  return track?.clips.find((c) => c.at <= frame && frame < clipEnd(c));
+}
+
+/** The clip at a timeline frame on track 1 of a kind. */
 export function clipAt(p: Project, kind: TrackKind, frame: number): Clip | undefined {
-  return p.tracks.find((t) => t.kind === kind)?.clips.find((c) => c.at <= frame && frame < clipEnd(c));
+  return clipOn(trackAt(p, kind, 1), frame);
+}
+
+/** The pictures at a timeline frame, from the bottom layer up: picture track 1 first, hidden tracks left out. */
+export function layersAt(p: Project, frame: number): { track: Track; clip: Clip }[] {
+  const out: { track: Track; clip: Clip }[] = [];
+  for (const track of tracksOf(p, 'video')) {
+    if (track.hidden) continue;
+    const clip = clipOn(track, frame);
+    if (clip) out.push({ track, clip });
+  }
+  return out;
 }
 
 /** The ids, with each clip's linked partner added. */
@@ -81,6 +102,20 @@ export function withLinked(p: Project, ids: Iterable<string>): Set<string> {
     if (found.clip.linkedTo && findClip(p, found.clip.linkedTo)) out.add(found.clip.linkedTo);
   }
   return out;
+}
+
+/** Whether a clip, or its linked partner, is on a locked track. */
+function lockedGroup(p: Project, id: string): boolean {
+  const found = findClip(p, id);
+  if (!found) return false;
+  if (found.track.lock) return true;
+  const partner = found.clip.linkedTo ? findClip(p, found.clip.linkedTo) : undefined;
+  return !!partner?.track.lock;
+}
+
+/** The ids with their linked partners, leaving out any clip that is (or whose partner is) on a locked track. */
+export function editable(p: Project, ids: Iterable<string>): Set<string> {
+  return new Set([...withLinked(p, ids)].filter((id) => !lockedGroup(p, id)));
 }
 
 /** "c1", "c2"… one more than the highest in use. */
@@ -117,16 +152,14 @@ function mapClips(p: Project, f: (c: Clip, track: Track) => Clip | null): Projec
 
 // ---- making room ----
 
-const ALL_TRACKS: ReadonlySet<TrackKind> = new Set(['video', 'audio']);
-
 /**
  * Where something dropped at `frame` lands: if it's in the middle of a clip (one not being
- * moved) on a track it goes on, the nearer edge of that clip, so nothing is ever split or
- * covered by a drop.
+ * moved) on a track it goes on (`onto`, track ids; every track when not given), the nearer edge
+ * of that clip, so nothing is ever split or covered by a drop.
  */
-export function landingFrame(p: Project, frame: number, moving: ReadonlySet<string> = new Set(), onto: ReadonlySet<TrackKind> = ALL_TRACKS): number {
+export function landingFrame(p: Project, frame: number, moving: ReadonlySet<string> = new Set(), onto?: ReadonlySet<string>): number {
   let at = Math.max(0, Math.round(frame));
-  const candidates = p.tracks.filter((t) => onto.has(t.kind)).flatMap((t) => t.clips);
+  const candidates = p.tracks.filter((t) => !onto || onto.has(t.id)).flatMap((t) => t.clips);
   for (let i = 0; i < 50; i++) {
     const inside = candidates.find((c) => !moving.has(c.id) && c.at < at && at < clipEnd(c));
     if (!inside) return at;
@@ -140,9 +173,9 @@ export function landingFrame(p: Project, frame: number, moving: ReadonlySet<stri
  * the tracks being dropped onto. Every track moves by the same amount, so linked clips stay in
  * sync. `at` must not be inside a clip on those tracks (use landingFrame first).
  */
-function makeRoom(p: Project, at: number, length: number, moving: ReadonlySet<string>, onto: ReadonlySet<TrackKind>): Project {
+function makeRoom(p: Project, at: number, length: number, moving: ReadonlySet<string>, onto: ReadonlySet<string>): Project {
   let push = 0;
-  for (const t of p.tracks.filter((x) => onto.has(x.kind))) {
+  for (const t of p.tracks.filter((x) => onto.has(x.id))) {
     const next = t.clips.filter((c) => !moving.has(c.id) && c.at >= at).reduce((m, c) => Math.min(m, c.at), Infinity);
     if (next < at + length) push = Math.max(push, at + length - next);
   }
@@ -160,11 +193,7 @@ export function placementLength(p: Project, mediaIds: string[]): number {
   }, 0);
 }
 
-/**
- * Places media files one after another from `frame` (or the nearest clip edge). A video's own
- * sound goes on the audio track, linked to its picture. Later clips move along to make room.
- */
-/** The tracks media files go on: pictures on the video track, sound on the audio track. */
+/** The kinds of track media files go on: pictures on a picture track, sound on a sound track. */
 export function tracksFor(p: Project, mediaIds: string[]): Set<TrackKind> {
   const out = new Set<TrackKind>();
   for (const id of mediaIds) {
@@ -176,13 +205,41 @@ export function tracksFor(p: Project, mediaIds: string[]): Set<TrackKind> {
   return out;
 }
 
-export function insertMedia(p: Project, mediaIds: string[], frame: number): { project: Project; clipIds: string[]; at: number } {
+/** The ids of the tracks with this number that media files would go on (those that exist yet). */
+function placementTracks(p: Project, mediaIds: string[], number: number): Set<string> {
+  const out = new Set<string>();
+  for (const kind of tracksFor(p, mediaIds)) {
+    const t = trackAt(p, kind, number);
+    if (t) out.add(t.id);
+  }
+  return out;
+}
+
+/** Whether media dropped on track `number` would go on a locked track. */
+export function placementLocked(p: Project, mediaIds: string[], number: number): boolean {
+  return [...tracksFor(p, mediaIds)].some((kind) => !!trackAt(p, kind, number)?.lock);
+}
+
+/**
+ * Places media files one after another from `frame` (or the nearest clip edge), on the tracks
+ * with this number: picture track 2 and sound track 2, say, which are added if they aren't there
+ * yet. A video's own sound goes on the sound track, linked to its picture. Later clips move along
+ * to make room. Nothing is placed on a locked track.
+ */
+export function insertMedia(p: Project, mediaIds: string[], frame: number, number = 1): { project: Project; clipIds: string[]; at: number } {
+  const n = Math.min(MAX_TRACKS, Math.max(1, Math.round(number)));
   const items = mediaIds.map((id) => p.media.find((m) => m.id === id)).filter((m): m is Media => !!m);
-  const onto = tracksFor(p, mediaIds);
-  const at = landingFrame(p, frame, new Set(), onto);
-  if (items.length === 0) return { project: p, clipIds: [], at };
+  const at = landingFrame(p, frame, new Set(), placementTracks(p, mediaIds, n));
+  if (items.length === 0 || placementLocked(p, mediaIds, n)) return { project: p, clipIds: [], at };
+  let next = p;
+  const target: Partial<Record<TrackKind, string>> = {};
+  for (const kind of tracksFor(p, mediaIds)) {
+    const r = ensureTrack(next, kind, n)!;
+    next = r.project;
+    target[kind] = r.track.id;
+  }
   const total = items.reduce((s, m) => s + placedFrames(p, m), 0);
-  let next = makeRoom(p, at, total, new Set(), onto);
+  next = makeRoom(next, at, total, new Set(), new Set(Object.values(target)));
   const newId = idMaker(next);
   const added: { kind: TrackKind; clip: Clip }[] = [];
   let pos = at;
@@ -196,27 +253,64 @@ export function insertMedia(p: Project, mediaIds: string[], frame: number): { pr
     if (a) added.push({ kind: 'audio', clip: { id: a, media: m.id, in: 0, out: length, at: pos, ...(v ? { linkedTo: v } : {}) } });
     pos += length;
   }
-  next = { ...next, tracks: next.tracks.map((t) => ({ ...t, clips: sorted([...t.clips, ...added.filter((x) => x.kind === t.kind).map((x) => x.clip)]) })) };
+  next = {
+    ...next,
+    tracks: next.tracks.map((t) => (t.id === target.video || t.id === target.audio ? { ...t, clips: sorted([...t.clips, ...added.filter((x) => target[x.kind] === t.id).map((x) => x.clip)]) } : t)),
+  };
   return { project: next, clipIds: added.map((x) => x.clip.id), at };
 }
 
 // ---- moving ----
 
 /**
- * Moves clips (and their linked partners) together by `delta` frames, keeping their spacing.
- * Where they land in the middle of another clip, they go to its nearer edge; clips from there
- * on move along to make room. Returns where the first moved clip landed.
+ * How many tracks up (+) or down (-) clips can move together: as far as asked, but so that every
+ * clip stays within tracks 1 to 10 of its kind. 0 if any would land on a locked track.
  */
-export function moveClips(p: Project, ids: Iterable<string>, delta: number): { project: Project; at: number; moved: boolean } {
+export function trackShiftFor(p: Project, ids: Iterable<string>, by: number): number {
   const moving = withLinked(p, ids);
+  let shift = Math.round(by);
+  const numbers: { kind: TrackKind; n: number }[] = [];
+  for (const t of p.tracks) if (t.clips.some((c) => moving.has(c.id))) numbers.push({ kind: t.kind, n: trackNumber(p, t) });
+  if (numbers.length === 0) return 0;
+  const low = Math.min(...numbers.map((x) => x.n));
+  const high = Math.max(...numbers.map((x) => x.n));
+  shift = Math.min(MAX_TRACKS - high, Math.max(1 - low, shift));
+  if (shift !== 0 && numbers.some((x) => trackAt(p, x.kind, x.n + shift)?.lock)) return 0;
+  return shift;
+}
+
+/**
+ * Moves clips (and their linked partners) together by `delta` frames, keeping their spacing, and
+ * `tracks` tracks up or down (each clip among its own kind: a picture from track 1 to 2 takes its
+ * sound from sound track 1 to 2), adding tracks if needed. Where they land in the middle of
+ * another clip, they go to its nearer edge; clips from there on move along to make room. Clips on
+ * locked tracks don't move. Returns where the first moved clip landed.
+ */
+export function moveClips(p: Project, ids: Iterable<string>, delta: number, tracks = 0): { project: Project; at: number; moved: boolean } {
+  const moving = editable(p, ids);
   const clips = allClips(p).filter((c) => moving.has(c.id));
   if (clips.length === 0) return { project: p, at: 0, moved: false };
   const start = Math.min(...clips.map((c) => c.at));
   const end = Math.max(...clips.map(clipEnd));
-  const onto = new Set(p.tracks.filter((t) => t.clips.some((c) => moving.has(c.id))).map((t) => t.kind));
-  const at = landingFrame(p, Math.max(0, start + Math.round(delta)), moving, onto);
+  // First onto their new tracks, at the same times; then along the timeline.
+  let next = p;
+  const shiftTracks = trackShiftFor(p, moving, tracks);
+  if (shiftTracks !== 0) {
+    const dest = new Map<string, string>();
+    for (const t of p.tracks) {
+      if (!t.clips.some((c) => moving.has(c.id))) continue;
+      const r = ensureTrack(next, t.kind, trackNumber(p, t) + shiftTracks)!;
+      next = r.project;
+      dest.set(t.id, r.track.id);
+    }
+    const lifted = new Map<string, Clip[]>();
+    for (const t of p.tracks) for (const c of t.clips) if (moving.has(c.id)) lifted.set(dest.get(t.id)!, [...(lifted.get(dest.get(t.id)!) ?? []), c]);
+    next = { ...next, tracks: next.tracks.map((t) => ({ ...t, clips: sorted([...t.clips.filter((c) => !moving.has(c.id)), ...(lifted.get(t.id) ?? [])]) })) };
+  }
+  const onto = new Set(next.tracks.filter((t) => t.clips.some((c) => moving.has(c.id))).map((t) => t.id));
+  const at = landingFrame(next, Math.max(0, start + Math.round(delta)), moving, onto);
   const shift = at - start;
-  let next = makeRoom(p, at, end - start, moving, onto);
+  next = makeRoom(next, at, end - start, moving, onto);
   next = mapClips(next, (c) => (moving.has(c.id) ? { ...c, at: c.at + shift } : c));
   return { project: next, at, moved: next !== p && !sameTimeline(p, next) };
 }
@@ -241,6 +335,8 @@ export interface TrimOptions {
 export function trimRange(p: Project, id: string, edge: Edge, options: TrimOptions = {}): { min: number; max: number } | undefined {
   const found = findClip(p, id);
   if (!found) return undefined;
+  // Nothing on a locked track is trimmed (with its partner, the partner can't be locked either).
+  if (options.only ? found.track.lock : lockedGroup(p, id)) return undefined;
   const clip = found.clip;
   let min = -Infinity;
   let max = Infinity;
@@ -342,7 +438,8 @@ export function edgeOffset(p: Project, c: Clip, edge: Edge): number {
  */
 export function splitClips(p: Project, ids: Iterable<string> | null, frame: number): { project: Project; newIds: string[] } {
   const chosen = ids ? withLinked(p, ids) : null;
-  const targets = allClips(p).filter((c) => (!chosen || chosen.has(c.id)) && c.at < frame && frame < clipEnd(c));
+  const locked = new Set(p.tracks.filter((t) => t.lock).flatMap((t) => t.clips.map((c) => c.id)));
+  const targets = allClips(p).filter((c) => (!chosen || chosen.has(c.id)) && !locked.has(c.id) && c.at < frame && frame < clipEnd(c));
   if (targets.length === 0) return { project: p, newIds: [] };
   const newId = idMaker(p);
   const second = new Map(targets.map((c) => [c.id, newId()]));
@@ -379,9 +476,9 @@ export function splitClips(p: Project, ids: Iterable<string> | null, frame: numb
 
 // ---- deleting ----
 
-/** Removes clips (and partners), leaving a gap. */
+/** Removes clips (and partners), leaving a gap. Clips on locked tracks stay. */
 export function deleteClips(p: Project, ids: Iterable<string>): Project {
-  const gone = withLinked(p, ids);
+  const gone = editable(p, ids);
   if (gone.size === 0) return p;
   return mapClips(p, (c) => (gone.has(c.id) ? null : c));
 }
@@ -391,7 +488,7 @@ export function deleteClips(p: Project, ids: Iterable<string>): Project {
  * back by the same amount, as far as the other tracks have room. Linked clips stay in sync.
  */
 export function rippleDelete(p: Project, ids: Iterable<string>): Project {
-  const gone = withLinked(p, ids);
+  const gone = editable(p, ids);
   const removed = allClips(p).filter((c) => gone.has(c.id));
   if (removed.length === 0) return p;
   // The spans removed, merged and taken from the right so earlier shifts don't disturb later ones.
@@ -425,7 +522,8 @@ export function anyLinked(p: Project, ids: Iterable<string>): boolean {
 
 /** Unlinks the clips from their partners, so each can be moved and trimmed on its own. */
 export function unlinkClips(p: Project, ids: Iterable<string>): Project {
-  const set = withLinked(p, ids);
+  const set = editable(p, ids);
+  if (![...set].some((id) => findClip(p, id)?.clip.linkedTo)) return p;
   return mapClips(p, (c) => {
     if (!set.has(c.id) || !c.linkedTo) return c;
     const { linkedTo: _, ...rest } = c;
@@ -447,7 +545,7 @@ export function canLink(p: Project, ids: Iterable<string>): [Clip, Clip] | null 
   if (list.length !== 2) return null;
   const v = list.find((x) => x.track.kind === 'video');
   const a = list.find((x) => x.track.kind === 'audio');
-  if (!v || !a || v.clip.linkedTo || a.clip.linkedTo || !inSync(v.clip, a.clip)) return null;
+  if (!v || !a || v.track.lock || a.track.lock || v.clip.linkedTo || a.clip.linkedTo || !inSync(v.clip, a.clip)) return null;
   return [v.clip, a.clip];
 }
 

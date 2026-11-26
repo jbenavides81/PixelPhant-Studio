@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { clampDb, dbText, gainToDb, MAX_DB, setMasterLevel, setTrackMix, SILENT_DB } from '../../../shared/mix';
+import { clampDb, clampPan, dbText, gainToDb, MAX_DB, panText, setMasterLevel, setTrackMix, SILENT_DB } from '../../../shared/mix';
 import type { Project } from '../../../shared/project';
+import { trackName, tracksOf } from '../../../shared/tracks';
 import type { Update } from '../App';
 import type { PreviewHandle } from './Preview';
 
 // The Mixer tab (docs/Plan_Mixing.md, step B): a strip for each sound track and a master strip,
-// each with a level fader in dB, a peak meter, and (for tracks) mute and solo. Faders work by
+// each with a level fader in dB, a peak meter, and (for tracks) mute, solo and pan. Faders work by
 // dragging or by the arrow keys once focused, and a double-click resets one to 0 dB. A fader
 // dragged in one movement is one undo step.
 
@@ -71,15 +72,15 @@ export function Mixer({ project, update, handle, visible }: { project: Project; 
     },
   });
 
-  const tracks = project.tracks.filter((t) => t.kind === 'audio');
+  const tracks = tracksOf(project, 'audio');
   return (
     <div className="pp-mixer" data-testid="mixer">
       <div className="pp-mixer-strips">
-        {tracks.map((t, i) => (
+        {tracks.map((t) => (
           <Strip
             key={t.id}
             id={t.id}
-            name={tracks.length > 1 ? `Sound ${i + 1}` : 'Sound'}
+            name={trackName(project, t)}
             level={t.level ?? 0}
             reading={readings[t.id]}
             {...fader((p, db) => setTrackMix(p, t.id, { level: db }))}
@@ -87,6 +88,8 @@ export function Mixer({ project, update, handle, visible }: { project: Project; 
             solo={!!t.solo}
             onMute={() => update((p) => setTrackMix(p, t.id, { mute: !t.mute }))}
             onSolo={() => update((p) => setTrackMix(p, t.id, { solo: !t.solo }))}
+            pan={t.pan ?? 0}
+            panControl={fader((p, v) => setTrackMix(p, t.id, { pan: v }))}
           />
         ))}
         <Strip id="master" name="Master" level={project.master?.level ?? 0} reading={readings.master} {...fader((p, db) => setMasterLevel(p, db))} />
@@ -110,6 +113,8 @@ function Strip({
   solo,
   onMute,
   onSolo,
+  pan,
+  panControl,
 }: {
   id: string;
   name: string;
@@ -122,6 +127,9 @@ function Strip({
   solo?: boolean;
   onMute?: () => void;
   onSolo?: () => void;
+  /** Sound tracks: left (-100) to right (100). */
+  pan?: number;
+  panControl?: { onBegin: () => void; onSet: (v: number) => void; onEnd: () => void };
 }) {
   const peak = reading?.peak ?? -Infinity;
   const hold = reading?.hold ?? -Infinity;
@@ -170,6 +178,35 @@ function Strip({
       <span className="pp-muted pp-strip-peak" title="The loudest moment just now">
         Peak {Number.isFinite(hold) ? dbText(Math.max(SILENT_DB, hold)) : '–'}
       </span>
+      {pan !== undefined && panControl && (
+        <div className="pp-pan">
+          <label className="pp-pan-head" htmlFor={`pan-input-${id}`}>
+            <span className="pp-muted">Pan</span>
+            <output data-testid={`pan-value-${id}`}>{panText(pan)}</output>
+          </label>
+          <input
+            id={`pan-input-${id}`}
+            type="range"
+            min={-100}
+            max={100}
+            step={5}
+            value={pan}
+            aria-label={`${name} pan`}
+            aria-valuetext={panText(pan)}
+            title="Drag, or use the arrow keys. Double-click to go back to the centre."
+            data-testid={`pan-${id}`}
+            onPointerDown={panControl.onBegin}
+            onPointerUp={panControl.onEnd}
+            onPointerCancel={panControl.onEnd}
+            onBlur={panControl.onEnd}
+            onChange={(e) => panControl.onSet(clampPan(Number(e.target.value)))}
+            onDoubleClick={() => {
+              panControl.onEnd();
+              panControl.onSet(0);
+            }}
+          />
+        </div>
+      )}
       {onMute && onSolo && (
         <div className="pp-strip-buttons">
           <button type="button" className="pp-button pp-small" aria-pressed={mute} onClick={onMute} data-testid={`mute-${id}`} title="Mute this track">

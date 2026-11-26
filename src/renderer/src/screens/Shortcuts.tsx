@@ -20,9 +20,10 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
       ['Tab', 'Go from clip to clip'],
       ['Enter', 'Select the clip you are on'],
       ['Ctrl+Enter', 'Add the clip you are on to the selection, or take it out'],
-      ['Ctrl+A', 'Select every clip'],
+      ['Ctrl+A', 'Select every clip (except on locked tracks)'],
       ['Escape', 'Select nothing'],
       ['Alt+Left arrow, Alt+Right arrow', 'Move the selected clips one frame (with Shift, 10 frames)'],
+      ['Alt+Up arrow, Alt+Down arrow', "Move the selected clips to the track above or below. A video's sound goes to the sound track with the same number"],
       ['[ and ]', "Trim the selected clip's start or end to the playhead (a video and its sound together)"],
       ['Alt+[ and Alt+]', 'Trim only the picture or only the sound you selected, so the sound can start before its picture or carry on after it'],
       ['Alt while dragging a clip edge', 'Trim only that clip. Where another clip touches the edge, move the cut between them instead'],
@@ -34,6 +35,16 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
       ['= and -', 'Zoom in or out'],
       ['\\', 'Zoom to fit the whole timeline'],
       ['Tab to the bar above the timeline, then Up or Down arrow', 'Make the timeline taller or shorter; Home and End go to the tallest and the usual height. Double-click the bar to put it back'],
+      ['Shift and the mouse wheel', 'Scroll up and down through the tracks'],
+    ],
+  },
+  {
+    group: 'Tracks',
+    keys: [
+      ['Tab to a track name', 'Its buttons: show or hide (video), mute and solo (sound), lock, and the track menu'],
+      ['Menu key or Shift+F10 on a track name', 'Open the track menu: rename, move up or down, add a video or sound track, remove the track'],
+      ['F2 on a track name', 'Rename the track (Enter keeps the name, Escape doesn’t)'],
+      ['Alt+Up arrow, Alt+Down arrow on a track name', 'Move the track up or down. The top video track is drawn over the ones below'],
     ],
   },
   {
@@ -46,6 +57,7 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
       ['Alt while dragging a fade handle', 'Fade the picture and its sound together'],
       ['Menu key or Shift+F10', 'Open the clip menu: fade shapes, match fades, remove fades, Normalize, reset the level'],
       ['Tab to a Mixer fader, then the arrow keys', 'Move it 0.5 dB a step; Home and End go to silent and +12 dB. Double-click resets it to 0 dB'],
+      ['Tab to a Mixer pan, then the arrow keys', 'Move the sound towards the left or the right; Home and End go all the way. Double-click puts it back in the centre'],
     ],
   },
   {

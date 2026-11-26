@@ -266,15 +266,15 @@ describe('clip levels and fades as edits', () => {
 });
 
 describe('project format 2', () => {
-  it('a version 1 project opens unchanged, as version 2 with everything at its default', () => {
+  it('a version 1 project opens unchanged, as version 3 with everything at its default', () => {
     const v1 = { ...project(), version: 1 };
     const r = parseProject(JSON.stringify(v1));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.project.version).toBe(2);
+    expect(r.project.version).toBe(3);
     expect(r.project.tracks).toEqual(v1.tracks);
     expect(r.project.master).toBeUndefined();
-    expect(JSON.parse(serializeProject(r.project)).version).toBe(2);
+    expect(JSON.parse(serializeProject(r.project)).version).toBe(3);
   });
 
   it('levels, fades, the mixer and the master are saved and read back exactly', () => {

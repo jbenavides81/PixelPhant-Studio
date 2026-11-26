@@ -82,7 +82,7 @@ describe('the project format', () => {
   });
 
   it('a project from a newer version says to install the newer version', () => {
-    const r = bad((p) => (p.version = 3));
+    const r = bad((p) => (p.version = 4));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.problem).toMatch(/newer version/);
   });

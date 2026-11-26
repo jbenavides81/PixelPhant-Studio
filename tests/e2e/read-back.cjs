@@ -1,7 +1,7 @@
 // Reads an exported video back with Mediabunny, inside Electron (as scripts/make-fixtures.cjs
 // does), and prints what it found as JSON: length, frame count, size, frame rate, codecs, each
 // frame's number (the 14 blocks the test media draws) and brightness, and the sound's loudness
-// in each frame's time. Run by tests/e2e/readBack.ts: electron tests/e2e/read-back.cjs <file>
+// in each hundredth of a second, on the left and on the right. Run by tests/e2e/readBack.ts: electron tests/e2e/read-back.cjs <file>
 const { app, BrowserWindow, protocol } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -41,25 +41,29 @@ window.readBack = async (quick) => {
     }
     if (!quick) out.video = { width: w, height: h, codec: await v.getCodecParameterString(), frames: ids.length, rate: stats.averagePacketRate, ids, light, times };
   }
-  if (a && quick) out.audio = { codec: await a.getCodecParameterString(), sampleRate: a.sampleRate, channels: a.numberOfChannels, duration: await a.computeDuration(), onset: null, peaks: [] };
+  if (a && quick) out.audio = { codec: await a.getCodecParameterString(), sampleRate: a.sampleRate, channels: a.numberOfChannels, duration: await a.computeDuration(), onset: null, peaks: [], peaksRight: [] };
   else if (a) {
     const rate = a.sampleRate;
     let peaks = [];
+    let peaksRight = [];
     let onset = null;
     // Loudness (peak) in each 1/100 s, and the first moment it's clearly not silent.
     const step = rate / 100;
     for await (const { buffer, timestamp } of new MB.AudioBufferSink(a).buffers()) {
       const d = buffer.getChannelData(0);
+      const r = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : d;
       for (let i = 0; i < d.length; i++) {
         const t = timestamp + i / rate;
         const slot = Math.floor(t * 100 + 1e-9);
         const v = Math.abs(d[i]);
         if (slot >= 0) peaks[slot] = Math.max(peaks[slot] ?? 0, v);
+        if (slot >= 0) peaksRight[slot] = Math.max(peaksRight[slot] ?? 0, Math.abs(r[i]));
         if (onset === null && v > 0.02) onset = t;
       }
     }
     peaks = Array.from(peaks, (p) => +(p ?? 0).toFixed(4));
-    out.audio = { codec: await a.getCodecParameterString(), sampleRate: rate, channels: a.numberOfChannels, duration: await a.computeDuration(), onset, peaks };
+    peaksRight = Array.from(peaksRight, (p) => +(p ?? 0).toFixed(4));
+    out.audio = { codec: await a.getCodecParameterString(), sampleRate: rate, channels: a.numberOfChannels, duration: await a.computeDuration(), onset, peaks, peaksRight };
   }
   return out;
 };
