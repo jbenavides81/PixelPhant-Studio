@@ -372,22 +372,22 @@ describe('pan', () => {
   });
 });
 
-describe('project format 3', () => {
+describe('project format 3 (and later)', () => {
   const fixtureV2 = (): Record<string, unknown> => {
     const p = JSON.parse(serializeProject(insertMedia(base(), ['m1'], 0).project)) as Record<string, unknown>;
     p.version = 2;
     return p;
   };
 
-  it('a version 2 project opens unchanged, and is saved as version 3', () => {
+  it('a version 2 project opens unchanged, and is saved as the current version', () => {
     const v2 = fixtureV2();
     const r = parseProject(JSON.stringify(v2));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.project.version).toBe(PROJECT_VERSION);
-    expect(PROJECT_VERSION).toBe(3);
+    expect(PROJECT_VERSION).toBeGreaterThanOrEqual(3);
     expect(r.project.tracks).toEqual(v2.tracks);
-    expect(JSON.parse(serializeProject(r.project)).version).toBe(3);
+    expect(JSON.parse(serializeProject(r.project)).version).toBe(PROJECT_VERSION);
   });
 
   it('tracks, names, locks, hiding and pan are saved and read back exactly', () => {

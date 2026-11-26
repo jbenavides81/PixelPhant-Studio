@@ -156,6 +156,8 @@ export function Timeline({
   onActivate,
   onDropPaths,
   onMessage,
+  onSelection,
+  onTrackLayer,
   grow = false,
 }: {
   visible: boolean;
@@ -175,6 +177,10 @@ export function Timeline({
   /** Files dropped on the timeline, at a frame, on the tracks with this number. */
   onDropPaths: (paths: string[], frame: number, track: number) => void;
   onMessage: (text: string) => void;
+  /** The selected clips, whenever they change. */
+  onSelection?: (ids: string[]) => void;
+  /** A picture track's Opacity and blend mode, from its menu. */
+  onTrackLayer?: (trackId: string) => void;
   /** True when the timeline has been made taller: the tracks grow to fill it. */
   grow?: boolean;
 }) {
@@ -210,6 +216,12 @@ export function Timeline({
 
   // Clips taken off the timeline (by undo, say) drop out of the selection.
   const live = useMemo(() => new Set([...selected].filter((id) => findClip(project, id))), [selected, project]);
+  const reportSelection = useRef(onSelection);
+  reportSelection.current = onSelection;
+  const liveKey = [...live].sort().join('|');
+  useEffect(() => {
+    reportSelection.current?.(liveKey ? liveKey.split('|') : []);
+  }, [liveKey]);
   const shownSelection = useMemo(() => new Set([...withLinked(project, live)].filter((id) => !isLocked(project, id))), [project, live]);
 
   // ---- geometry ----
@@ -1059,6 +1071,7 @@ export function Timeline({
                 onRename={(id) => setRenaming(id)}
                 onMove={moveTrackBy}
                 onRemove={removeTrackById}
+                onLayer={(id) => onTrackLayer?.(id)}
               />
             )}
             {end === 0 && !drop && (
@@ -1632,6 +1645,7 @@ function TrackMenuPopup({
   onRename,
   onMove,
   onRemove,
+  onLayer,
 }: {
   project: Project;
   track: Track | null;
@@ -1642,6 +1656,7 @@ function TrackMenuPopup({
   onRename: (id: string) => void;
   onMove: (id: string, up: boolean) => void;
   onRemove: (id: string) => void;
+  onLayer: (id: string) => void;
 }) {
   const menu = usePopupMenu(x, y, onClose);
   const act = (f: () => void) => () => {
@@ -1676,6 +1691,11 @@ function TrackMenuPopup({
           <button type="button" role="menuitem" className="pp-menu-item" disabled={!canDown} onClick={act(() => onMove(track.id, false))} data-testid="menu-track-down">
             Move down (Alt+Down arrow)
           </button>
+          {track.kind === 'video' && (
+            <button type="button" role="menuitem" className="pp-menu-item" onClick={act(() => onLayer(track.id))} data-testid="menu-track-layer">
+              Opacity and blend mode…
+            </button>
+          )}
           <div className="pp-menu-sep" />
         </>
       )}

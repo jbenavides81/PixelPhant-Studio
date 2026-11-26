@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 1.1.0:** the cut editor, now with several tracks. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, set levels, pan and fades, and export an MP4. Phase 2 adds picture layers, transitions, titles and more, one step at a time; see [docs/Plan_Phase2.md](docs/Plan_Phase2.md) and [docs/Roadmap.md](docs/Roadmap.md).
+**Version 1.2.0:** the cut editor, now with several tracks and picture layers. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place pictures anywhere in the frame, set levels, pan and fades, and export an MP4. Phase 2 adds picture layers, transitions, titles and more, one step at a time; see [docs/Plan_Phase2.md](docs/Plan_Phase2.md) and [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -43,6 +43,17 @@ An open-source, offline video editor for Windows. A BC6 app.
 - The ruler shows short times, such as `0:05`, `1:30`, and `15f` (frames) when zoomed in.
 - Drag the bar above the timeline to make it taller. The tracks grow with it, and the height is remembered. With more tracks than fit, the tracks scroll up and down (Shift and the mouse wheel), and the ruler stays at the top.
 - Clips of 29.97, 30 and 60 frames a second mix in one project: each frame of the timeline shows the source frame closest to it.
+
+### Picture layers
+
+- **The Clip tab** shows the selected video or picture clip's settings:
+  - **position** (where its middle is, in pixels from the frame's top left) and **size** (100% fills the frame);
+  - **crop**: each edge cut in by a number of the picture's own pixels, without moving or resizing the rest;
+  - **opacity**: how solid it is, 0 to 100%.
+- **In the preview**, the selected picture has an outline. Drag it to move the picture, or a corner to resize it, keeping its shape. It snaps to the frame's edges and middle (hold Shift to stop it). Click the outline and the arrow keys move it a pixel (Shift: 10).
+- **Each video track** has an opacity and a **blend mode**: Normal, Add, Multiply or Screen. Choose **Opacity and blend mode…** from its menu.
+- **Put back to fill the frame** in the Clip tab undoes a picture's position, size, crop and opacity.
+- The export draws the layers with the same code as the preview, so they look the same.
 
 ### Levels and fades
 
@@ -113,7 +124,7 @@ Other graphics cards, and PCs without one, work too.
 
 ## Installing
 
-1. Run `PixelPhant-Studio-Setup-1.1.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+1. Run `PixelPhant-Studio-Setup-1.2.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
 2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
 3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
 4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.
@@ -153,10 +164,10 @@ PixelPhantΩ Studio is an Electron app (React and TypeScript).
 
 - **Video** is decoded and encoded by WebCodecs, which is built into Electron and uses your graphics card where it can. [Mediabunny](https://github.com/Vanilagy/mediabunny) reads and writes the video files.
 - **No FFmpeg.** There's no separate FFmpeg program; the reasons and the measurements are in [docs/Phase0_Plan.md](docs/Phase0_Plan.md).
-- **Projects** are readable JSON, format version 3 (version 1 and 2 projects still open; projects saved by 1.1 need 1.1 or later). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
+- **Projects** are readable JSON, format version 4 (older projects still open; a project saved by a newer version says so plainly in an older one). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
 - **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, and levels, pan and fades in `src/shared/mix.ts`. Each is tested on its own, along with its undo.
 - **Sound** is mixed by Chromium's built-in sound engine (the Web Audio API): each clip's level and fades, then its track's fader and pan, then the master. Every sound track plays at once.
-- **Pictures** from every video track that isn't hidden are decoded at once and drawn from Video 1 up (src/renderer/src/media/draw.ts), by the same code in the preview and the export.
+- **Pictures** from every video track that isn't hidden are decoded at once and drawn from Video 1 up (`src/renderer/src/media/draw.ts`), by the same code in the preview and the export, each with its position, size, crop, opacity and blend mode (`src/shared/layers.ts`). Blend modes are the canvas's own, drawn on the graphics card.
 - **The export** uses the same mixing code, rendered offline, and draws each picture with the same code as the preview. WebCodecs encodes the video, and Mediabunny writes the MP4 in pieces that the app saves to disk.
 - **Media files are only ever read.** The app's main process opens them read-only and hands the window only the pieces it asks for, so a 20 GB file is never loaded whole.
 

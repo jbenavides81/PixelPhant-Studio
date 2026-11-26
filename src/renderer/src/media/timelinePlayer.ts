@@ -1,6 +1,7 @@
 import { AudioBufferSink, VideoSampleSink, type VideoSample, type WrappedAudioBuffer } from 'mediabunny';
 import { MAX_IMAGE_BYTES } from '../../../shared/media';
-import { onlyMixerChanged, pictureFade } from '../../../shared/mix';
+import { onlyMixerChanged } from '../../../shared/mix';
+import { blendOf, layerAlpha } from '../../../shared/layers';
 import type { Project } from '../../../shared/project';
 import { clipEnd, clipOn, fps as projectFps, layersAt, mediaOf, sourceSeconds, timelineEnd, type Clip, type Track } from '../../../shared/timeline';
 import { tracksOf } from '../../../shared/tracks';
@@ -261,17 +262,24 @@ export class TimelinePlayer {
 
   // ---- showing one frame ----
 
-  /** How bright one track's picture is at a frame (picture fades). */
+  /** How solid one track's picture is at a frame (fades, opacity and the track's opacity). */
   private fadeAt(track: Track, frame: number): number {
     const clip = clipOn(track, frame);
-    return clip ? pictureFade(clip, frame) : 1;
+    return clip ? layerAlpha(track, clip, frame) : 1;
   }
 
   /** Draws the layers, bottom first (draw.ts, shared with the export). */
-  private drawLayers(entries: readonly (Entry | null)[], fades: readonly number[]) {
+  private drawLayers(entries: readonly (Entry | null)[], tracks: readonly Track[], frame: number, project: Project) {
     const { width, height } = this.canvas;
-    const layers: Layer[] = entries.map((e, i) => ({ sample: e?.sample ?? null, still: e?.still ?? null, alpha: fades[i] }));
-    drawLayers(this.g, width, height, layers);
+    const fades = tracks.map((t) => this.fadeAt(t, frame));
+    const layers: Layer[] = entries.map((e, i) => ({
+      sample: e?.sample ?? null,
+      still: e?.still ?? null,
+      alpha: fades[i],
+      clip: clipOn(tracks[i], frame) ?? null,
+      blend: blendOf(tracks[i]),
+    }));
+    drawLayers(this.g, width, height, layers, project.settings.width, project.settings.height);
     entries.forEach((e, i) => {
       if (e) e.fade = fades[i];
     });
@@ -330,10 +338,7 @@ export class TimelinePlayer {
     const entries = await Promise.all(tracks.map((t) => this.entryAt(project, t, frame)));
     const close = () => entries.forEach((e) => e.sample?.close());
     if (gen !== this.generation || this.disposed) return close();
-    this.drawLayers(
-      entries,
-      tracks.map((t) => this.fadeAt(t, frame)),
-    );
+    this.drawLayers(entries, tracks, frame, project);
     close();
     // A trim preview shows another frame without moving the playhead, and a newer seek already
     // waiting has moved it on.
@@ -690,7 +695,12 @@ export class TimelinePlayer {
       if (changed && ready) {
         // A lane that hasn't its first picture yet keeps what it showed before.
         const show = heads.map((h, i) => h ?? (drawnHeads[i] && lanes[i].queue.includes(drawnHeads[i]) ? drawnHeads[i] : null));
-        this.drawLayers(show, fades);
+        this.drawLayers(
+          show,
+          lanes.map((l) => l.track),
+          now,
+          project,
+        );
         for (const h of heads) {
           if (h && !h.drawn) {
             shown++;

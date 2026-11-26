@@ -1,16 +1,17 @@
 import { z } from 'zod';
 
-// The project file (.pphant), format version 3 (Phase 0 plan, section 6). Version 2 added levels
-// and fades (docs/Plan_Mixing.md); version 3 adds several tracks, each with a name, lock, show or
-// hide (pictures) and pan (sound) (docs/Plan_Phase2.md). It's JSON: a list of edits that points at
-// media files on disk. The app never changes those media files. Version 1 and 2 projects open
-// unchanged, with everything new at its default, and are saved as version 3.
+// The project file (.pphant), format version 4 (Phase 0 plan, section 6). Version 2 added levels
+// and fades (docs/Plan_Mixing.md); version 3 several tracks, each with a name, lock, show or hide
+// (pictures) and pan (sound); version 4 picture layers: each picture clip's position, size, crop and
+// opacity, and each picture track's opacity and blend mode (docs/Plan_Phase2.md). It's JSON: a list
+// of edits that points at media files on disk. The app never changes those media files. Older
+// projects open unchanged, with everything new at its default, and are saved as version 4.
 //
 // Times on the timeline (`in`, `out`, `at`) are whole frames at the project's frame rate, never
 // seconds, so they can't drift. Frame rates are fractions: 29.97 is 30000/1001.
 
 export const PROJECT_FORMAT = 'pixelphant-project';
-export const PROJECT_VERSION = 3;
+export const PROJECT_VERSION = 4;
 /** The most tracks of each kind (pictures, sound). */
 export const MAX_TRACKS = 10;
 export const PROJECT_EXTENSION = 'pphant';
@@ -61,6 +62,8 @@ const mediaSchema = z
 
 /** A level in decibels: -60 is silent, 0 leaves the sound as it is, +12 is the most. */
 const level = z.number().min(-60).max(12);
+const percent = z.number().int().min(0).max(100);
+const pixels = z.number().int().min(0).max(100_000);
 const fade = z
   .object({ frames: z.number().int().min(1).max(2 ** 31 - 1), shape: z.enum(['smooth', 'linear', 'fast', 'slow']) })
   .strict();
@@ -77,6 +80,14 @@ const clipSchema = z
     gain: level.optional(),
     fadeIn: fade.optional(),
     fadeOut: fade.optional(),
+    /** Pictures: where the picture's middle is, in project pixels. Missing means the middle of the frame. */
+    position: z.object({ x: z.number().int().min(-100_000).max(100_000), y: z.number().int().min(-100_000).max(100_000) }).strict().optional(),
+    /** Pictures: the size in percent, where 100 fits the frame. Missing means 100. */
+    size: z.number().min(1).max(1000).optional(),
+    /** Pictures: each edge cut in by this many of the picture's own pixels. Missing means none. */
+    crop: z.object({ left: pixels, top: pixels, right: pixels, bottom: pixels }).strict().optional(),
+    /** Pictures: how solid, 0 (not seen) to 100. Missing means 100. */
+    opacity: percent.optional(),
   })
   .strict()
   .refine((c) => c.out > c.in, { message: 'a clip must end after it starts' })
@@ -99,14 +110,18 @@ const trackSchema = z
     solo: z.boolean().optional(),
     /** Sound tracks: left (-100) to right (100). Missing means the centre. */
     pan: z.number().int().min(-100).max(100).optional(),
+    /** Picture tracks: how solid, 0 to 100. Missing means 100. */
+    opacity: percent.optional(),
+    /** Picture tracks: how they're laid over the tracks below. Missing means normal. */
+    blend: z.enum(['add', 'multiply', 'screen']).optional(),
   })
   .strict();
 
 export const projectSchema = z
   .object({
     format: z.literal(PROJECT_FORMAT),
-    // Versions 1 and 2 are read as version 3: they just have nothing new set.
-    version: z.union([z.literal(1), z.literal(2), z.literal(PROJECT_VERSION)]).transform((): typeof PROJECT_VERSION => PROJECT_VERSION),
+    // Older versions are read as version 4: they just have nothing new set.
+    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(PROJECT_VERSION)]).transform((): typeof PROJECT_VERSION => PROJECT_VERSION),
     settings: settingsSchema,
     media: z.array(mediaSchema),
     tracks: z.array(trackSchema),
@@ -228,6 +243,7 @@ function crossCheck(p: Project): string[] {
       if (clipIds.has(c.id)) problems.push(`clip ${c.id} is listed twice`);
       clipIds.set(c.id, t.id);
       if (!mediaIds.has(c.media)) problems.push(`clip ${c.id} uses media ${c.media}, which isn't in the project`);
+      if (t.kind === 'audio' && (c.position || c.size !== undefined || c.crop || c.opacity !== undefined)) problems.push(`clip ${c.id} is sound, but has picture settings`);
     }
   }
   const kindOf = new Map(p.tracks.map((t) => [t.id, t.kind]));

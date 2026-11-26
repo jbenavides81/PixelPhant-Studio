@@ -14,7 +14,7 @@ import {
 } from 'mediabunny';
 import { frameTime, KEYFRAME_SECONDS, outputFrames, outputSamples, timelineFrameFor, type ExportSettings } from '../../../shared/exportPlan';
 import { MAX_IMAGE_BYTES } from '../../../shared/media';
-import { pictureFade } from '../../../shared/mix';
+import { blendOf, layerAlpha, type BlendMode } from '../../../shared/layers';
 import type { Project } from '../../../shared/project';
 import { clipEnd, clipOn, fps as projectFps, mediaOf, sourceSeconds, type Clip } from '../../../shared/timeline';
 import { tracksOf } from '../../../shared/tracks';
@@ -143,6 +143,12 @@ class Pictures {
     private readonly trackId: string,
   ) {}
 
+  /** The track's blend mode. */
+  get blend(): BlendMode {
+    const t = this.project.tracks.find((x) => x.id === this.trackId);
+    return t ? blendOf(t) : 'normal';
+  }
+
   private async pull(): Promise<VideoSample | null> {
     if (!this.it) return null;
     try {
@@ -175,18 +181,19 @@ class Pictures {
   }
 
   /** The picture at timeline frame k (not closed: it may show again on the next output frame). */
-  async at(k: number): Promise<{ sample: VideoSample | null; still: ImageBitmap | null; fade: number }> {
+  async at(k: number): Promise<{ sample: VideoSample | null; still: ImageBitmap | null; fade: number; clip: Clip | null }> {
     const clip = clipOn(this.project.tracks.find((t) => t.id === this.trackId), k) ?? null;
     if (clip !== this.clip) await this.startClip(clip, k);
-    const fade = clip ? pictureFade(clip, k) : 1;
-    if (!clip || !this.src) return { sample: null, still: this.still, fade };
+    const track = this.project.tracks.find((t) => t.id === this.trackId);
+    const fade = clip && track ? layerAlpha(track, clip, k) : 1;
+    if (!clip || !this.src) return { sample: null, still: this.still, fade, clip };
     const t = this.src.first + sourceSeconds(this.project, clip, k, this.src.sourceFps);
     while (this.nxt && this.nxt.timestamp <= t) {
       this.cur?.close();
       this.cur = this.nxt;
       this.nxt = await this.pull();
     }
-    return { sample: this.cur, still: null, fade };
+    return { sample: this.cur, still: null, fade, clip };
   }
 
   close() {
@@ -351,9 +358,9 @@ export async function runExport(r: ExportRequest): Promise<ExportOutcome> {
       const layers: Layer[] = [];
       for (const p of pictures) {
         const pic = await p.at(k);
-        layers.push({ sample: pic.sample, still: pic.still, alpha: pic.fade });
+        layers.push({ sample: pic.sample, still: pic.still, alpha: pic.fade, clip: pic.clip, blend: p.blend });
       }
-      drawLayers(g, s.width, s.height, layers);
+      drawLayers(g, s.width, s.height, layers, project.settings.width, project.settings.height);
       const t = frameTime(n, s.frameRate);
       await video.add(t, frameTime(n + 1, s.frameRate) - t);
       const now = performance.now();

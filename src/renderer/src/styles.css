@@ -377,13 +377,14 @@ summary { cursor: pointer; }
 .pp-editor-body { display: grid; grid-template-columns: minmax(18rem, 38%) minmax(0, 1fr); min-height: 0; }
 
 .pp-side { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--pp-border); }
-.pp-tabs { display: flex; gap: 0.15rem; padding: 0.5rem 0.5rem 0; border-bottom: 1px solid var(--pp-border); overflow-x: auto; }
+/* The tabs wrap onto a second row when the panel is too narrow for them all, never hiding one. */
+.pp-tabs { display: flex; flex-wrap: wrap; gap: 0.15rem; padding: 0.5rem 0.5rem 0; border-bottom: 1px solid var(--pp-border); }
 .pp-tab {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.4rem 0.6rem;
+  gap: 0.3rem;
+  padding: 0.4rem 0.5rem;
   white-space: nowrap;
   border: 1px solid transparent;
   border-bottom: 0;
@@ -413,6 +414,26 @@ summary { cursor: pointer; }
 .pp-strip-value { font-variant-numeric: tabular-nums; font-weight: 600; }
 .pp-strip-peak { font-variant-numeric: tabular-nums; }
 .pp-strip-buttons { display: flex; gap: 0.25rem; }
+/* The Clip tab (stop 2b) */
+.pp-clip-panel { flex: 1; min-height: 0; overflow: auto; padding: 0.75rem; }
+.pp-clip-panel .pp-section { margin: 0 0 1rem; }
+.pp-clip-panel-title { margin: 0 0 0.25rem; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-clip-panel-note { margin: 0 0 0.75rem; }
+.pp-fields { margin: 0 0 0.75rem; padding: 0.6rem 0.75rem 0.1rem; border: 1px solid var(--pp-border); border-radius: 6px; min-width: 0; }
+.pp-fields legend { padding: 0 0.3rem; }
+.pp-fields .pp-field { justify-content: space-between; margin-bottom: 0.5rem; gap: 0.5rem; }
+.pp-field-input { display: inline-flex; align-items: center; gap: 0.35rem; }
+.pp-field-input input { width: 6.5rem; min-height: 2rem; padding: 0.15rem 0.4rem; border: 1px solid var(--pp-border-strong); border-radius: 6px; background: var(--pp-bg); color: var(--pp-text); font: inherit; font-variant-numeric: tabular-nums; }
+.pp-field-input .pp-muted { min-width: 1.5rem; }
+/* The selected picture's outline in the preview. */
+.pp-layer-box { position: absolute; box-sizing: border-box; border: 2px solid var(--pp-focus); cursor: move; touch-action: none; }
+.pp-layer-box[data-snapped='true'] { border-color: var(--pp-warning); }
+.pp-layer-box:focus-visible { outline: 3px solid var(--pp-focus); outline-offset: 2px; }
+.pp-layer-handle { position: absolute; width: 14px; height: 14px; border: 2px solid var(--pp-focus); border-radius: 2px; background: var(--pp-bg); box-sizing: border-box; }
+.pp-layer-handle[data-corner='nw'] { left: -8px; top: -8px; cursor: nwse-resize; }
+.pp-layer-handle[data-corner='se'] { right: -8px; bottom: -8px; cursor: nwse-resize; }
+.pp-layer-handle[data-corner='ne'] { right: -8px; top: -8px; cursor: nesw-resize; }
+.pp-layer-handle[data-corner='sw'] { left: -8px; bottom: -8px; cursor: nesw-resize; }
 .pp-pan { display: flex; flex-direction: column; align-items: stretch; gap: 0.1rem; width: 6.5rem; }
 .pp-pan-head { display: flex; justify-content: space-between; gap: 0.3rem; }
 .pp-pan input { width: 100%; margin: 0; accent-color: var(--pp-accent); cursor: pointer; }

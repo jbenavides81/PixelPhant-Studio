@@ -12,6 +12,7 @@ import { allClips, deleteClips, insertMedia, timelineEnd } from '../../../shared
 import type { Update } from '../App';
 import type { TimelineState } from '../media/timelinePlayer';
 import { Mixer } from './Mixer';
+import { ClipPanel, pictureOf } from './ClipPanel';
 import { Preview, type PreviewHandle, type PreviewMode, type PreviewSource, type Transport } from './Preview';
 import { useTimelineHeight } from './Splitter';
 import { Timeline, type TimelineControls } from './Timeline';
@@ -19,7 +20,7 @@ import { useProjectMedia, type ImportReport } from './useProjectMedia';
 
 const api = window.pixelphant;
 
-type Tab = 'media' | 'explorer' | 'mixer';
+type Tab = 'media' | 'explorer' | 'mixer' | 'clip';
 
 export interface EditorMessage {
   text: string;
@@ -86,6 +87,11 @@ export function Editor({
   const splitter = useTimelineHeight(editorRef, timelineHeight, onTimelineHeight);
   const [preview, setPreview] = useState<PreviewSource | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // The clips selected on the timeline, for the Clip tab and the picture's outline in the preview.
+  const [selectedClips, setSelectedClips] = useState<string[]>([]);
+  // A track chosen from its menu (Opacity and blend mode), shown in the Clip tab.
+  const [layerTrack, setLayerTrack] = useState<string | null>(null);
+  const picture = useMemo(() => pictureOf(project, selectedClips), [project, selectedClips]);
   const [tabDrop, setTabDrop] = useState(false);
   const [confirm, setConfirm] = useState<{ item: MediaItem; path: string; why: 'different' | 'changed' } | null>(null);
   const handle = useMemo<PreviewHandle>(() => ({ player: null, timeline: null }), []);
@@ -379,6 +385,10 @@ export function Editor({
               <Icon name="mixer" size={18} />
               Mixer
             </button>
+            <button type="button" role="tab" id="tab-clip" aria-selected={tab === 'clip'} aria-controls="panel-clip" className="pp-tab" onClick={() => setTab('clip')} data-testid="tab-clip">
+              <Icon name="image" size={18} />
+              Clip
+            </button>
           </div>
           <div role="tabpanel" id="panel-media" aria-labelledby="tab-media" hidden={tab !== 'media'} className="pp-tabpanel">
             <MediaPanel
@@ -400,6 +410,9 @@ export function Editor({
           <div role="tabpanel" id="panel-mixer" aria-labelledby="tab-mixer" hidden={tab !== 'mixer'} className="pp-tabpanel">
             <Mixer project={project} update={update} handle={handle} visible={visible && tab === 'mixer'} />
           </div>
+          <div role="tabpanel" id="panel-clip" aria-labelledby="tab-clip" hidden={tab !== 'clip'} className="pp-tabpanel">
+            <ClipPanel project={project} update={update} selected={selectedClips} trackId={layerTrack} />
+          </div>
         </section>
 
         <Preview
@@ -414,6 +427,8 @@ export function Editor({
           volume={previewVolume}
           muted={previewMuted}
           onVolume={onPreviewVolume}
+          picture={picture}
+          update={update}
         />
       </div>
 
@@ -436,6 +451,14 @@ export function Editor({
         onActivate={activateTimeline}
         onDropPaths={(paths, frame, track) => void dropOnTimeline(paths, frame, track)}
         onMessage={(text) => onMessage({ text })}
+        onSelection={(ids) => {
+          setSelectedClips(ids);
+          if (ids.length) setLayerTrack(null);
+        }}
+        onTrackLayer={(id) => {
+          setLayerTrack(id);
+          setTab('clip');
+        }}
       />
 
       {exporting && <ExportDialog project={project} projectPath={path} name={name} ready={readyMedia} forceSoftware={exportSoftware} onClose={() => setExporting(false)} />}

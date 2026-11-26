@@ -48,6 +48,16 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
     ],
   },
   {
+    group: 'Picture layers (the Clip tab)',
+    keys: [
+      ['Select a video or picture clip', 'Its outline shows in the preview; the Clip tab shows its position, size, crop and opacity'],
+      ['Drag the outline, or a corner', 'Move the picture, or resize it keeping its shape. It snaps to the frame’s edges and middle; hold Shift to stop it snapping'],
+      ['Click the outline, then the arrow keys', 'Move the picture one pixel (with Shift, 10)'],
+      ['Type in the Clip tab, then Tab or Enter', 'Set an exact position, size, crop or opacity. Up and Down arrow change a field a step at a time'],
+      ['Track menu: Opacity and blend mode', 'How a whole video track is laid over the ones below: Normal, Add, Multiply or Screen'],
+    ],
+  },
+  {
     group: 'Levels and fades',
     keys: [
       ['Ctrl+Up arrow, Ctrl+Down arrow', "Turn the selected sound clip's level up or down 1 dB (a video's own sound counts)"],

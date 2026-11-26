@@ -263,7 +263,22 @@ From [docs/Plan_Phase2.md](Plan_Phase2.md), approved by the owner on 2026-11-24 
 - Whole-app tests, by mouse and keyboard: add, rename, reorder and remove tracks; drag a clip between tracks; mute, solo and pan a second sound track.
 - The export mixes every sound track, and matches the preview within 0.1 dB.
 
-### Stops 2b to 2i
+### Stop 2b: picture layers
+
+**The Clip tab:** the selected video or picture clip's position (its middle, in project pixels), size (100% fills the frame), crop (in the picture's own pixels) and opacity. Every field takes typed numbers.
+
+**In the preview:** the selected picture's outline. Drag it to move the picture, or a corner to resize it keeping its shape; it snaps to the frame's edges and middle. The arrow keys move it a pixel (Shift: 10).
+
+**Each video track:** an opacity and a blend mode (Normal, Add, Multiply, Screen), from its menu.
+
+**The project file:** format version 4. Older projects open unchanged.
+
+**Required checks:**
+- Each blend mode and opacity, checked pixel by pixel against its formula in the preview, and the export matching the preview.
+- A picture-in-picture lands in the right place to the pixel.
+- Performance: 4 layers of 1080p30 play without dropped frames. 2 layers of 4K30 play smoothly, or the stop reports what it gets (Half quality comes with preview copies, stop 2g).
+
+### Stops 2c to 2i
 
 Their checks are in [docs/Plan_Phase2.md](Plan_Phase2.md), section 5, and are copied here as each stop starts.
 

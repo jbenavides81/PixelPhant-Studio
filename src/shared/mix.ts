@@ -258,11 +258,12 @@ export function setMasterLevel(p: Project, db: number): Project {
 
 /**
  * Whether two projects differ only in the mixer (faders, mute, solo, pan, master) or in a track's
- * name or lock, so playback can carry on.
+ * name or lock, so playback can carry on. Anything that changes the picture (hiding a track, its
+ * opacity or blend mode) isn't.
  */
 export function onlyMixerChanged(a: Project, b: Project): boolean {
   if (a.media !== b.media || a.settings !== b.settings || a.tracks.length !== b.tracks.length) return false;
-  return a.tracks.every((t, i) => t.id === b.tracks[i].id && t.clips === b.tracks[i].clips && !!t.hidden === !!b.tracks[i].hidden);
+  return a.tracks.every((t, i) => t.id === b.tracks[i].id && t.clips === b.tracks[i].clips && !!t.hidden === !!b.tracks[i].hidden && t.opacity === b.tracks[i].opacity && t.blend === b.tracks[i].blend);
 }
 
 /**

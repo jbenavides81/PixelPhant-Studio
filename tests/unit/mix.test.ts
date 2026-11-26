@@ -20,7 +20,7 @@ import {
   soundFade,
   trackGain,
 } from '../../src/shared/mix';
-import { newProject, parseProject, serializeProject, type Project } from '../../src/shared/project';
+import { newProject, parseProject, PROJECT_VERSION, serializeProject, type Project } from '../../src/shared/project';
 import { findClip, insertMedia, linkClips, splitClips, timelineProblems, trimClip, unlinkClips, type Clip } from '../../src/shared/timeline';
 
 type Media = Project['media'][number];
@@ -266,15 +266,15 @@ describe('clip levels and fades as edits', () => {
 });
 
 describe('project format 2', () => {
-  it('a version 1 project opens unchanged, as version 3 with everything at its default', () => {
+  it('a version 1 project opens unchanged, as the current version with everything at its default', () => {
     const v1 = { ...project(), version: 1 };
     const r = parseProject(JSON.stringify(v1));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.project.version).toBe(3);
+    expect(r.project.version).toBe(PROJECT_VERSION);
     expect(r.project.tracks).toEqual(v1.tracks);
     expect(r.project.master).toBeUndefined();
-    expect(JSON.parse(serializeProject(r.project)).version).toBe(3);
+    expect(JSON.parse(serializeProject(r.project)).version).toBe(PROJECT_VERSION);
   });
 
   it('levels, fades, the mixer and the master are saved and read back exactly', () => {

@@ -9,13 +9,15 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '../..');
 const FILE = process.argv[process.argv.length - 1];
 const QUICK = process.env.READBACK_QUICK === '1';
+// Points to read the colour of in every frame, as fractions of the width and height: "0.25,0.5;0.75,0.5".
+const POINTS = (process.env.READBACK_POINTS || '').split(';').filter(Boolean).map((p) => p.split(',').map(Number));
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'readback', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
 const PAGE = String.raw`
 import * as MB from 'readback://x/mediabunny.mjs';
 const BITS = 14;
-window.readBack = async (quick) => {
+window.readBack = async (quick, points) => {
   const input = new MB.Input({ source: new MB.UrlSource('readback://x/file'), formats: MB.ALL_FORMATS });
   const duration = await input.computeDuration();
   const v = await input.getPrimaryVideoTrack();
@@ -25,7 +27,7 @@ window.readBack = async (quick) => {
     const w = v.displayWidth, h = v.displayHeight;
     const ctx = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
     const s = Math.floor(w / BITS);
-    const ids = [], light = [], times = [];
+    const ids = [], light = [], times = [], colours = [];
     // Quick: only the facts, without decoding every frame (for long files).
     const stats = await v.computePacketStats();
     if (quick) { out.video = { width: w, height: h, codec: await v.getCodecParameterString(), frames: stats.packetCount, rate: stats.averagePacketRate, ids: [], light: [], times: [] }; }
@@ -37,9 +39,10 @@ window.readBack = async (quick) => {
       let sum = 0, n = 0;
       for (let y = 0.3; y < 0.95; y += 0.1) for (let x = 0.05; x < 1; x += 0.1) { const d = ctx.getImageData(Math.floor(x * w), Math.floor(y * h), 1, 1).data; sum += (d[0] + d[1] + d[2]) / 3; n++; }
       ids.push(id); light.push(Math.round(sum / n)); times.push(+f.timestamp.toFixed(6));
+      colours.push(points.map(([px, py]) => [...ctx.getImageData(Math.min(w - 1, Math.floor(px * w)), Math.min(h - 1, Math.floor(py * h)), 1, 1).data.slice(0, 3)]));
       f.close();
     }
-    if (!quick) out.video = { width: w, height: h, codec: await v.getCodecParameterString(), frames: ids.length, rate: stats.averagePacketRate, ids, light, times };
+    if (!quick) out.video = { width: w, height: h, codec: await v.getCodecParameterString(), frames: ids.length, rate: stats.averagePacketRate, ids, light, times, colours };
   }
   if (a && quick) out.audio = { codec: await a.getCodecParameterString(), sampleRate: a.sampleRate, channels: a.numberOfChannels, duration: await a.computeDuration(), onset: null, peaks: [], peaksRight: [] };
   else if (a) {
@@ -96,7 +99,7 @@ app.whenReady().then(async () => {
     const win = new BrowserWindow({ show: false });
     await win.loadURL('readback://x/');
     await win.webContents.executeJavaScript('new Promise(r => { const t = () => window.readBack ? r() : setTimeout(t, 20); t(); })');
-    const result = await win.webContents.executeJavaScript(`window.readBack(${QUICK})`);
+    const result = await win.webContents.executeJavaScript(`window.readBack(${QUICK}, ${JSON.stringify(POINTS)})`);
     process.stdout.write(`READBACK ${JSON.stringify(result)}\n`);
   } catch (error) {
     process.stdout.write(`READBACK-ERROR ${String(error && error.stack ? error.stack : error)}\n`);

@@ -5,6 +5,9 @@ import { Icon } from '../components/Icon';
 import { previewGain } from '../../../shared/settings';
 import { Player, setPreviewGain, type PlayerState } from '../media/player';
 import { TimelinePlayer, type TimelineState } from '../media/timelinePlayer';
+import type { Clip } from '../../../shared/timeline';
+import type { Update } from '../App';
+import { LayerHandles } from './LayerHandles';
 
 export interface PreviewSource {
   path: string;
@@ -49,6 +52,8 @@ export function Preview({
   volume,
   muted,
   onVolume,
+  picture,
+  update,
 }: {
   mode: PreviewMode;
   onMode: (m: PreviewMode) => void;
@@ -63,6 +68,9 @@ export function Preview({
   volume: number;
   muted: boolean;
   onVolume: (change: { previewVolume?: number; previewMuted?: boolean }) => void;
+  /** The selected picture clip: its outline is shown on the timeline's picture, to move and resize it. */
+  picture: Clip | null;
+  update: Update;
 }) {
   const fileCanvas = useRef<HTMLCanvasElement>(null);
   const timelineCanvas = useRef<HTMLCanvasElement>(null);
@@ -196,6 +204,7 @@ export function Preview({
         data-dropped={t?.dropped ?? 0}
       >
         <canvas ref={timelineCanvas} className="pp-preview-canvas" data-testid="timeline-canvas" />
+        {onTimeline && !playing && t?.ready && <LayerHandles project={project} clip={picture} frame={t.frame} canvas={timelineCanvas} update={update} />}
         {!t?.ready && <p className="pp-preview-empty pp-muted">Put clips on the timeline to see them here.</p>}
       </div>
       {onTimeline ? (
