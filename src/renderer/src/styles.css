@@ -425,6 +425,46 @@ summary { cursor: pointer; }
 .pp-field-input { display: inline-flex; align-items: center; gap: 0.35rem; }
 .pp-field-input input { width: 6.5rem; min-height: 2rem; padding: 0.15rem 0.4rem; border: 1px solid var(--pp-border-strong); border-radius: 6px; background: var(--pp-bg); color: var(--pp-text); font: inherit; font-variant-numeric: tabular-nums; }
 .pp-field-input .pp-muted { min-width: 1.5rem; }
+/* Numbers you can slide (stop 2b2): press and drag the label or the number. */
+.pp-slide { flex-wrap: wrap; }
+.pp-slide-label { cursor: ew-resize; touch-action: none; user-select: none; }
+.pp-slide .pp-field-input input { cursor: ew-resize; }
+.pp-slide .pp-field-input input:focus { cursor: text; }
+.pp-slide[data-sliding='true'] .pp-slide-label { color: var(--pp-accent); }
+.pp-slide-range { flex-basis: 100%; margin: 0; accent-color: var(--pp-accent); cursor: pointer; }
+.pp-clip-panel-open { display: inline-flex; align-items: center; gap: 0.35rem; margin: 0 0 0.75rem; }
+.pp-check { display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; }
+/* The small Position and crop button on a picture clip. */
+.pp-clip-crop { position: absolute; right: 16px; top: 2px; z-index: 4; display: inline-flex; padding: 1px; border: 1px solid var(--pp-border-strong); border-radius: 3px; background: var(--pp-bg); color: var(--pp-text); cursor: pointer; }
+.pp-clip-crop:hover { border-color: var(--pp-focus); }
+/* Only on the clip you're pointing at or have selected, so it isn't in the way of clicks. */
+.pp-clip:not(:hover):not([data-selected='true']) .pp-clip-crop { display: none; }
+/* The Position and crop view, in place of the preview's picture. */
+.pp-pancrop { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 0.4rem; overflow: hidden; }
+.pp-pancrop-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
+.pp-pancrop-bar .pp-button { display: inline-flex; align-items: center; gap: 0.3rem; }
+.pp-pancrop-zoom { display: inline-flex; align-items: center; gap: 0.35rem; }
+.pp-pancrop-note { margin: 0; }
+.pp-pancrop-stage { flex: 1 1 60%; min-height: 9rem; min-width: 0; width: 100%; box-sizing: border-box; overflow: auto; display: flex; padding: 12px; border: 1px solid var(--pp-border); border-radius: 6px; background: var(--pp-bg); }
+.pp-pancrop-inner { position: relative; flex: none; margin: auto; }
+.pp-pancrop-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pp-pancrop-box { position: absolute; box-sizing: border-box; border: 2px solid var(--pp-focus); cursor: move; touch-action: none; }
+.pp-pancrop-box[data-snapped='true'] { border-color: var(--pp-warning); }
+.pp-pancrop-box:focus-visible, .pp-pancrop-handle:focus-visible { outline: 3px solid var(--pp-focus); outline-offset: 2px; }
+.pp-pancrop-handle { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid var(--pp-focus); border-radius: 2px; background: var(--pp-bg); box-sizing: border-box; }
+.pp-pancrop-handle[data-handle='nw'] { left: 0; top: 0; cursor: nwse-resize; }
+.pp-pancrop-handle[data-handle='n'] { left: 50%; top: 0; cursor: ns-resize; }
+.pp-pancrop-handle[data-handle='ne'] { left: 100%; top: 0; cursor: nesw-resize; }
+.pp-pancrop-handle[data-handle='e'] { left: 100%; top: 50%; cursor: ew-resize; }
+.pp-pancrop-handle[data-handle='se'] { left: 100%; top: 100%; cursor: nwse-resize; }
+.pp-pancrop-handle[data-handle='s'] { left: 50%; top: 100%; cursor: ns-resize; }
+.pp-pancrop-handle[data-handle='sw'] { left: 0; top: 100%; cursor: nesw-resize; }
+.pp-pancrop-handle[data-handle='w'] { left: 0; top: 50%; cursor: ew-resize; }
+/* Position tab: the edge handles crop, so they're drawn as bars rather than squares. */
+.pp-pancrop[data-tab='position'] .pp-pancrop-handle[data-handle='n'], .pp-pancrop[data-tab='position'] .pp-pancrop-handle[data-handle='s'] { width: 28px; height: 8px; margin: -4px 0 0 -14px; }
+.pp-pancrop[data-tab='position'] .pp-pancrop-handle[data-handle='e'], .pp-pancrop[data-tab='position'] .pp-pancrop-handle[data-handle='w'] { width: 8px; height: 28px; margin: -14px 0 0 -4px; }
+.pp-pancrop-fields { flex: 0 1 auto; max-height: 35%; min-height: 0; overflow: auto; display: flex; flex-wrap: wrap; gap: 0 0.75rem; }
+.pp-pancrop-fields .pp-fields { flex: 1 1 16rem; }
 /* The selected picture's outline in the preview. */
 .pp-layer-box { position: absolute; box-sizing: border-box; border: 2px solid var(--pp-focus); cursor: move; touch-action: none; }
 .pp-layer-box[data-snapped='true'] { border-color: var(--pp-warning); }
@@ -532,6 +572,7 @@ summary { cursor: pointer; }
 .pp-preview-empty { position: absolute; inset: auto 1rem; text-align: center; margin: 0; }
 .pp-preview-note { margin: 0; }
 .pp-scrub { width: 100%; accent-color: var(--pp-accent); }
+.pp-transport[hidden] { display: none; }
 .pp-transport { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
 .pp-play { border-color: var(--pp-border-strong); }
 .pp-timecode { font-variant-numeric: tabular-nums; margin-left: 0.5rem; }

@@ -184,3 +184,112 @@ describe('project format 4', () => {
     }
   });
 });
+
+// ---- stop 2b2: slide-to-change numbers, and the Position and crop view (docs/Plan_PanCrop.md) ----
+
+import { centredOnCrop, cropToRect, dragCrop, fillSize, fitCropSize, frameShapedCrop, hasShape, NO_CROP, rectToCrop, slideStep, slideValue } from '../../src/shared/layers';
+
+describe('sliding numbers', () => {
+  it('a pixel of sliding is a pixel, half a percent of size, or a percent; Shift 10 times, Alt a tenth', () => {
+    expect([slideStep('pixels'), slideStep('size'), slideStep('percent')]).toEqual([1, 0.5, 1]);
+    expect(slideStep('pixels', { shift: true })).toBe(10);
+    expect(slideStep('size', { alt: true })).toBeCloseTo(0.05, 10);
+  });
+
+  it('keeps to the limits and the field\'s precision', () => {
+    expect(slideValue(960, 40, 'pixels', -100_000, 100_000)).toBe(1000);
+    expect(slideValue(100, -60, 'size', 1, 1000)).toBe(70);
+    expect(slideValue(100, 3, 'size', 1, 1000, { alt: true })).toBe(100.2); // 100.15, to a tenth
+    expect(slideValue(50, 500, 'percent', 0, 100)).toBe(100);
+    expect(slideValue(5, -100, 'percent', 0, 100)).toBe(0);
+    expect(slideValue(10, 0.4, 'pixels', 0, 100)).toBe(10);
+  });
+});
+
+describe('Fill, Fit, Centre and Zoom to the crop', () => {
+  const W = 1920;
+  const H = 1080;
+  it('a picture the frame\'s shape: fill and fit are both 100%', () => {
+    expect(fillSize(1920, 1080, NO_CROP, W, H)).toBe(100);
+    expect(fitCropSize(1920, 1080, NO_CROP, W, H)).toBe(100);
+    expect(fillSize(3840, 2160, NO_CROP, W, H)).toBe(100);
+  });
+
+  it('a taller picture (portrait, 1080 × 1920): fit leaves bars at the sides, fill covers the width', () => {
+    expect(fitCropSize(1080, 1920, NO_CROP, W, H)).toBe(100);
+    // Fitted, it's 607.5 × 1080; covering 1920 wide needs 1920 / 607.5 = 316%.
+    expect(fillSize(1080, 1920, NO_CROP, W, H)).toBe(316);
+  });
+
+  it('a wider picture (2:1, 2000 × 1000): fill covers the height', () => {
+    expect(fitCropSize(2000, 1000, NO_CROP, W, H)).toBe(100);
+    expect(fillSize(2000, 1000, NO_CROP, W, H)).toBe(112.5);
+  });
+
+  it('half of a 16:9 picture cropped off: fill is 200%, fit 100%, and centring puts the kept part in the middle', () => {
+    const crop = { left: 0, top: 0, right: 960, bottom: 0 };
+    expect(fillSize(1920, 1080, crop, W, H)).toBe(200);
+    expect(fitCropSize(1920, 1080, crop, W, H)).toBe(100);
+    expect(centredOnCrop(1920, 1080, crop, 200, W, H)).toEqual({ x: 1920, y: 540 });
+    expect(centredOnCrop(1920, 1080, crop, 100, W, H)).toEqual({ x: 1440, y: 540 });
+    // Checked through placement: the kept part (960 × 1080, taller than the frame's shape) covers
+    // the frame's width exactly, centred, running over the top and bottom, which are cut off.
+    const { p, v } = base();
+    const q = setLayer(p, [v], { crop, size: 200, ...centredOnCrop(1920, 1080, crop, 200, W, H) });
+    const pl = placement(clip(q, v), 1920, 1080, W, H);
+    expect([pl.dx, pl.dy, pl.dw, pl.dh]).toEqual([0, -540, 1920, 2160]);
+  });
+});
+
+describe('crop rectangles', () => {
+  const r0 = cropToRect(NO_CROP, 1920, 1080);
+  const aspect = 16 / 9;
+
+  it('converts between a crop and a rectangle', () => {
+    const c = { left: 10, top: 20, right: 30, bottom: 40 };
+    expect(cropToRect(c, 1920, 1080)).toEqual({ x0: 10, y0: 20, x1: 1890, y1: 1040 });
+    expect(rectToCrop(cropToRect(c, 1920, 1080), 1920, 1080)).toEqual(c);
+  });
+
+  it('without the frame\'s shape: only the dragged edges move, inside the picture, never under 8 pixels', () => {
+    expect(dragCrop(r0, 'e', -100, 50, 1920, 1080, null)).toEqual({ x0: 0, y0: 0, x1: 1820, y1: 1080 });
+    expect(dragCrop(r0, 'nw', 100, 200, 1920, 1080, null)).toEqual({ x0: 100, y0: 200, x1: 1920, y1: 1080 });
+    expect(dragCrop(r0, 'w', -50, 0, 1920, 1080, null).x0).toBe(0);
+    expect(dragCrop(r0, 'w', 5000, 0, 1920, 1080, null)).toMatchObject({ x0: 1912, x1: 1920 });
+  });
+
+  it('moving the kept part keeps it inside the picture', () => {
+    const r = { x0: 100, y0: 100, x1: 1060, y1: 640 };
+    expect(dragCrop(r, 'move', 5000, -5000, 1920, 1080, null)).toEqual({ x0: 960, y0: 0, x1: 1920, y1: 540 });
+  });
+
+  it('with the frame\'s shape, at every handle: an edge keeps the middle of the other two, a corner its opposite corner', () => {
+    for (const handle of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const) {
+      for (const [dx, dy] of [
+        [-300, -100],
+        [200, 150],
+        [-50, 400],
+      ]) {
+        const start = { x0: 400, y0: 200, x1: 1360, y1: 740 };
+        const r = dragCrop(start, handle, dx, dy, 1920, 1080, aspect);
+        expect(hasShape(r, aspect), `${handle} ${dx},${dy}`).toBe(true);
+        expect(r.x0).toBeGreaterThanOrEqual(-1e-9);
+        expect(r.y0).toBeGreaterThanOrEqual(-1e-9);
+        expect(r.x1).toBeLessThanOrEqual(1920 + 1e-9);
+        expect(r.y1).toBeLessThanOrEqual(1080 + 1e-9);
+        if (handle === 'se') expect([r.x0, r.y0]).toEqual([400, 200]);
+        if (handle === 'nw') expect([r.x1, r.y1]).toEqual([1360, 740]);
+        if (handle === 'e') expect((r.y0 + r.y1) / 2).toBeCloseTo(470, 6);
+        if (handle === 'n') expect((r.x0 + r.x1) / 2).toBeCloseTo(880, 6);
+      }
+    }
+  });
+
+  it('a crop of the frame\'s shape, as large as fits, in the middle of any picture', () => {
+    expect(frameShapedCrop(1920, 1080, aspect)).toEqual({ left: 0, top: 0, right: 0, bottom: 0 });
+    const c = frameShapedCrop(1080, 1920, aspect);
+    expect(c.left).toBe(0);
+    expect(c.top).toBe(c.bottom);
+    expect(hasShape(cropToRect(c, 1080, 1920), aspect)).toBe(true);
+  });
+});

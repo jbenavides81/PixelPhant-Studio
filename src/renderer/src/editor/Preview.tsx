@@ -8,6 +8,7 @@ import { TimelinePlayer, type TimelineState } from '../media/timelinePlayer';
 import type { Clip } from '../../../shared/timeline';
 import type { Update } from '../App';
 import { LayerHandles } from './LayerHandles';
+import { PanCropView } from './PanCropView';
 
 export interface PreviewSource {
   path: string;
@@ -18,8 +19,8 @@ export interface PreviewSource {
   wave?: Uint8Array | null;
 }
 
-/** What the preview is showing: the timeline, or one file. */
-export type PreviewMode = 'timeline' | 'file';
+/** What the preview is showing: the timeline, one file, or the Position and crop view for one clip. */
+export type PreviewMode = 'timeline' | 'file' | 'pancrop';
 
 /** The controls both players share (Space, J/K/L, arrows, Home, End). */
 export interface Transport {
@@ -54,6 +55,8 @@ export function Preview({
   onVolume,
   picture,
   update,
+  panCrop,
+  onPanCrop,
 }: {
   mode: PreviewMode;
   onMode: (m: PreviewMode) => void;
@@ -71,6 +74,10 @@ export function Preview({
   /** The selected picture clip: its outline is shown on the timeline's picture, to move and resize it. */
   picture: Clip | null;
   update: Update;
+  /** The clip the Position and crop view shows. */
+  panCrop: string | null;
+  /** Opens the Position and crop view for a clip, or closes it (null). */
+  onPanCrop: (clipId: string | null) => void;
 }) {
   const fileCanvas = useRef<HTMLCanvasElement>(null);
   const timelineCanvas = useRef<HTMLCanvasElement>(null);
@@ -129,11 +136,13 @@ export function Preview({
 
   // Only one plays at a time.
   useEffect(() => {
-    if (mode === 'timeline') player.current?.pause();
+    if (mode !== 'file') player.current?.pause();
     else timeline.current?.pause();
   }, [mode]);
 
-  const onTimeline = mode === 'timeline';
+  const panCropping = mode === 'pancrop' && !!panCrop;
+  // The Position and crop view plays and steps the timeline, as the timeline view does.
+  const onTimeline = mode === 'timeline' || panCropping;
   const s = state;
   const t = tl;
   const ready = onTimeline ? !!t?.ready : !!s?.ready;
@@ -149,15 +158,26 @@ export function Preview({
     <section className="pp-preview" aria-label="Preview" data-testid="preview" data-mode={mode}>
       <div className="pp-preview-head">
         <div className="pp-segmented" role="group" aria-label="What the preview shows">
-          <button type="button" className="pp-segment" aria-pressed={onTimeline} onClick={() => onMode('timeline')} data-testid="show-timeline">
+          <button type="button" className="pp-segment" aria-pressed={mode === 'timeline'} onClick={() => onMode('timeline')} data-testid="show-timeline">
             Timeline
           </button>
-          <button type="button" className="pp-segment" aria-pressed={!onTimeline} disabled={!source} onClick={() => onMode('file')} data-testid="show-file">
+          <button type="button" className="pp-segment" aria-pressed={mode === 'file'} disabled={!source} onClick={() => onMode('file')} data-testid="show-file">
             File
+          </button>
+          <button
+            type="button"
+            className="pp-segment"
+            aria-pressed={panCropping}
+            disabled={!picture && !panCropping}
+            onClick={() => picture && onPanCrop(picture.id)}
+            data-testid="show-pancrop"
+            title="Position and crop the selected video or picture clip (Ctrl+Shift+C)"
+          >
+            Position and crop
           </button>
         </div>
         <span className="pp-strong pp-ellipsis" data-testid="preview-name">
-          {onTimeline ? 'Timeline' : source ? source.name : 'Preview'}
+          {panCropping ? '' : onTimeline ? 'Timeline' : source ? source.name : 'Preview'}
         </span>
         {!onTimeline && source && !source.inProject && (
           <>
@@ -193,7 +213,7 @@ export function Preview({
       <div
         className="pp-screen-area"
         data-testid="timeline-screen"
-        hidden={!onTimeline}
+        hidden={mode !== 'timeline'}
         data-ready={t?.ready ? 'true' : 'false'}
         data-frame={t?.frame ?? 0}
         data-end={t?.end ?? 0}
@@ -204,10 +224,11 @@ export function Preview({
         data-dropped={t?.dropped ?? 0}
       >
         <canvas ref={timelineCanvas} className="pp-preview-canvas" data-testid="timeline-canvas" />
-        {onTimeline && !playing && t?.ready && <LayerHandles project={project} clip={picture} frame={t.frame} canvas={timelineCanvas} update={update} />}
+        {mode === 'timeline' && !playing && t?.ready && <LayerHandles project={project} clip={picture} frame={t.frame} canvas={timelineCanvas} update={update} />}
         {!t?.ready && <p className="pp-preview-empty pp-muted">Put clips on the timeline to see them here.</p>}
       </div>
-      {onTimeline ? (
+      {panCropping && <PanCropView project={project} clipId={panCrop!} frame={t?.frame ?? 0} update={update} timelineCanvas={timelineCanvas} onDone={() => onPanCrop(null)} />}
+      {panCropping ? null : onTimeline ? (
         <input
           type="range"
           className="pp-scrub"
@@ -244,12 +265,12 @@ export function Preview({
           onKeyUp={() => setScrub(null)}
         />
       )}
-      {!onTimeline && (
+      {mode === 'file' && (
         <p className="pp-muted pp-preview-note" data-testid="file-mode-note">
           Showing one file, not the timeline. Click Timeline above, or the timeline, to go back.
         </p>
       )}
-      <div className="pp-transport">
+      <div className="pp-transport" hidden={panCropping}>
         <button type="button" className="pp-icon-button" aria-label="Go to start (Home)" disabled={!playable} onClick={() => active?.goToStart()}>
           <Icon name="toStart" size={18} />
         </button>

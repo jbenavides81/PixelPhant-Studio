@@ -343,6 +343,97 @@ test('screenshots of picture layers in every theme', async ({}, info) => {
   await app.close();
 });
 
+// Position and crop (stop 2b2): the view's Position and Crop tabs in every theme, and at the three
+// text sizes (test-results/screens/pancrop-sheet.png).
+test('screenshots of Position and crop in every theme and text size', async ({}, info) => {
+  test.setTimeout(300_000);
+  mkdirSync(SCREENS, { recursive: true });
+  const { app, win } = await launch(info.project.name);
+  await win.setViewportSize({ width: 1280, height: 800 });
+  await newProject(win);
+  await importFiles(app, win, ['a-1080p30.mp4', 'i-still.png'].map((n) => path.join(FIXTURES, n)));
+  await expect(win.getByTestId('media-list').locator('[data-state="ready"]')).toHaveCount(2, { timeout: 30_000 });
+  const tl = win.getByTestId('timeline');
+  const media = (n: string) => win.getByTestId('media-list').locator(`[data-name="${n}"]`).locator('.pp-media-main');
+  await win.getByTestId('add-track').click();
+  await win.getByTestId('track-menu').getByTestId('menu-add-video-track').click();
+  const y = async (track: string) => {
+    const r = (await tl.locator(`[data-track="${track}"]`).boundingBox())!;
+    return r.y - (await tl.boundingBox())!.y + r.height / 2;
+  };
+  await media('a-1080p30.mp4').dragTo(tl, { targetPosition: { x: 1, y: await y('v1') } });
+  await media('i-still.png').dragTo(tl, { targetPosition: { x: 1, y: await y('v2') } });
+  await expect(tl.getByTestId('clip')).toHaveCount(3);
+  await win.getByLabel('Position').fill('20');
+  await tl.locator('[data-track="v2"] [data-testid="clip"]').click({ position: { x: 40, y: 30 } });
+  await win.getByTestId('tab-clip').click();
+  for (const [id, v] of [
+    ['layer-size', '70'],
+    ['layer-x', '1500'],
+    ['layer-crop-right', '300'],
+  ] as const) {
+    await win.getByTestId(id).click();
+    await win.getByTestId(id).fill(v);
+    await win.getByTestId(id).press('Tab');
+  }
+  // A taller preview, so the view has room, as someone working in it would set it.
+  await win.getByTestId('timeline-splitter').focus();
+  await win.keyboard.press('End');
+  await win.getByTestId('open-pancrop').click();
+  await expect(win.getByTestId('pancrop')).toBeVisible();
+  await win.getByTestId('pancrop-thirds').click();
+  const dismiss = win.getByTestId('message').getByRole('button', { name: 'Dismiss the message' });
+  if (await dismiss.isVisible()) await dismiss.click();
+  const shots: Buffer[] = [];
+  const shoot = async (name: string) => {
+    await win.waitForTimeout(250);
+    const png = await win.screenshot();
+    shots.push(png);
+    writeFileSync(path.join(SCREENS, `${name}.png`), png);
+  };
+  const themes = THEME_CHOICES.map((t) => t.id).filter((t) => t !== 'system');
+  for (const theme of themes) {
+    await setTheme(win, theme);
+    await goTo(win, 'Project');
+    await expect(win.getByTestId('pancrop')).toBeVisible();
+    await win.getByTestId('pancrop-tab-position').click();
+    await shoot(`${theme}-pancrop-position`);
+    await win.getByTestId('pancrop-tab-crop').click();
+    await shoot(`${theme}-pancrop-crop`);
+  }
+  // The three text sizes, in Megalopolis.
+  for (const size of ['small', 'default', 'large']) {
+    await setTheme(win, 'megalopolis');
+    await choose(win.locator(`input[name="text-size"][value="${size}"]`));
+    await goTo(win, 'Project');
+    await win.getByTestId('pancrop-tab-position').click();
+    await shoot(`megalopolis-pancrop-text-${size}`);
+  }
+  await choose(win.locator('input[name="text-size"][value="default"]')).catch(() => {});
+  const sheet = await win.evaluate(
+    async ({ images, columns }) => {
+      const W = 640;
+      const H = 400;
+      const c = document.createElement('canvas');
+      c.width = W * columns;
+      c.height = H * Math.ceil(images.length / columns);
+      const g = c.getContext('2d')!;
+      for (const [i, src] of images.entries()) {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        g.drawImage(img, (i % columns) * W, Math.floor(i / columns) * H, W, H);
+      }
+      return c.toDataURL('image/png');
+    },
+    { images: shots.map((s) => `data:image/png;base64,${s.toString('base64')}`), columns: 4 },
+  );
+  writeFileSync(path.join(SCREENS, 'pancrop-sheet.png'), Buffer.from(sheet.split(',')[1], 'base64'));
+  expect(shots.length).toBe(themes.length * 2 + 3);
+  await answerDialogs(app, { messageResponse: 0 });
+  await app.close();
+});
+
 // Exporting (stop 1e): the Export dialog before, during and after, in every theme
 // (test-results/screens/export-sheet.png).
 test('screenshots of exporting in every theme', async ({}, info) => {

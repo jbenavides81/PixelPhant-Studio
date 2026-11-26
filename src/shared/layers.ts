@@ -192,3 +192,134 @@ export function snapPlacement(pl: Placement, W: number, H: number, reach: number
     dy: best([pl.dy, pl.dy + pl.dh / 2, pl.dy + pl.dh], [0, H / 2, H]),
   };
 }
+
+// ---- stop 2b2: Position and crop (docs/Plan_PanCrop.md) ----
+
+/** What a slid number is: it decides how much one pixel of sliding changes it. */
+export type SlideKind = 'pixels' | 'size' | 'percent';
+
+/** How much one pixel of sliding changes a number: Shift 10 times more, Alt 10 times less. */
+export function slideStep(kind: SlideKind, modifiers: { shift?: boolean; alt?: boolean } = {}): number {
+  const base = kind === 'pixels' ? 1 : kind === 'size' ? 0.5 : 1;
+  return base * (modifiers.shift ? 10 : modifiers.alt ? 0.1 : 1);
+}
+
+/** A number after sliding `pixels` (right or up is more), kept between `min` and `max`, to the field's precision. */
+export function slideValue(start: number, pixels: number, kind: SlideKind, min: number, max: number, modifiers: { shift?: boolean; alt?: boolean } = {}): number {
+  const v = start + pixels * slideStep(kind, modifiers);
+  const precise = kind === 'size' ? Math.round(v * 10) / 10 : Math.round(v);
+  return Math.min(max, Math.max(min, precise));
+}
+
+/** The size (percent) at which the kept part of a `w` × `h` picture covers the whole `W` × `H` frame. */
+export function fillSize(w: number, h: number, crop: Crop, W: number, H: number): number {
+  const kw = Math.max(1, w - crop.left - crop.right);
+  const kh = Math.max(1, h - crop.top - crop.bottom);
+  const fit = Math.min(W / w, H / h);
+  return clampSize((Math.max(W / kw, H / kh) / fit) * 100);
+}
+
+/** The size (percent) at which the kept part of a `w` × `h` picture is as large as fits the frame. */
+export function fitCropSize(w: number, h: number, crop: Crop, W: number, H: number): number {
+  const kw = Math.max(1, w - crop.left - crop.right);
+  const kh = Math.max(1, h - crop.top - crop.bottom);
+  const fit = Math.min(W / w, H / h);
+  return clampSize((Math.min(W / kw, H / kh) / fit) * 100);
+}
+
+/** Where a picture's middle goes so the kept part of it is in the middle of the frame, at `size` percent. */
+export function centredOnCrop(w: number, h: number, crop: Crop, size: number, W: number, H: number): { x: number; y: number } {
+  const s = Math.min(W / w, H / h) * (size / 100);
+  return { x: Math.round(W / 2 - ((crop.left - crop.right) / 2) * s), y: Math.round(H / 2 - ((crop.top - crop.bottom) / 2) * s) };
+}
+
+/** The kept part of a picture as a rectangle in its own pixels. */
+export interface CropRect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export const cropToRect = (c: Crop, w: number, h: number): CropRect => ({ x0: c.left, y0: c.top, x1: w - c.right, y1: h - c.bottom });
+export const rectToCrop = (r: CropRect, w: number, h: number): Crop => ({
+  left: Math.round(r.x0),
+  top: Math.round(r.y0),
+  right: Math.round(w - r.x1),
+  bottom: Math.round(h - r.y1),
+});
+
+/** Which part of the crop rectangle is dragged: a corner, an edge, or the whole of it. */
+export type CropHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'move';
+
+/** Whether a crop rectangle has the frame's shape (`aspect` = width ÷ height), to within a pixel. */
+export function hasShape(r: CropRect, aspect: number): boolean {
+  const w = r.x1 - r.x0;
+  const h = r.y1 - r.y0;
+  return Math.abs(w - h * aspect) <= 1.5 || Math.abs(h - w / aspect) <= 1.5;
+}
+
+/**
+ * The crop rectangle after dragging one of its handles by (`dx`, `dy`) picture pixels, kept inside
+ * the `w` × `h` picture and at least `min` pixels across. With `aspect` (width ÷ height), it keeps
+ * that shape: a corner keeps the opposite corner where it is, an edge keeps the middle of the
+ * other two edges.
+ */
+export function dragCrop(start: CropRect, handle: CropHandle, dx: number, dy: number, w: number, h: number, aspect: number | null, min = 8): CropRect {
+  if (handle === 'move') {
+    const cw = start.x1 - start.x0;
+    const ch = start.y1 - start.y0;
+    const x0 = Math.min(w - cw, Math.max(0, start.x0 + dx));
+    const y0 = Math.min(h - ch, Math.max(0, start.y0 + dy));
+    return { x0, y0, x1: x0 + cw, y1: y0 + ch };
+  }
+  const west = handle.includes('w');
+  const east = handle.includes('e');
+  const north = handle.includes('n');
+  const south = handle.includes('s');
+  let { x0, y0, x1, y1 } = start;
+  if (west) x0 = Math.min(x1 - min, Math.max(0, x0 + dx));
+  if (east) x1 = Math.max(x0 + min, Math.min(w, x1 + dx));
+  if (north) y0 = Math.min(y1 - min, Math.max(0, y0 + dy));
+  if (south) y1 = Math.max(y0 + min, Math.min(h, y1 + dy));
+  if (!aspect) return { x0, y0, x1, y1 };
+  const corner = (west || east) && (north || south);
+  let cw = x1 - x0;
+  let ch = y1 - y0;
+  if (corner) {
+    // The larger change wins; the opposite corner stays put.
+    if (cw / ch > aspect) ch = cw / aspect;
+    else cw = ch * aspect;
+  } else if (west || east) ch = cw / aspect;
+  else cw = ch * aspect;
+  // Too big for the picture: as big as fits, keeping the shape.
+  const ax = corner ? (west ? start.x1 : start.x0) : (start.x0 + start.x1) / 2;
+  const ay = corner ? (north ? start.y1 : start.y0) : (start.y0 + start.y1) / 2;
+  const roomW = corner ? (west ? ax : w - ax) : west || east ? (west ? start.x1 : w - start.x0) : 2 * Math.min(ax, w - ax);
+  const roomH = corner ? (north ? ay : h - ay) : north || south ? (north ? start.y1 : h - start.y0) : 2 * Math.min(ay, h - ay);
+  const k = Math.min(1, roomW / cw, roomH / ch);
+  cw *= k;
+  ch *= k;
+  if (west || east) {
+    x0 = west ? start.x1 - cw : start.x0;
+    x1 = x0 + cw;
+  } else {
+    x0 = ax - cw / 2;
+    x1 = ax + cw / 2;
+  }
+  if (north || south) {
+    y0 = north ? start.y1 - ch : start.y0;
+    y1 = y0 + ch;
+  } else {
+    y0 = ay - ch / 2;
+    y1 = ay + ch / 2;
+  }
+  return { x0, y0, x1, y1 };
+}
+
+/** A crop of the frame's shape, as large as fits, in the middle of a `w` × `h` picture. */
+export function frameShapedCrop(w: number, h: number, aspect: number): Crop {
+  const cw = Math.min(w, h * aspect);
+  const ch = cw / aspect;
+  return rectToCrop({ x0: (w - cw) / 2, y0: (h - ch) / 2, x1: (w + cw) / 2, y1: (h + ch) / 2 }, w, h);
+}

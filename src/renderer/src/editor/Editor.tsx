@@ -8,11 +8,12 @@ import { carriesFiles, droppedPaths } from './drag';
 import { ExplorerPanel } from './ExplorerPanel';
 import { ExportDialog } from './ExportDialog';
 import { MediaPanel } from './MediaPanel';
-import { allClips, deleteClips, insertMedia, timelineEnd } from '../../../shared/timeline';
+import { allClips, clipEnd, deleteClips, findClip, insertMedia, timelineEnd } from '../../../shared/timeline';
 import type { Update } from '../App';
 import type { TimelineState } from '../media/timelinePlayer';
 import { Mixer } from './Mixer';
 import { ClipPanel, pictureOf } from './ClipPanel';
+import { trackName } from '../../../shared/tracks';
 import { Preview, type PreviewHandle, type PreviewMode, type PreviewSource, type Transport } from './Preview';
 import { useTimelineHeight } from './Splitter';
 import { Timeline, type TimelineControls } from './Timeline';
@@ -92,6 +93,8 @@ export function Editor({
   // A track chosen from its menu (Opacity and blend mode), shown in the Clip tab.
   const [layerTrack, setLayerTrack] = useState<string | null>(null);
   const picture = useMemo(() => pictureOf(project, selectedClips), [project, selectedClips]);
+  // The clip the Position and crop view shows (docs/Plan_PanCrop.md), while it's open.
+  const [panCrop, setPanCrop] = useState<string | null>(null);
   const [tabDrop, setTabDrop] = useState(false);
   const [confirm, setConfirm] = useState<{ item: MediaItem; path: string; why: 'different' | 'changed' } | null>(null);
   const handle = useMemo<PreviewHandle>(() => ({ player: null, timeline: null }), []);
@@ -239,17 +242,46 @@ export function Editor({
     return () => window.removeEventListener('keydown', onKey);
   }, [handle]);
 
-  const activateTimeline = useCallback(() => setMode('timeline'), []);
+  // Using the timeline shows it in the preview, unless the Position and crop view is open: it stays.
+  const activateTimeline = useCallback(() => setMode((m) => (m === 'pancrop' ? m : 'timeline')), []);
+
+  /** Opens the Position and crop view for a picture clip (the playhead goes onto it), or closes it. */
+  const openPanCrop = useCallback(
+    (clipId: string | null) => {
+      if (!clipId) {
+        setPanCrop(null);
+        setMode('timeline');
+        return;
+      }
+      const f = findClip(project, clipId);
+      if (!f || f.track.kind !== 'video') return;
+      if (f.track.lock) return onMessage({ text: `${trackName(project, f.track)} is locked. Unlock it to change its clips.` });
+      setPanCrop(clipId);
+      setMode('pancrop');
+      // Its numbers are in the Clip tab beside it.
+      setTab('clip');
+      const at = handle.timeline?.current.frame ?? 0;
+      if (at < f.clip.at || at >= clipEnd(f.clip)) handle.timeline?.seekFrame(f.clip.at);
+    },
+    [project, handle, onMessage],
+  );
+  // The view closes if its clip goes (deleted, or undone away).
+  useEffect(() => {
+    if (panCrop && !findClip(project, panCrop)) {
+      setPanCrop(null);
+      setMode((m) => (m === 'pancrop' ? 'timeline' : m));
+    }
+  }, [project, panCrop]);
 
   const controls = useMemo<TimelineControls>(
     () => ({
       frame: tl?.frame ?? 0,
       seek: (frame) => {
-        setMode('timeline');
+        setMode((m) => (m === 'pancrop' ? m : 'timeline'));
         handle.timeline?.seekFrame(frame);
       },
       preview: (p, frame) => {
-        setMode('timeline');
+        setMode((m) => (m === 'pancrop' ? m : 'timeline'));
         handle.timeline?.showPreview(p, frame);
       },
       endPreview: () => handle.timeline?.endPreview(),
@@ -411,7 +443,7 @@ export function Editor({
             <Mixer project={project} update={update} handle={handle} visible={visible && tab === 'mixer'} />
           </div>
           <div role="tabpanel" id="panel-clip" aria-labelledby="tab-clip" hidden={tab !== 'clip'} className="pp-tabpanel">
-            <ClipPanel project={project} update={update} selected={selectedClips} trackId={layerTrack} />
+            <ClipPanel project={project} update={update} selected={selectedClips} trackId={layerTrack} onPanCrop={openPanCrop} showing={mode === 'pancrop' ? panCrop : null} />
           </div>
         </section>
 
@@ -429,6 +461,8 @@ export function Editor({
           onVolume={onPreviewVolume}
           picture={picture}
           update={update}
+          panCrop={panCrop}
+          onPanCrop={openPanCrop}
         />
       </div>
 
@@ -455,6 +489,7 @@ export function Editor({
           setSelectedClips(ids);
           if (ids.length) setLayerTrack(null);
         }}
+        onPanCrop={openPanCrop}
         onTrackLayer={(id) => {
           setLayerTrack(id);
           setTab('clip');

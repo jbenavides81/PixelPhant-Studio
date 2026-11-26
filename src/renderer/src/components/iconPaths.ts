@@ -57,6 +57,8 @@ export const PATHS = {
   eye: [{ d: 'M6 32 C16 16 48 16 58 32 C48 48 16 48 6 32 Z' }, { d: circle(32, 32, 7), fill: true }],
   eyeOff: [{ d: 'M6 32 C16 16 48 16 58 32 C48 48 16 48 6 32 Z' }, { d: 'M12 52 L52 12' }],
   solo: [{ d: 'M12 40 V32 A20 20 0 0 1 52 32 V40' }, { d: 'M12 38 H20 V54 H12 Z' }, { d: 'M44 38 H52 V54 H44 Z' }],
+  crop: [{ d: 'M18 6 V46 H58' }, { d: 'M6 18 H46 V58' }],
+  grid: [{ d: 'M8 8 H56 V56 H8 Z' }, { d: 'M24 8 V56 M40 8 V56 M8 24 H56 M8 40 H56' }],
   more: [{ d: circle(14, 32, 3), fill: true }, { d: circle(32, 32, 3), fill: true }, { d: circle(50, 32, 3), fill: true }],
 } satisfies Record<string, IconShape[]>;
 

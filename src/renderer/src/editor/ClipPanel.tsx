@@ -1,14 +1,16 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { fileName } from '../../../shared/media';
 import { BLEND_MODES, layerOf, resetLayer, setLayer, setTrackLayer, SIZE_MAX, SIZE_MIN, type BlendMode, type LayerChange } from '../../../shared/layers';
 import type { Project } from '../../../shared/project';
 import { findClip, type Clip, type Track } from '../../../shared/timeline';
 import { trackName } from '../../../shared/tracks';
 import type { Update } from '../App';
+import { Icon } from '../components/Icon';
+import { SlideNumber } from './SlideNumber';
 
-// The Clip tab (stop 2b, docs/Plan_Phase2.md section 2.2): the selected picture clip's position,
-// size, crop and opacity, and its track's opacity and blend mode. Every field takes typed numbers
-// and the arrow keys; a field changed in one go (until you leave it) is one undo step.
+// The Clip tab (stop 2b, docs/Plan_Phase2.md section 2.2; slide-to-change numbers and sliders from
+// stop 2b2, docs/Plan_PanCrop.md): the selected picture clip's position, size, crop and opacity,
+// and its track's opacity and blend mode. A change made in one go is one undo step.
 
 /** The picture clip the tab shows: the selected one, or the picture of a selected sound clip. */
 export function pictureOf(project: Project, ids: readonly string[]): Clip | null {
@@ -23,17 +25,12 @@ export function pictureOf(project: Project, ids: readonly string[]): Clip | null
   return findClip(project, [...pictures][0])!.clip;
 }
 
-export function ClipPanel({ project, update, selected, trackId }: { project: Project; update: Update; selected: readonly string[]; trackId: string | null }) {
-  const clip = pictureOf(project, selected);
-  const found = clip ? findClip(project, clip.id) : undefined;
-  // A track chosen from its menu wins over the selected clip's own track.
-  const track: Track | undefined = project.tracks.find((t) => t.id === trackId && t.kind === 'video') ?? found?.track;
+/** Begin, set and end for one change made in one go (a slide, a typed field, a drag): one undo step. */
+export function useOneStep(project: Project, update: Update) {
   const projectRef = useRef(project);
   projectRef.current = project;
   const began = useRef<Project | null>(null);
-
-  /** A field's changes while it has the focus are one undo step. */
-  const session = (change: (p: Project, v: number) => Project) => ({
+  return (change: (p: Project, v: number) => Project) => ({
     onBegin: () => {
       began.current ??= projectRef.current;
     },
@@ -47,50 +44,103 @@ export function ClipPanel({ project, update, selected, trackId }: { project: Pro
       if (from) update((p) => p, undefined, { historyFrom: from });
     },
   });
+}
 
+/** A picture clip's position, size, crop and opacity, as numbers you can slide or type. */
+export function LayerFields({ project, update, clip, disabled, parts = ['position', 'crop', 'opacity'] }: { project: Project; update: Update; clip: Clip; disabled?: boolean; parts?: ('position' | 'crop' | 'opacity')[] }) {
+  const step = useOneStep(project, update);
   const W = project.settings.width;
   const H = project.settings.height;
+  const l = layerOf(clip, W, H);
+  const layer = (c: (v: number) => LayerChange) => step((p, v) => setLayer(p, [clip.id], c(v)));
+  return (
+    <>
+      {parts.includes('position') && (
+        <fieldset className="pp-fields" disabled={disabled}>
+          <legend className="pp-strong">Position and size</legend>
+          <SlideNumber label="Middle, from the left" unit="px" kind="pixels" value={l.x} min={-100_000} max={100_000} defaultValue={Math.round(W / 2)} testId="layer-x" {...layer((v) => ({ x: v }))} />
+          <SlideNumber label="Middle, from the top" unit="px" kind="pixels" value={l.y} min={-100_000} max={100_000} defaultValue={Math.round(H / 2)} testId="layer-y" {...layer((v) => ({ y: v }))} />
+          <SlideNumber label="Size" unit="%" kind="size" value={l.size} min={SIZE_MIN} max={SIZE_MAX} step={0.1} defaultValue={100} slider={[1, 400]} testId="layer-size" {...layer((v) => ({ size: v }))} />
+        </fieldset>
+      )}
+      {parts.includes('crop') && (
+        <fieldset className="pp-fields" disabled={disabled}>
+          <legend className="pp-strong">Crop (the picture's own pixels)</legend>
+          {(
+            [
+              ['left', 'Left'],
+              ['top', 'Top'],
+              ['right', 'Right'],
+              ['bottom', 'Bottom'],
+            ] as const
+          ).map(([edge, name]) => (
+            <SlideNumber
+              key={edge}
+              label={name}
+              unit="px"
+              kind="pixels"
+              value={l.crop[edge]}
+              min={0}
+              max={100_000}
+              defaultValue={0}
+              testId={`layer-crop-${edge}`}
+              {...layer((v) => ({ crop: { [edge]: v } }))}
+            />
+          ))}
+        </fieldset>
+      )}
+      {parts.includes('opacity') && (
+        <fieldset className="pp-fields" disabled={disabled}>
+          <legend className="pp-strong">Opacity</legend>
+          <SlideNumber label="This clip" unit="%" kind="percent" value={l.opacity} min={0} max={100} defaultValue={100} slider={[0, 100]} testId="layer-opacity" {...layer((v) => ({ opacity: v }))} />
+        </fieldset>
+      )}
+    </>
+  );
+}
+
+export function ClipPanel({
+  project,
+  update,
+  selected,
+  trackId,
+  onPanCrop,
+  showing,
+}: {
+  project: Project;
+  update: Update;
+  selected: readonly string[];
+  trackId: string | null;
+  /** Opens the Position and crop view for a clip. */
+  onPanCrop: (clipId: string) => void;
+  /** The clip the Position and crop view is open on: shown here, whatever is selected. */
+  showing?: string | null;
+}) {
+  const open = showing ? findClip(project, showing) : undefined;
+  const clip = open?.track.kind === 'video' ? open.clip : pictureOf(project, selected);
+  const found = clip ? findClip(project, clip.id) : undefined;
+  // A track chosen from its menu wins over the selected clip's own track.
+  const track: Track | undefined = project.tracks.find((t) => t.id === trackId && t.kind === 'video') ?? found?.track;
+  const step = useOneStep(project, update);
   const m = clip ? project.media.find((x) => x.id === clip.media) : undefined;
-  const l = clip ? layerOf(clip, W, H) : null;
   const locked = !!found?.track.lock;
-  const layer = (c: (v: number) => LayerChange) => session((p, v) => setLayer(p, [clip!.id], c(v)));
 
   return (
     <div className="pp-clip-panel" data-testid="clip-panel">
-      {clip && l ? (
+      {clip ? (
         <section className="pp-section" aria-label="Picture">
           <h2 className="pp-strong pp-clip-panel-title" data-testid="clip-panel-name">
             {m ? fileName(m.path) : 'Clip'}
           </h2>
           <p className="pp-muted pp-clip-panel-note">
-            On {trackName(project, found!.track)}. Drag the picture in the preview, or its corners to resize it; with it selected there, the arrow keys move it (Shift: 10 pixels).
+            On {trackName(project, found!.track)}. Drag a number to change it, or click it and type; double-click puts it back. In the preview, drag the picture or its corners.
             {locked ? ' This track is locked, so nothing here can be changed.' : ''}
           </p>
-          <fieldset className="pp-fields" disabled={locked}>
-            <legend className="pp-strong">Position and size</legend>
-            <NumberField label="Middle, from the left" unit="px" value={l.x} min={-100_000} max={100_000} testId="layer-x" {...layer((v) => ({ x: v }))} />
-            <NumberField label="Middle, from the top" unit="px" value={l.y} min={-100_000} max={100_000} testId="layer-y" {...layer((v) => ({ y: v }))} />
-            <NumberField label="Size" unit="%" value={l.size} min={SIZE_MIN} max={SIZE_MAX} step={0.1} testId="layer-size" {...layer((v) => ({ size: v }))} />
-          </fieldset>
-          <fieldset className="pp-fields" disabled={locked}>
-            <legend className="pp-strong">Crop (the picture's own pixels)</legend>
-            {([['left', 'Left'], ['top', 'Top'], ['right', 'Right'], ['bottom', 'Bottom']] as const).map(([edge, name]) => (
-              <NumberField
-                key={edge}
-                label={name}
-                unit="px"
-                value={l.crop[edge]}
-                min={0}
-                max={100_000}
-                testId={`layer-crop-${edge}`}
-                {...layer((v) => ({ crop: { [edge]: v } }))}
-              />
-            ))}
-          </fieldset>
-          <fieldset className="pp-fields" disabled={locked}>
-            <legend className="pp-strong">Opacity</legend>
-            <NumberField label="This clip" unit="%" value={l.opacity} min={0} max={100} testId="layer-opacity" {...layer((v) => ({ opacity: v }))} />
-          </fieldset>
+          <button type="button" className="pp-button pp-clip-panel-open" disabled={locked} data-testid="open-pancrop" onClick={() => onPanCrop(clip.id)}>
+            <Icon name="crop" size={18} />
+            Open Position and crop (Ctrl+Shift+C)
+          </button>
+          <LayerFields project={project} update={update} clip={clip} disabled={locked} />
           <button type="button" className="pp-button" disabled={locked} data-testid="layer-reset" onClick={() => update((p) => resetLayer(p, [clip.id]))}>
             Put back to fill the frame
           </button>
@@ -104,22 +154,21 @@ export function ClipPanel({ project, update, selected, trackId }: { project: Pro
         <section className="pp-section" aria-label="Track" data-testid="track-layer">
           <fieldset className="pp-fields">
             <legend className="pp-strong">{trackName(project, track)}: the whole track</legend>
-            <NumberField
+            <SlideNumber
               label="Opacity"
               unit="%"
+              kind="percent"
               value={track.opacity ?? 100}
               min={0}
               max={100}
+              defaultValue={100}
+              slider={[0, 100]}
               testId="track-opacity"
-              {...session((p, v) => setTrackLayer(p, track.id, { opacity: v }))}
+              {...step((p, v) => setTrackLayer(p, track.id, { opacity: v }))}
             />
             <label className="pp-field">
               <span>Blend mode</span>
-              <select
-                value={track.blend ?? 'normal'}
-                data-testid="track-blend"
-                onChange={(e) => update((p) => setTrackLayer(p, track.id, { blend: e.target.value as BlendMode }))}
-              >
+              <select value={track.blend ?? 'normal'} data-testid="track-blend" onChange={(e) => update((p) => setTrackLayer(p, track.id, { blend: e.target.value as BlendMode }))}>
                 {BLEND_MODES.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.label}
@@ -132,70 +181,5 @@ export function ClipPanel({ project, update, selected, trackId }: { project: Pro
         </section>
       )}
     </div>
-  );
-}
-
-/**
- * A number with its label and unit. Typing changes the project as you go (a bad or empty value
- * waits until it's a number); leaving the field ends the change.
- */
-function NumberField({
-  label,
-  unit,
-  value,
-  min,
-  max,
-  step = 1,
-  testId,
-  onBegin,
-  onSet,
-  onEnd,
-}: {
-  label: string;
-  unit: string;
-  value: number;
-  min: number;
-  max: number;
-  step?: number;
-  testId: string;
-  onBegin: () => void;
-  onSet: (v: number) => void;
-  onEnd: () => void;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const shown = draft ?? String(value);
-  return (
-    <label className="pp-field">
-      <span>{label}</span>
-      <span className="pp-field-input">
-        <input
-          type="number"
-          inputMode="decimal"
-          min={min}
-          max={max}
-          step={step}
-          value={shown}
-          data-testid={testId}
-          onFocus={onBegin}
-          onChange={(e) => {
-            setDraft(e.target.value);
-            const v = Number(e.target.value);
-            if (e.target.value.trim() !== '' && Number.isFinite(v)) onSet(Math.min(max, Math.max(min, v)));
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              setDraft(null);
-              onEnd();
-              onBegin();
-            }
-          }}
-          onBlur={() => {
-            setDraft(null);
-            onEnd();
-          }}
-        />
-        <span className="pp-muted">{unit}</span>
-      </span>
-    </label>
   );
 }

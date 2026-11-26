@@ -158,6 +158,7 @@ export function Timeline({
   onMessage,
   onSelection,
   onTrackLayer,
+  onPanCrop,
   grow = false,
 }: {
   visible: boolean;
@@ -181,6 +182,8 @@ export function Timeline({
   onSelection?: (ids: string[]) => void;
   /** A picture track's Opacity and blend mode, from its menu. */
   onTrackLayer?: (trackId: string) => void;
+  /** Opens the Position and crop view for a picture clip. */
+  onPanCrop?: (clipId: string) => void;
   /** True when the timeline has been made taller: the tracks grow to fill it. */
   grow?: boolean;
 }) {
@@ -552,6 +555,13 @@ export function Timeline({
       setSelected(editable(p, allClips(p).map((c) => c.id)));
     } else if (k === 'Escape' && plain) setSelected(new Set());
     else if (e.ctrlKey && !e.altKey && (k === 'l' || k === 'L')) toggleLink();
+    else if (e.ctrlKey && e.shiftKey && !e.altKey && (k === 'c' || k === 'C')) {
+      // Position and crop: the selected picture (a video's sound counts for its picture).
+      const p = projectRef.current;
+      const pics = [...withLinked(p, live)].filter((id) => findClip(p, id)?.track.kind === 'video');
+      if (pics.length === 1) onPanCrop?.(pics[0]);
+      else onMessage('Select one video or picture clip first, then press Ctrl+Shift+C for Position and crop.');
+    }
     else if ((k === 'n' || k === 'N') && plain) {
       setSnapping((s) => {
         onMessage(s ? 'Snapping is off.' : 'Snapping is on.');
@@ -992,6 +1002,7 @@ export function Timeline({
                             ? trimDrag
                             : null
                       }
+                      onPanCrop={t.kind === 'video' && onPanCrop ? () => onPanCrop(c.id) : undefined}
                       onMenu={(x, y) => {
                         onActivate();
                         if (!shownSelection.has(c.id)) setSelected(new Set([c.id]));
@@ -1058,6 +1069,7 @@ export function Timeline({
                 onRemoveFades={() => edit((p) => setFade(setFade(p, live.size ? live : [menu.id], 'in', 0), live.size ? live : [menu.id], 'out', 0))}
                 onResetLevel={() => edit((p) => setClipGain(p, live.size ? live : [menu.id], 0))}
                 onNormalize={() => void normalize(live.size ? [...live] : [menu.id])}
+                onPanCrop={onPanCrop ? () => onPanCrop(menu.id) : undefined}
               />
             )}
             {trackMenu && (trackMenu.id === '' || project.tracks.some((t) => t.id === trackMenu.id)) && (
@@ -1203,6 +1215,7 @@ function ClipBox({
   onFadeDown,
   onMenu,
   dragLabel,
+  onPanCrop,
 }: {
   clip: Clip;
   kind: Track['kind'];
@@ -1218,6 +1231,8 @@ function ClipBox({
   onMenu: (x: number, y: number) => void;
   /** The level or fade being dragged on this clip, to show its value. */
   dragLabel: Drag | null;
+  /** Pictures: opens Position and crop (the small button on the clip). */
+  onPanCrop?: () => void;
 }) {
   const m = project.media.find((x) => x.id === clip.media);
   const name = m ? fileName(m.path) : 'Missing';
@@ -1324,6 +1339,24 @@ function ClipBox({
           />
         </>
       )}
+      {onPanCrop && width >= 70 && (
+        <button
+          type="button"
+          className="pp-clip-crop"
+          tabIndex={-1}
+          title="Position and crop (Ctrl+Shift+C)"
+          data-testid="clip-pancrop"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onPanCrop();
+          }}
+        >
+          <Icon name="crop" size={14} />
+          {/* Its name as text, not a label: the preview's "Position" slider is found by its label. */}
+          <span className="pp-visually-hidden">Position and crop {name}</span>
+        </button>
+      )}
       {label && (
         <span className="pp-clip-value" data-testid="clip-value">
           {label}
@@ -1369,6 +1402,7 @@ function ClipMenuPopup({
   onRemoveFades,
   onResetLevel,
   onNormalize,
+  onPanCrop,
 }: {
   project: Project;
   clip: Clip;
@@ -1381,6 +1415,7 @@ function ClipMenuPopup({
   onRemoveFades: () => void;
   onResetLevel: () => void;
   onNormalize: () => void;
+  onPanCrop?: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const hasSound = kind === 'audio' || (!!clip.linkedTo && !!findClip(project, clip.linkedTo));
@@ -1457,6 +1492,11 @@ function ClipMenuPopup({
       >
         Match fades on {kind === 'video' ? 'the sound' : 'the picture'}
       </button>
+      {kind === 'video' && onPanCrop && (
+        <button type="button" role="menuitem" className="pp-menu-item" onClick={act(onPanCrop)} data-testid="menu-pancrop">
+          Position and crop… (Ctrl+Shift+C)
+        </button>
+      )}
       <button type="button" role="menuitem" className="pp-menu-item" disabled={!clip.fadeIn && !clip.fadeOut} onClick={act(onRemoveFades)} data-testid="menu-remove-fades">
         Remove fades
       </button>

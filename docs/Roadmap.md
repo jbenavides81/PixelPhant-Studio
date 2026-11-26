@@ -236,12 +236,13 @@ From [docs/Plan_Phase2.md](Plan_Phase2.md), approved by the owner on 2026-11-24 
 |---|---|---|
 | 2a | Several tracks | 1.1.0 |
 | 2b | Picture layers: position, size, crop, opacity and blend | 1.2.0 |
-| 2c | Envelopes: volume, pan and opacity | 1.3.0 |
-| 2d | Crossfades and transitions (the Boundary) | 1.4.0 |
-| 2e | Titles (Muse) | 1.5.0 |
-| 2f | Speed changes | 1.6.0 |
-| 2g | Preview copies (Digital Ghosts) | 1.7.0 |
-| 2h | More export formats: WebM with VP9 or AV1 | 1.8.0 |
+| 2b2 | Position and crop: slide-to-change numbers, and a view like VEGAS's Event Pan/Crop (added) | 1.3.0 |
+| 2c | Envelopes: volume, pan and opacity | 1.4.0 |
+| 2d | Crossfades and transitions (the Boundary) | 1.5.0 |
+| 2e | Titles (Muse) | 1.6.0 |
+| 2f | Speed changes | 1.7.0 |
+| 2g | Preview copies (Digital Ghosts) | 1.8.0 |
+| 2h | More export formats: WebM with VP9 or AV1 | 1.9.0 |
 | 2i | The 2.0 release | 2.0.0 |
 
 ### Stop 2a: several tracks
@@ -277,6 +278,21 @@ From [docs/Plan_Phase2.md](Plan_Phase2.md), approved by the owner on 2026-11-24 
 - Each blend mode and opacity, checked pixel by pixel against its formula in the preview, and the export matching the preview.
 - A picture-in-picture lands in the right place to the pixel.
 - Performance: 4 layers of 1080p30 play without dropped frames. 2 layers of 4K30 play smoothly, or the stop reports what it gets (Half quality comes with preview copies, stop 2g).
+
+### Stop 2b2: Position and crop (added)
+
+Added 2026-11-26, from [docs/Plan_PanCrop.md](Plan_PanCrop.md), approved by the owner.
+
+**The Clip tab:** every number can be slid by pressing on it and dragging (Shift: faster, Alt: finer; the pointer is held in place while sliding), and double-clicked back to its default. Sliders for size, opacity and the track's opacity.
+
+**The Position and crop view,** a third view in the preview (next to Timeline and File), opened from a button on each picture clip, the clip menu, the Clip tab or Ctrl+Shift+C:
+- **Position:** the frame with the picture, the area around it dimmed; move, resize (keeping its shape) and crop from the edges; snapping, a rule-of-thirds grid and the safe area; zoom; Fill, Fit, Centre and Put back.
+- **Crop:** the whole source picture with a crop rectangle, optionally keeping the frame's shape; Use the whole picture, and Zoom to the crop.
+
+**Required checks:**
+- Unit tests: slide amounts and limits; defaults; Fill, Fit, Centre and Zoom to the crop for pictures of every shape; the frame's shape kept at every crop handle.
+- Whole-app tests, by mouse and keyboard: sliding a number (one undo step); a slider; opening the view all four ways; moving, resizing and cropping in it; Zoom to the crop.
+- The picture lands to the pixel where the numbers say, in the preview and the export.
 
 ### Stops 2c to 2i
 

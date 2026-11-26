@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 1.2.0:** the cut editor, now with several tracks and picture layers. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place pictures anywhere in the frame, set levels, pan and fades, and export an MP4. Phase 2 adds picture layers, transitions, titles and more, one step at a time; see [docs/Plan_Phase2.md](docs/Plan_Phase2.md) and [docs/Roadmap.md](docs/Roadmap.md).
+**Version 1.3.0:** the cut editor, now with several tracks and picture layers. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place pictures anywhere in the frame, set levels, pan and fades, and export an MP4. Phase 2 adds picture layers, transitions, titles and more, one step at a time; see [docs/Plan_Phase2.md](docs/Plan_Phase2.md) and [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -53,6 +53,11 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **In the preview**, the selected picture has an outline. Drag it to move the picture, or a corner to resize it, keeping its shape. It snaps to the frame's edges and middle (hold Shift to stop it). Click the outline and the arrow keys move it a pixel (Shift: 10).
 - **Each video track** has an opacity and a **blend mode**: Normal, Add, Multiply or Screen. Choose **Opacity and blend mode…** from its menu.
 - **Put back to fill the frame** in the Clip tab undoes a picture's position, size, crop and opacity.
+- **Numbers slide:** press on any number in the Clip tab (or its name) and drag right or up for more, left or down for less. Shift is 10 times faster, Alt 10 times finer, and the pointer is held in place so it never runs into the edge of the screen. A click lets you type; a double-click puts the number back. Size and opacity also have sliders.
+- **Position and crop** (like VEGAS's Event Pan/Crop) opens in the preview from the small crop button on a picture clip, its clip menu, the Clip tab, or Ctrl+Shift+C:
+  - **Position:** the frame, with the area around it dimmed so a picture partly outside it can still be seen. Drag the picture to move it, a corner to resize it, an edge to crop that side. Rule-of-thirds and safe-area guides, zoom from Fit to 200%, and **Fill the frame**, **Fit in the frame**, **Centre** and **Put back**.
+  - **Crop:** the whole picture, with the kept part bright. Drag its edges or corners, or the kept part itself; **Keep the frame's shape** crops to the frame's shape, so it fills the frame without black bars. **Zoom to the crop** makes the kept part fill the frame.
+  - **Done** or Escape goes back to the timeline. The numbers are in the Clip tab beside it.
 - The export draws the layers with the same code as the preview, so they look the same.
 
 ### Levels and fades
@@ -124,7 +129,7 @@ Other graphics cards, and PCs without one, work too.
 
 ## Installing
 
-1. Run `PixelPhant-Studio-Setup-1.2.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+1. Run `PixelPhant-Studio-Setup-1.3.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
 2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
 3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
 4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.

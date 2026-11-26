@@ -244,6 +244,7 @@ Each stop ends with the usual checks (build prompt, section 6), plus its own che
 |---|---|---|
 | **2a** | Several tracks | 1.1.0 |
 | **2b** | Picture layers: position, size, crop, opacity and blend | 1.2.0 |
+| **2b2** | Position and crop (added 2026-11-26, [Plan_PanCrop.md](Plan_PanCrop.md)); later stops move up one version | 1.3.0 |
 | **2c** | Envelopes: volume, pan and opacity | 1.3.0 |
 | **2d** | Crossfades and transitions (the Boundary) | 1.4.0 |
 | **2e** | Titles (Muse) | 1.5.0 |
