@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 1.6.0:** the cut editor, now with several tracks, picture layers, envelopes, transitions and titles. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place pictures anywhere in the frame, set levels, pan and fades, crossfade between clips, add titles, and export an MP4. Phase 2 adds picture layers, transitions, titles and more, one step at a time; see [docs/Plan_Phase2.md](docs/Plan_Phase2.md) and [docs/Roadmap.md](docs/Roadmap.md).
+**Version 1.7.0:** the cut editor, now with several tracks, picture layers, envelopes, transitions, titles and speed changes. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place pictures anywhere in the frame, set levels, pan and fades, crossfade between clips, add titles, change a clip's speed, and export an MP4. Phase 2 adds picture layers, transitions, titles and more, one step at a time; see [docs/Plan_Phase2.md](docs/Plan_Phase2.md) and [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -92,6 +92,14 @@ An open-source, offline video editor for Windows. A BC6 app.
 - At most two clips overlap at once, and never one inside the other. Nothing is split inside a crossfade.
 - The preview and the export draw the transitions with the same code, so they match to the frame.
 
+### Speed
+
+- **A clip's speed**, from 25% to 400%: in the Clip tab (select a video or a sound clip), or hold **Ctrl+Alt** and drag a clip's end to stretch it. Slower makes the clip longer, and the clips after it move along; faster makes it shorter and leaves a gap.
+- The clip keeps showing the same part of its file. Each timeline frame shows the file's frame closest to it. A clip at another speed has a mark on it, such as "50%".
+- **A video's sound changes speed with it,** and stays in sync, within a frame.
+- **The sound keeps its pitch** by default, so voices don't sound high or low. Untick **Keep the sound's pitch** for the sound to go lower when slower and higher when faster, like a tape.
+- Fades and envelope points stretch with the clip. The preview and the export use the same speed code, so they match.
+
 ### Titles
 
 - **The Titles tab** has four styles: **Plain**, **Heading** (large, bold, centred), **Lower third** (a name with a smaller line below it, near the bottom left, on a box) and **Credits** (lines that roll up the screen). Drag one onto a video track, or use **Add at playhead**. **Ctrl+Shift+T** adds a Plain title at the playhead.
@@ -159,7 +167,7 @@ Other graphics cards, and PCs without one, work too.
 
 ## Installing
 
-1. Run `PixelPhant-Studio-Setup-1.5.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+1. Run `PixelPhant-Studio-Setup-1.7.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
 2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
 3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
 4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.
@@ -199,8 +207,8 @@ PixelPhantΩ Studio is an Electron app (React and TypeScript).
 
 - **Video** is decoded and encoded by WebCodecs, which is built into Electron and uses your graphics card where it can. [Mediabunny](https://github.com/Vanilagy/mediabunny) reads and writes the video files.
 - **No FFmpeg.** There's no separate FFmpeg program; the reasons and the measurements are in [docs/Phase0_Plan.md](docs/Phase0_Plan.md).
-- **Projects** are readable JSON, format version 7 (older projects still open; a project saved by a newer version says so plainly in an older one). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
-- **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, levels, pan and fades in `src/shared/mix.ts`, envelopes in `src/shared/envelopes.ts`, crossfades and transitions in `src/shared/transitions.ts`, and titles in `src/shared/titles.ts` (drawn by `src/renderer/src/media/titles.ts`). Each is tested on its own, along with its undo.
+- **Projects** are readable JSON, format version 8 (older projects still open; a project saved by a newer version says so plainly in an older one). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
+- **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, levels, pan and fades in `src/shared/mix.ts`, envelopes in `src/shared/envelopes.ts`, crossfades and transitions in `src/shared/transitions.ts`, titles in `src/shared/titles.ts` (drawn by `src/renderer/src/media/titles.ts`), and speed in `src/shared/speed.ts` (the sound is stretched by `src/shared/stretch.ts`, keeping its pitch). Each is tested on its own, along with its undo.
 - **Sound** is mixed by Chromium's built-in sound engine (the Web Audio API): each clip's level and fades, then its track's fader and pan, then the master. Every sound track plays at once.
 - **Pictures** from every video track that isn't hidden are decoded at once and drawn from Video 1 up (`src/renderer/src/media/draw.ts`), by the same code in the preview and the export, each with its position, size, crop, opacity and blend mode (`src/shared/layers.ts`). Blend modes are the canvas's own, drawn on the graphics card.
 - **The export** uses the same mixing code, rendered offline, and draws each picture with the same code as the preview. WebCodecs encodes the video, and Mediabunny writes the MP4 in pieces that the app saves to disk.

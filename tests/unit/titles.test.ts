@@ -148,7 +148,7 @@ describe('project format 7', () => {
     const p = setTitle(r.project, [r.clipId!], { text: 'Zoë Ωmega — café 🎬🐘\nRégisseuse', outline: { colour: '#102030', width: 3 } });
     const text = serializeProject(p);
     expect(JSON.parse(text).version).toBe(PROJECT_VERSION);
-    expect(PROJECT_VERSION).toBe(7);
+    expect(PROJECT_VERSION).toBeGreaterThanOrEqual(7);
     const back = parseProject(text);
     expect(back.ok).toBe(true);
     if (back.ok) {

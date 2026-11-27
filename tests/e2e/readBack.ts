@@ -6,7 +6,7 @@ import { ROOT } from './helpers';
 export interface ReadBack {
   duration: number;
   video: { width: number; height: number; codec: string; frames: number; rate: number; ids: number[]; light: number[]; times: number[]; colours?: number[][][]; boxes?: (number[] | null)[] } | null;
-  audio: { codec: string; sampleRate: number; channels: number; duration: number; onset: number | null; peaks: number[]; peaksRight: number[]; rms?: number[] } | null;
+  audio: { codec: string; sampleRate: number; channels: number; duration: number; onset: number | null; peaks: number[]; peaksRight: number[]; rms?: number[]; crossings?: number[] } | null;
 }
 
 /**

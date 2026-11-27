@@ -22,6 +22,7 @@ import {
   rippleDelete,
   rollEdit,
   rollRange,
+  speedOf,
   splitClips,
   timelineEnd,
   trackShiftFor,
@@ -95,6 +96,7 @@ import { Icon, type IconName } from '../components/Icon';
 import { measurePeak } from '../media/measure';
 import { rulerLabel, rulerSteps } from '../../../shared/ruler';
 import { insertTitle, titleName, TITLE_STYLES, type TitleStyle } from '../../../shared/titles';
+import { canChangeSpeed, setSpeed, speedText, stretchSpeed } from '../../../shared/speed';
 import { carriesFiles, carriesMedia, carriesTitle, carriesTransition, dragging, droppedMedia, droppedPaths, droppedTitle, droppedTransition } from './drag';
 import type { MediaView } from './useProjectMedia';
 
@@ -137,6 +139,15 @@ type Drag =
       overlap: boolean;
       /** Without Ctrl, over another clip: a note says Ctrl would overlap them. */
       hint?: boolean;
+    }
+  | {
+      /** Ctrl+Alt-dragging a clip's end (stop 2f): stretching it, which changes its speed. */
+      kind: 'stretch';
+      id: string;
+      startX: number;
+      from: number;
+      speed: number;
+      result: Project;
     }
   | {
       /** Dragging an edge of a crossfade: longer or shorter, by moving the later clip and those after it. */
@@ -598,7 +609,7 @@ export function Timeline({
       let silent = 0;
       for (const c of usable) {
         const m = project.media.find((x) => x.id === c.media)!;
-        const peak = await measurePeak(m.path, c.in / f, c.out / f).catch(() => null);
+        const peak = await measurePeak(m.path, (c.in * speedOf(c)) / f, (c.out * speedOf(c)) / f).catch(() => null);
         const db = peak === null ? null : normalizeLevel(peak);
         if (db === null) silent++;
         else levels.set(c.id, db);
@@ -895,6 +906,13 @@ export function Timeline({
     const fromRight = box.right - e.clientX;
     const edgeZone = Math.min(EDGE_PX, box.width / 3);
     content.current!.setPointerCapture(e.pointerId);
+    if (fromRight <= edgeZone && e.ctrlKey && e.altKey) {
+      // Ctrl+Alt on the end: stretch the clip, changing its speed (stop 2f).
+      setSelected(new Set([c.id]));
+      if (!canChangeSpeed(project, c)) return onMessage('Only video and sound clips can change speed: pictures and titles have no time of their own.');
+      setDrag({ kind: 'stretch', id: c.id, startX: e.clientX, from: clipEnd(c), speed: c.speed ?? 100, result: project });
+      return;
+    }
     if (fromLeft <= edgeZone || fromRight <= edgeZone) {
       const edge: Edge = fromLeft <= edgeZone ? 'start' : 'end';
       const at = edge === 'start' ? c.at : clipEnd(c);
@@ -999,6 +1017,11 @@ export function Timeline({
       setDrag({ ...d, ids, active: true, delta, tracks, result: r.project, landed: r.at, snap: s ? s[0] : null, overlap: !!r.overlapped, hint });
       return;
     }
+    if (d.kind === 'stretch') {
+      const speed = stretchSpeed(project, d.id, d.from + Math.round((e.clientX - d.startX) / zoom)) ?? d.speed;
+      setDrag({ ...d, speed, result: setSpeed(project, [d.id], speed) });
+      return;
+    }
     if (d.kind === 'xfade') {
       // Dragging the start of the crossfade left, or its end right, makes it longer.
       const px = (e.clientX - d.startX) / zoom;
@@ -1063,6 +1086,11 @@ export function Timeline({
     } else if (d.kind === 'trim') {
       controls.endPreview();
       if (d.result !== project) edit(() => d.result);
+    } else if (d.kind === 'stretch') {
+      if (d.result !== project) {
+        edit(() => d.result);
+        onMessage(`Speed ${Number(d.speed.toFixed(1))}%.`);
+      }
     } else if (d.kind === 'xfade') {
       if (d.result !== project) {
         edit(() => d.result);
@@ -1242,7 +1270,8 @@ export function Timeline({
   const trimDrag = drag?.kind === 'trim' ? drag : null;
   const levelDrag = drag?.kind === 'gain' || drag?.kind === 'fade' || drag?.kind === 'point' ? drag : null;
   const xfadeDrag = drag?.kind === 'xfade' ? drag : null;
-  const shown = moveDrag ? moveDrag.result : trimDrag ? trimDrag.result : levelDrag ? levelDrag.result : xfadeDrag ? xfadeDrag.result : project;
+  const stretchDrag = drag?.kind === 'stretch' ? drag : null;
+  const shown = moveDrag ? moveDrag.result : trimDrag ? trimDrag.result : levelDrag ? levelDrag.result : xfadeDrag ? xfadeDrag.result : stretchDrag ? stretchDrag.result : project;
   const movingIds = moveDrag ? withLinked(project, moveDrag.ids) : null;
   // A move onto a new track shows that track while dragging.
   const shownRows = shown === project ? rows : trackRows(shown, trackSizes(grow ? view.height : 0, shown));
@@ -1849,6 +1878,8 @@ function ClipBox({
       data-at={clip.at}
       data-in={clip.in}
       data-out={clip.out}
+      data-speed={clip.speed ?? 100}
+      data-keep-pitch={clip.keepPitch === false ? 'false' : 'true'}
       data-linked={clip.linkedTo ?? ''}
       data-gain={gain}
       data-fade-in={clip.fadeIn?.frames ?? 0}
@@ -1892,12 +1923,17 @@ function ClipBox({
       }}
     >
       {kind === 'video' && view?.thumb && width > 60 && <img className="pp-clip-thumb" src={view.thumb} alt="" draggable={false} />}
-      {kind === 'audio' && view?.wave && m && <ClipWave peaks={view.wave} from={clip.in / mediaFrames(project, m)} to={clip.out / mediaFrames(project, m)} width={width} />}
+      {kind === 'audio' && view?.wave && m && <ClipWave peaks={view.wave} from={(clip.in * speedOf(clip)) / mediaFrames(project, m)} to={(clip.out * speedOf(clip)) / mediaFrames(project, m)} width={width} />}
       <span className="pp-clip-name">
         {offline ? 'Offline: ' : ''}
         {name}
       </span>
       {clip.title && width > 40 && <Icon name="title" size={14} />}
+      {clip.speed !== undefined && width > 50 && (
+        <span className="pp-clip-speed" data-testid="clip-speed-mark">
+          {speedText(clip)}
+        </span>
+      )}
       {clip.linkedTo && width > 40 && <Icon name="link" size={14} />}
       {(clip.fadeIn || clip.fadeOut) && <FadeShade width={width} clip={clip} zoom={zoom} />}
       {offStart > 0 && <span className="pp-split-mark" data-edge="start" data-testid="split-mark" title={splitText(project, clip, 'start', kind)} />}

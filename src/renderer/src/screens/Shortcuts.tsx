@@ -93,6 +93,13 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
     ],
   },
   {
+    group: 'Speed',
+    keys: [
+      ['Ctrl+Alt while dragging a clip’s end', 'Stretch it: slower when longer, faster when shorter (25% to 400%); its sound changes with it'],
+      ['Tab to Speed in the Clip tab', 'Type a speed, or Up and Down arrow to change it. Keep the sound’s pitch is on unless you untick it'],
+    ],
+  },
+  {
     group: 'Titles',
     keys: [
       ['Ctrl+Shift+T', 'Add a Plain title at the playhead, over everything; its text box opens in the Clip tab, ready to type'],

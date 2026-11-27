@@ -10,15 +10,15 @@ import {
   VideoSampleSink,
   type StreamTargetChunk,
   type VideoSample,
-  type WrappedAudioBuffer,
 } from 'mediabunny';
 import { frameTime, KEYFRAME_SECONDS, outputFrames, outputSamples, timelineFrameFor, type ExportSettings } from '../../../shared/exportPlan';
 import { MAX_IMAGE_BYTES } from '../../../shared/media';
 import type { Project } from '../../../shared/project';
-import { clipEnd, fps as projectFps, laneClips, mediaOf, sourceSeconds, type Clip, type Track } from '../../../shared/timeline';
+import { clipEnd, fps as projectFps, laneClips, speedOf, mediaOf, sourceSeconds, type Clip, type Track } from '../../../shared/timeline';
 import { tracksOf } from '../../../shared/tracks';
 import { drawLayers, trackLayer, type Layer, type TrackPicture } from './draw';
 import { hasTitles, titleFontsReady } from './titles';
+import { clipSound, type PlacedSound } from './clipSound';
 import { MixGraph } from './mixGraph';
 import { openInput, readWhole, type OpenedInput } from './source';
 
@@ -174,7 +174,7 @@ class Pictures {
     this.src = src;
     const step = src.sourceFps ? 1 / src.sourceFps : 0.05;
     const from = src.first + sourceSeconds(this.project, clip, k, src.sourceFps) - step;
-    const to = src.first + clip.out / projectFps(this.project) + step;
+    const to = src.first + (clip.out * speedOf(clip)) / projectFps(this.project) + step;
     this.it = src.video.samples(Math.max(src.first, from), to);
     this.cur = await this.pull();
     this.nxt = this.cur ? await this.pull() : null;
@@ -209,8 +209,8 @@ class Pictures {
 
 /** One clip's sound, read once from start to end, a piece of the mix at a time. */
 interface ClipSound {
-  it: AsyncGenerator<WrappedAudioBuffer, void, unknown>;
-  pending: WrappedAudioBuffer[];
+  it: AsyncGenerator<PlacedSound, void, unknown>;
+  pending: PlacedSound[];
   done: boolean;
 }
 
@@ -241,10 +241,8 @@ class Sound {
         if (clipStop <= c0 || clipStart >= c1) continue;
         const stream = await this.stream(c, c0);
         if (!stream) continue;
-        const src = (await this.sources.get(mediaOf(p, c)!))!;
-        const tlOf = (b: WrappedAudioBuffer) => (c.at - c.in) / f + (b.timestamp - src.first);
-        // Read until a buffer reaches past this piece (or the clip's sound ends).
-        while (!stream.done && (stream.pending.length === 0 || tlOf(stream.pending.at(-1)!) + stream.pending.at(-1)!.duration < c1)) {
+        // Read until a piece reaches past this one (or the clip's sound ends).
+        while (!stream.done && (stream.pending.length === 0 || stream.pending.at(-1)!.tl + stream.pending.at(-1)!.buffer.duration < c1)) {
           try {
             const r = await stream.it.next();
             if (r.done) stream.done = true;
@@ -257,9 +255,9 @@ class Sound {
         const segStart = Math.max(c0, clipStart);
         const segEnd = Math.min(c1, clipStop);
         for (const b of stream.pending) {
-          const tl = tlOf(b);
+          const tl = b.tl;
           const begin = Math.max(tl, segStart);
-          const stop = Math.min(tl + b.duration, segEnd);
+          const stop = Math.min(tl + b.buffer.duration, segEnd);
           if (stop - begin <= 1e-6) continue;
           const node = ctx.createBufferSource();
           node.buffer = b.buffer;
@@ -267,7 +265,7 @@ class Sound {
           node.start(begin - c0, begin - tl, stop - begin);
         }
         // Keep only what reaches into the next piece.
-        stream.pending = stream.pending.filter((b) => tlOf(b) + b.duration > c1);
+        stream.pending = stream.pending.filter((b) => b.tl + b.buffer.duration > c1);
         if (clipStop <= c1) this.streams.set(c.id, null);
       }
     }
@@ -282,9 +280,8 @@ class Sound {
       this.streams.set(c.id, null);
       return null;
     }
-    const f = projectFps(this.project);
-    const from = src.first + c.in / f + Math.max(0, c0 - c.at / f);
-    const s: ClipSound = { it: src.audio.buffers(from, src.first + c.out / f), pending: [], done: false };
+    // The clip's sound placed on the timeline: stretched at another speed (clipSound.ts, as the preview).
+    const s: ClipSound = { it: clipSound(src.audio, src.first, c, projectFps(this.project), c0), pending: [], done: false };
     this.streams.set(c.id, s);
     return s;
   }

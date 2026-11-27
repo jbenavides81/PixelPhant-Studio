@@ -703,3 +703,54 @@ test('screenshots of titles in every theme', async ({}, info) => {
   await answerDialogs(app, { messageResponse: 0 });
   await app.close();
 });
+
+// Speed (stop 2f): a video at 50% with its mark on the timeline, and Speed in the Clip tab, in every
+// theme (test-results/screens/speed-sheet.png).
+test('screenshots of speed in every theme', async ({}, info) => {
+  test.setTimeout(300_000);
+  mkdirSync(SCREENS, { recursive: true });
+  const { app, win } = await launch(info.project.name);
+  await win.setViewportSize({ width: 1280, height: 800 });
+  await newProject(win);
+  await importFiles(app, win, [path.join(FIXTURES, 'a-1080p30.mp4')]);
+  await expect(win.getByTestId('media-list').locator('[data-state="ready"]')).toHaveCount(1, { timeout: 30_000 });
+  const tl = win.getByTestId('timeline');
+  await win.getByTestId('media-list').locator('.pp-media-main').first().dragTo(tl, { targetPosition: { x: 1, y: 60 } });
+  await tl.locator('[data-testid="track-video"] [data-testid="clip"]').click({ position: { x: 80, y: 30 } });
+  await win.getByTestId('tab-clip').click();
+  await win.getByTestId('clip-speed').fill('50');
+  await win.getByTestId('clip-speed').press('Tab');
+  await win.getByTestId('speed-fields').scrollIntoViewIfNeeded();
+  const shots: Buffer[] = [];
+  const themes = THEME_CHOICES.map((t) => t.id).filter((t) => t !== 'system');
+  for (const theme of themes) {
+    await setTheme(win, theme);
+    await goTo(win, 'Project');
+    await win.getByTestId('tab-clip').click();
+    await win.getByTestId('speed-fields').scrollIntoViewIfNeeded();
+    shots.push(await win.screenshot());
+    writeFileSync(path.join(SCREENS, `${theme}-speed.png`), shots[shots.length - 1]);
+  }
+  const sheet = await win.evaluate(
+    async ({ images, columns }) => {
+      const W = 640;
+      const H = 400;
+      const c = document.createElement('canvas');
+      c.width = W * columns;
+      c.height = H * Math.ceil(images.length / columns);
+      const g = c.getContext('2d')!;
+      for (const [i, src] of images.entries()) {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        g.drawImage(img, (i % columns) * W, Math.floor(i / columns) * H, W, H);
+      }
+      return c.toDataURL('image/png');
+    },
+    { images: shots.map((s) => `data:image/png;base64,${s.toString('base64')}`), columns: 4 },
+  );
+  writeFileSync(path.join(SCREENS, 'speed-sheet.png'), Buffer.from(sheet.split(',')[1], 'base64'));
+  expect(shots.length).toBe(themes.length);
+  await answerDialogs(app, { messageResponse: 0 });
+  await app.close();
+});

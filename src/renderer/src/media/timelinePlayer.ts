@@ -1,12 +1,13 @@
-import { AudioBufferSink, VideoSampleSink, type VideoSample, type WrappedAudioBuffer } from 'mediabunny';
+import { AudioBufferSink, VideoSampleSink, type VideoSample } from 'mediabunny';
 import { MAX_IMAGE_BYTES } from '../../../shared/media';
 import { onlyMixerChanged } from '../../../shared/mix';
 import { layerAlpha } from '../../../shared/layers';
 import type { Project } from '../../../shared/project';
-import { clipEnd, clipOn, clipsOn, fps as projectFps, laneClips, layersAt, mediaOf, sourceSeconds, timelineEnd, type Clip, type Track } from '../../../shared/timeline';
+import { speedOf, clipEnd, clipOn, clipsOn, fps as projectFps, laneClips, layersAt, mediaOf, sourceSeconds, timelineEnd, type Clip, type Track } from '../../../shared/timeline';
 import { tracksOf } from '../../../shared/tracks';
 import { drawLayers, trackLayer, type Layer, type TrackPicture } from './draw';
 import { hasTitles, titleFontsReady } from './titles';
+import { clipSound } from './clipSound';
 import { isRolling } from '../../../shared/titles';
 import { MixGraph } from './mixGraph';
 import { audioContext, previewOutput } from './player';
@@ -551,11 +552,12 @@ export class TimelinePlayer {
       if (!src?.video) return;
       const half = src.sourceFps ? 0.5 / src.sourceFps : 0;
       const from = src.first + sourceSeconds(project, clip, seg.start, src.sourceFps) - (src.sourceFps ? 1 / src.sourceFps : 0.05);
-      const to = src.first + (clip.in + (seg.end - clip.at)) / f + half;
+      // At another speed (stop 2f), the clip's frames are that much further through its file.
+      const to = src.first + ((clip.in + (seg.end - clip.at)) * speedOf(clip)) / f + half;
       it = src.video.samples(Math.max(src.first, from), to);
     })();
     // The first timeline frame at which a source sample is the closest one.
-    const frameOf = (ts: number, first: number, half: number) => Math.max(seg.start, Math.ceil(clip.at - clip.in + (ts - first - half) * f - 1e-6));
+    const frameOf = (ts: number, first: number, half: number) => Math.max(seg.start, Math.ceil(clip.at - clip.in + ((ts - first - half) * f) / speedOf(clip) - 1e-6));
     let firstDecode: Promise<IteratorResult<VideoSample, void>> | null = null;
     const pull = async (): Promise<IteratorResult<VideoSample, void> | null> => {
       await ready;
@@ -784,14 +786,11 @@ export class TimelinePlayer {
         const segStart = Math.max(from, c.at);
         const clipStartT = segStart / f;
         const clipEndT = clipEnd(c) / f;
-        const srcStart = src.first + (c.in + segStart - c.at) / f;
-        const srcEnd = src.first + c.out / f;
         // Wait until this clip is within a second of playing.
         while (gen === this.generation && clipStartT - fromT - (ctx.currentTime - startAt) > 1) await new Promise((r) => setTimeout(r, 100));
-        const buffers: AsyncGenerator<WrappedAudioBuffer, void, unknown> = src.audio.buffers(srcStart, srcEnd);
-        for await (const { buffer, timestamp } of buffers) {
+        // The clip's sound placed on the timeline: stretched at another speed (clipSound.ts, as the export).
+        for await (const { buffer, tl } of clipSound(src.audio, src.first, c, f, clipStartT)) {
           if (gen !== this.generation) break;
-          const tl = (c.at - c.in) / f + (timestamp - src.first);
           let offset = Math.max(0, clipStartT - tl);
           let begin = tl + offset;
           const stopAt = Math.min(tl + buffer.duration, clipEndT);

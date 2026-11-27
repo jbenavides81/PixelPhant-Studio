@@ -39,6 +39,8 @@ const STILL_MAX_SECONDS = 24 * 3600;
 export const fps = (p: Project) => p.settings.frameRate.num / p.settings.frameRate.den;
 export const clipEnd = (c: Clip) => c.at + (c.out - c.in);
 export const clipLength = (c: Clip) => c.out - c.in;
+/** A clip's speed as a multiplier: 1 as recorded, 0.5 half speed (stop 2f). */
+export const speedOf = (c: Clip) => (c.speed ?? 100) / 100;
 
 /** How many frames of a media file there are, at the project's frame rate. */
 export function mediaFrames(p: Project, m: Media): number {
@@ -468,7 +470,8 @@ export function trimRange(p: Project, id: string, edge: Edge, options: TrimOptio
     const { track, clip: c } = findClip(p, cid)!;
     const m = mediaOf(p, c);
     const still = isStill(p, c);
-    const total = m ? mediaFrames(p, m) : still ? Math.round(STILL_MAX_SECONDS * fps(p)) : c.out;
+    // A video at another speed has its file's frames spread over more or fewer timeline frames.
+    const total = m && !still ? Math.floor(mediaFrames(p, m) / speedOf(c) + 1e-6) : m ? mediaFrames(p, m) : still ? Math.round(STILL_MAX_SECONDS * fps(p)) : c.out;
     const offset = (edge === 'start' ? c.at : clipEnd(c)) - (edge === 'start' ? clip.at : clipEnd(clip));
     const room = edgeRoom(track, c, edge, options.ignore);
     if (edge === 'start') {
@@ -693,7 +696,7 @@ export function unlinkClips(p: Project, ids: Iterable<string>): Project {
 
 /** Whether two clips of the same file play the same moment at the same time on the timeline. */
 export function inSync(a: Clip, b: Clip): boolean {
-  return a.media === b.media && a.at - a.in === b.at - b.in;
+  return a.media === b.media && a.at - a.in === b.at - b.in && speedOf(a) === speedOf(b);
 }
 
 /**
@@ -735,7 +738,7 @@ export function timelineProblems(p: Project): string[] {
       if (c.in < 0 || c.out <= c.in || c.at < 0) problems.push(`${c.id} has impossible times`);
       if ((c.fadeIn?.frames ?? 0) + (c.fadeOut?.frames ?? 0) > clipLength(c)) problems.push(`${c.id}'s fades are longer than it`);
       const m = mediaOf(p, c);
-      if (m && m.kind !== 'image' && c.out > mediaFrames(p, m)) problems.push(`${c.id} runs past the end of its media`);
+      if (m && m.kind !== 'image' && c.out * speedOf(c) > mediaFrames(p, m) + 1e-6) problems.push(`${c.id} runs past the end of its media`);
     }
   }
   for (const c of allClips(p)) {
@@ -755,6 +758,6 @@ export function timelineProblems(p: Project): string[] {
  * half a source frame on.
  */
 export function sourceSeconds(p: Project, clip: Clip, frame: number, sourceFps: number | null): number {
-  const t = (clip.in + (frame - clip.at)) / fps(p);
+  const t = ((clip.in + (frame - clip.at)) * speedOf(clip)) / fps(p);
   return sourceFps ? t + 0.5 / sourceFps - 1e-6 : t;
 }

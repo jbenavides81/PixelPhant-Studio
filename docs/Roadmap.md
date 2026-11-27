@@ -350,7 +350,22 @@ Added 2026-11-26, from [docs/Plan_PanCrop.md](Plan_PanCrop.md), approved by the 
 - Titles survive saving and reopening exactly.
 - Whole-app tests, by mouse and keyboard: the Titles tab, Ctrl+Shift+T, typing, the look, dragging in the preview, undo.
 
-### Stops 2f to 2i
+### Stop 2f: speed changes
+
+**A clip's speed,** 25% to 400%, in the Clip tab (for a video or a sound clip) or by Ctrl+Alt-dragging its end. Slower makes it longer and the clips after it move along; faster makes it shorter.
+- Each timeline frame shows the source frame nearest to it. A video's sound changes speed with its picture, and they stay in sync.
+- **The sound keeps its pitch** by default (WSOLA, plain tested code in `src/shared/stretch.ts`, the same for the preview and the export); a box turns it off.
+- Fades and envelope points stretch with the clip; a mark on the clip shows its speed.
+
+**The project file:** format version 8. Older projects open unchanged.
+
+**Required checks:**
+- At 50%, 200% and 33%, the frames shown match the expected source frames (counter fixture).
+- Sound stays in sync within one frame.
+- A 1 kHz tone at 50% with pitch-keeping is still 1 kHz.
+- Whole-app tests, by mouse and keyboard: the Clip tab's speed, Ctrl+Alt stretching, the pitch box, undo.
+
+### Stops 2g to 2i
 
 Their checks are in [docs/Plan_Phase2.md](Plan_Phase2.md), section 5, and are copied here as each stop starts.
 

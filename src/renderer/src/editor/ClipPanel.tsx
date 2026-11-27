@@ -7,6 +7,8 @@ import { trackName } from '../../../shared/tracks';
 import type { Update } from '../App';
 import { Icon } from '../components/Icon';
 import { TitleFields } from './TitleFields';
+import { SpeedFields } from './SpeedFields';
+import { canChangeSpeed } from '../../../shared/speed';
 import { titleName } from '../../../shared/titles';
 import { SlideNumber } from './SlideNumber';
 import { EnvelopeRows } from './EnvelopeRows';
@@ -17,6 +19,13 @@ import type { EnvelopeKind } from '../../../shared/envelopes';
 // and its track's opacity and blend mode. A change made in one go is one undo step.
 
 /** The picture clip the tab shows: the selected one, or the picture of a selected sound clip. */
+/** The one sound clip selected (with nothing else), for its speed. */
+function soundOnly(project: Project, ids: readonly string[]): Clip | null {
+  const found = ids.map((id) => findClip(project, id)).filter((f) => !!f);
+  if (found.length !== 1 || found[0].track.kind !== 'audio' || !canChangeSpeed(project, found[0].clip)) return null;
+  return found[0].clip;
+}
+
 export function pictureOf(project: Project, ids: readonly string[]): Clip | null {
   const pictures = new Set<string>();
   for (const id of ids) {
@@ -136,6 +145,8 @@ export function ClipPanel({
   const step = useOneStep(project, update);
   const m = clip ? project.media.find((x) => x.id === clip.media) : undefined;
   const locked = !!found?.track.lock;
+  // The clip whose speed shows (stop 2f): the picture, or a sound clip selected on its own.
+  const speedClip = clip && canChangeSpeed(project, clip) ? clip : !clip ? soundOnly(project, selected) : null;
 
   return (
     <div className="pp-clip-panel" data-testid="clip-panel">
@@ -166,10 +177,18 @@ export function ClipPanel({
             Open Position and crop (Ctrl+Shift+C)
           </button>
           <LayerFields project={project} update={update} clip={clip} disabled={locked} />
+          {speedClip && <SpeedFields project={project} update={update} clip={speedClip} disabled={locked} />}
           {onEnvelope && <EnvelopeRows clip={clip} kind="video" showing={envelope} onShow={onEnvelope} />}
           <button type="button" className="pp-button" disabled={locked} data-testid="layer-reset" onClick={() => update((p) => resetLayer(p, [clip.id]))}>
             Put back to fill the frame
           </button>
+        </section>
+      ) : speedClip ? (
+        <section className="pp-section" aria-label="Sound clip">
+          <h2 className="pp-strong pp-clip-panel-title" data-testid="clip-panel-name">
+            {fileName(project.media.find((x) => x.id === speedClip.media)?.path ?? '')}
+          </h2>
+          <SpeedFields project={project} update={update} clip={speedClip} disabled={!!findClip(project, speedClip.id)?.track.lock} />
         </section>
       ) : (
         <p className="pp-muted" data-testid="clip-panel-empty">

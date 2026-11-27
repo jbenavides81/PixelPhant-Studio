@@ -6,15 +6,16 @@ import { z } from 'zod';
 // opacity, and each picture track's opacity and blend mode; version 5 envelopes, points over time for
 // a clip's volume, pan or opacity (docs/Plan_Phase2.md); version 6 crossfades: two clips on a track
 // may overlap, and the later one says how it takes over; version 7 titles: a clip on a video track
-// with a title (its text and look) instead of a media file. It's JSON: a list of edits that points at
+// with a title (its text and look) instead of a media file; version 8 speed: a clip's speed and
+// whether its sound keeps its pitch. It's JSON: a list of edits that points at
 // media files on disk. The app never changes those media files. Older projects open unchanged,
-// with everything new at its default, and are saved as version 7.
+// with everything new at its default, and are saved as version 8.
 //
 // Times on the timeline (`in`, `out`, `at`) are whole frames at the project's frame rate, never
 // seconds, so they can't drift. Frame rates are fractions: 29.97 is 30000/1001.
 
 export const PROJECT_FORMAT = 'pixelphant-project';
-export const PROJECT_VERSION = 7;
+export const PROJECT_VERSION = 8;
 /** The most tracks of each kind (pictures, sound). */
 export const MAX_TRACKS = 10;
 export const PROJECT_EXTENSION = 'pphant';
@@ -132,6 +133,19 @@ const clipSchema = z
       .strict()
       .optional(),
     /**
+     * Speed, in percent (stop 2f): 25 to 400, to a tenth. Missing means 100. At another speed, frame
+     * k of the clip shows the file at (in + k) × speed / 100 frames: the clip's times stay in whole
+     * timeline frames, and only how far into its file it is changes.
+     */
+    speed: z
+      .number()
+      .min(25)
+      .max(400)
+      .refine((v) => Math.abs(v * 10 - Math.round(v * 10)) < 1e-9, { message: 'a speed is to a tenth of a percent' })
+      .optional(),
+    /** Sound at another speed keeps its pitch unless this is false. Missing means it does. */
+    keepPitch: z.literal(false).optional(),
+    /**
      * The later clip of a crossfade (stop 2d): how it takes over from the clip it overlaps. Pictures:
      * the transition (missing: Dissolve) and, for Wipe and Push, the way it goes (missing: left).
      * Sound: the crossfade's shape (missing: equal power, which keeps the level steady).
@@ -174,7 +188,7 @@ export const projectSchema = z
   .object({
     format: z.literal(PROJECT_FORMAT),
     // Older versions are read as the current one: they just have nothing new set.
-    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(PROJECT_VERSION)]).transform((): typeof PROJECT_VERSION => PROJECT_VERSION),
+    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(PROJECT_VERSION)]).transform((): typeof PROJECT_VERSION => PROJECT_VERSION),
     settings: settingsSchema,
     media: z.array(mediaSchema),
     tracks: z.array(trackSchema),
@@ -299,6 +313,7 @@ function crossCheck(p: Project): string[] {
       clipIds.set(c.id, t.id);
       if (c.media !== undefined && !mediaIds.has(c.media)) problems.push(`clip ${c.id} uses media ${c.media}, which isn't in the project`);
       if (c.title && t.kind !== 'video') problems.push(`clip ${c.id} is a title on a sound track`);
+      if (c.title && (c.speed !== undefined || c.keepPitch !== undefined)) problems.push(`clip ${c.id} is a title, but has a speed`);
       if (c.title && (c.position || c.size !== undefined || c.crop || c.linkedTo)) problems.push(`clip ${c.id} is a title, but has a picture's position, size, crop or link`);
       if (t.kind === 'audio' && (c.position || c.size !== undefined || c.crop || c.opacity !== undefined || c.envelopes?.opacity)) problems.push(`clip ${c.id} is sound, but has picture settings`);
       if (t.kind === 'video' && (c.envelopes?.volume || c.envelopes?.pan)) problems.push(`clip ${c.id} is a picture, but has sound envelopes`);
@@ -308,6 +323,9 @@ function crossCheck(p: Project): string[] {
     }
   }
   const kindOf = new Map(p.tracks.map((t) => [t.id, t.kind]));
+  const byId = new Map(p.tracks.flatMap((t) => t.clips.map((c) => [c.id, c] as const)));
+  const mediaKind = new Map(p.media.map((m) => [m.id, m.kind]));
+  for (const c of byId.values()) if (c.speed !== undefined && c.media && mediaKind.get(c.media) === 'image') problems.push(`clip ${c.id} is a still picture, but has a speed`);
   for (const t of p.tracks) {
     for (const c of t.clips) {
       if (c.linkedTo === undefined) continue;
@@ -315,6 +333,7 @@ function crossCheck(p: Project): string[] {
       if (other === undefined) problems.push(`clip ${c.id} is linked to clip ${c.linkedTo}, which doesn't exist`);
       // A picture is linked to its sound: one on a picture track, the other on a sound track.
       else if (kindOf.get(other) === t.kind) problems.push(`clip ${c.id} is linked to clip ${c.linkedTo}, on the same kind of track`);
+      else if ((byId.get(c.linkedTo)?.speed ?? 100) !== (c.speed ?? 100)) problems.push(`clip ${c.id} and its linked clip ${c.linkedTo} play at different speeds`);
     }
   }
   return problems;

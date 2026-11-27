@@ -21,6 +21,8 @@ const VIDEOS = [
   { name: 'c-1080p2997.mp4', container: 'mp4', w: 1920, h: 1080, num: 30000, den: 1001, frames: 90, first: 2000, audio: 660 },
   { name: 'd-4k30.mp4', container: 'mp4', w: 3840, h: 2160, num: 30, den: 1, frames: 90, first: 3000, audio: 330 },
   { name: 'e-vfr.mp4', container: 'mp4', w: 1280, h: 720, num: 30, den: 1, frames: 90, first: 4000, audio: 880, vfr: [1 / 30, 1 / 20, 1 / 60, 1 / 30, 1 / 24] },
+  // Speed changes (stop 2f): silence with a 1 kHz beep, 50 ms long, at the start of every second (every 30th frame).
+  { name: 'n-beeps.mp4', container: 'mp4', w: 1920, h: 1080, num: 30, den: 1, frames: 300, first: 6000, audio: 1000, beeps: true },
   { name: 'f-1080p30-vp9.webm', container: 'webm', w: 1920, h: 1080, num: 30, den: 1, frames: 60, first: 5000, audio: 220 },
 ];
 
@@ -50,6 +52,12 @@ function tone(seconds, freq, sr = 48000) {
   for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) d[i] = 0.2 * Math.sin(2 * Math.PI * freq * i / sr); }
   return buf;
 }
+function beeps(seconds, freq, sr = 48000) {
+  const n = Math.round(seconds * sr);
+  const buf = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: sr });
+  for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (i % sr) < sr * 0.05 ? 0.5 * Math.sin(2 * Math.PI * freq * i / sr) : 0; }
+  return buf;
+}
 window.makeVideo = async (v) => {
   const target = new MB.BufferTarget();
   const format = v.container === 'webm' ? new MB.WebMOutputFormat() : new MB.Mp4OutputFormat({ fastStart: 'in-memory' });
@@ -71,7 +79,7 @@ window.makeVideo = async (v) => {
     times.push(t);
     t += d;
   }
-  await audio.add(tone(t, v.audio));
+  await audio.add(v.beeps ? beeps(t, v.audio) : tone(t, v.audio));
   await output.finalize();
   return { bytes: new Uint8Array(target.buffer), seconds: t, times };
 };
@@ -168,6 +176,7 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(OUT, 'g-tone.wav'), wav(3, 440));
     // Louder, with its loudest samples at exactly half of full scale (-6.02 dB), for Normalize.
     fs.writeFileSync(path.join(OUT, 'j-tone-loud.wav'), wav(3, 440, 48000, 0.5));
+    fs.writeFileSync(path.join(OUT, 'm-tone-1k.wav'), wav(3, 1000));
     fs.writeFileSync(path.join(OUT, 'h-tone.m4a'), Buffer.from(await call('window.makeAudioOnly(3, 523.25)')));
     fs.writeFileSync(path.join(OUT, 'i-still.png'), Buffer.from(await call('window.makePng(1920, 1080)')));
     fs.writeFileSync(path.join(OUT, 'k-red.png'), Buffer.from(await call('window.makeColourPng(1920, 1080, 200, 40, 40)')));
@@ -180,6 +189,7 @@ app.whenReady().then(async () => {
     manifest.other = {
       'g-tone.wav': 'WAV, 3 s, 440 Hz, 48 kHz stereo',
       'j-tone-loud.wav': 'WAV, 3 s, 440 Hz, loudest point at half of full scale (-6.02 dB)',
+      'm-tone-1k.wav': 'WAV, 3 s, 1000 Hz, 48 kHz stereo',
       'h-tone.m4a': 'AAC in MP4, audio only, 3 s',
       'i-still.png': 'PNG, 1920 x 1080, shows frame number 9999',
       'k-red.png': 'PNG, 1920 x 1080, one colour: 200, 40, 40',

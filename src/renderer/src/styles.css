@@ -769,3 +769,5 @@ input[type='text'].pp-tl-rename { min-height: 1.6rem; width: 100%; min-width: 0;
 .pp-title-text { width: 100%; box-sizing: border-box; margin: 0 0 0.5rem; padding: 0.4rem 0.5rem; border: 1px solid var(--pp-border-strong); border-radius: 6px; background: var(--pp-bg); color: var(--pp-text); font: inherit; resize: vertical; }
 .pp-title-aligns { display: inline-flex; gap: 0.25rem; }
 .pp-title-aligns .pp-button[aria-checked='true'] { border-color: var(--pp-focus); outline: 2px solid var(--pp-focus); outline-offset: -1px; }
+/* A clip's speed, when it isn't 100% (stop 2f). */
+.pp-clip-speed { position: relative; flex: none; padding: 0 0.3rem; border: 1px solid var(--pp-focus); border-radius: 3px; color: var(--pp-text); font-variant-numeric: tabular-nums; pointer-events: none; }
