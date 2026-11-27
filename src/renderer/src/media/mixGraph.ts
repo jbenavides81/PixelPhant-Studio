@@ -2,6 +2,7 @@ import type { Project } from '../../../shared/project';
 import { clipEnvelope, masterGain, panGains, trackGain } from '../../../shared/mix';
 import { envelopeChanges, envelopeValue } from '../../../shared/envelopes';
 import type { Clip } from '../../../shared/timeline';
+import { clipCrossfades } from '../../../shared/transitions';
 
 // The mixer as sound-engine nodes (docs/Plan_Mixing.md): each piece of a clip plays through its
 // own level and fades, then its track's fader (with mute and solo) and pan, then the master fader. It
@@ -105,7 +106,8 @@ export class MixGraph {
   clipInput(project: Project, trackId: string, clip: Clip, when: number, t0: number, dur: number): GainNode {
     const rate = project.settings.frameRate.num / project.settings.frameRate.den;
     const g = this.ctx.createGain();
-    const env = clipEnvelope(clip, rate, t0, t0 + dur);
+    // Crossfades with the clips it overlaps on its track (stop 2d) are part of its level.
+    const env = clipEnvelope(clip, rate, t0, t0 + dur, clipCrossfades(project.tracks.find((t) => t.id === trackId), clip));
     if (typeof env === 'number') g.gain.value = env;
     else {
       g.gain.value = env[0];

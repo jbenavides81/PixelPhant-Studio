@@ -319,7 +319,23 @@ Added 2026-11-26, from [docs/Plan_PanCrop.md](Plan_PanCrop.md), approved by the 
 - Whole-app tests, by mouse and keyboard: adding, dragging and deleting points on each kind of envelope.
 - A curved volume section and a Hold opacity section in the export, measured against the curve and the exact frame.
 
-### Stops 2d to 2i
+### Stop 2d: crossfades and transitions (the Boundary)
+
+**Crossfades:** two clips overlapping on a track. Holding **Ctrl** while dropping or moving a clip (or project media) onto another overlaps them; without Ctrl, a drop still never covers anything. A video's sound crossfades over the same frames.
+- **The Transitions tab:** Dissolve, Dip to black, Dip to white, Wipe and Push (Wipe and Push left, right, up or down). Drag one onto a cut: the later clips move back to make a one-second overlap, or as long as the clips allow. Onto a crossfade, it changes its type. **Add at playhead** in the tab, and **Ctrl+T** (a Dissolve), do the same at the cut nearest the playhead.
+- **On the timeline:** a box with a cross over the overlap. Drag either end to change its length; Tab to it, then Left and Right change it a frame (Shift: 10) and Delete removes it; its menu (right-click, Menu key or Shift+F10) sets the transition, the direction, the sound crossfade's shape (equal power or straight) and the length.
+- **Limits:** at most two clips overlap at once, never one inside another; nothing is split inside a crossfade.
+- **Added at the owner's request (2026-11-27):** while a clip is dragged over another without Ctrl, a note says to hold Ctrl to overlap them; and on a tall window the timeline starts with room for two video and two sound tracks (on the first window size, as before).
+
+**The project file:** format version 6. Older projects open unchanged.
+
+**Required checks:**
+- Each transition's frames are checked against what's expected at its start, middle and end, in the preview and the export.
+- A sound crossfade keeps its level steady.
+- Overlap rules hold after every edit. Without Ctrl, a drop still never covers anything.
+- Whole-app tests, by mouse and keyboard: Ctrl-dragging, a crossfade's length and menu, Ctrl+T, the Transitions tab, undo.
+
+### Stops 2e to 2i
 
 Their checks are in [docs/Plan_Phase2.md](Plan_Phase2.md), section 5, and are copied here as each stop starts.
 

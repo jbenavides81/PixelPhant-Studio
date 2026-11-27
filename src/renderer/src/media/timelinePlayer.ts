@@ -1,11 +1,11 @@
 import { AudioBufferSink, VideoSampleSink, type VideoSample, type WrappedAudioBuffer } from 'mediabunny';
 import { MAX_IMAGE_BYTES } from '../../../shared/media';
 import { onlyMixerChanged } from '../../../shared/mix';
-import { blendOf, layerAlpha } from '../../../shared/layers';
+import { layerAlpha } from '../../../shared/layers';
 import type { Project } from '../../../shared/project';
-import { clipEnd, clipOn, fps as projectFps, layersAt, mediaOf, sourceSeconds, timelineEnd, type Clip, type Track } from '../../../shared/timeline';
+import { clipEnd, clipOn, clipsOn, fps as projectFps, laneClips, layersAt, mediaOf, sourceSeconds, timelineEnd, type Clip, type Track } from '../../../shared/timeline';
 import { tracksOf } from '../../../shared/tracks';
-import { drawLayers, type Layer } from './draw';
+import { drawLayers, trackLayer, type Layer, type TrackPicture } from './draw';
 import { MixGraph } from './mixGraph';
 import { audioContext, previewOutput } from './player';
 import { openInput, readWhole, type OpenedInput } from './source';
@@ -171,8 +171,8 @@ interface Entry {
   still: ImageBitmap | null;
   media: string | null;
   drawn: boolean;
-  /** How bright it was last drawn (fades), so a still is drawn again as it fades. */
-  fade?: number;
+  /** The clip it's from (null for a gap). */
+  clip: Clip | null;
 }
 
 export class TimelinePlayer {
@@ -262,27 +262,27 @@ export class TimelinePlayer {
 
   // ---- showing one frame ----
 
-  /** How solid one track's picture is at a frame (fades, opacity and the track's opacity). */
-  private fadeAt(track: Track, frame: number): number {
-    const clip = clipOn(track, frame);
-    return clip ? layerAlpha(track, clip, frame) : 1;
+  /**
+   * How one track's picture looks at a frame, as a number that changes whenever it should be drawn
+   * again: its fades, opacity and track opacity, and how far through a transition it is.
+   */
+  private lookAt(track: Track, frame: number): number {
+    const here = clipsOn(track, frame);
+    if (here.length === 0) return 1;
+    if (here.length === 1) return layerAlpha(track, here[0], frame);
+    return layerAlpha(track, here[0], frame) * 7 + layerAlpha(track, here[1], frame) * 13 + (frame - here[1].at) * 1000;
   }
 
-  /** Draws the layers, bottom first (draw.ts, shared with the export). */
-  private drawLayers(entries: readonly (Entry | null)[], tracks: readonly Track[], frame: number, project: Project) {
+  /** Draws the layers, bottom first (draw.ts, shared with the export): each track from the pictures of its clips there. */
+  private drawLayers(entries: readonly (readonly (Entry | null)[])[], tracks: readonly Track[], frame: number, project: Project) {
     const { width, height } = this.canvas;
-    const fades = tracks.map((t) => this.fadeAt(t, frame));
-    const layers: Layer[] = entries.map((e, i) => ({
-      sample: e?.sample ?? null,
-      still: e?.still ?? null,
-      alpha: fades[i],
-      clip: clipOn(tracks[i], frame) ?? null,
-      blend: blendOf(tracks[i]),
-    }));
-    drawLayers(this.g, width, height, layers, project.settings.width, project.settings.height);
-    entries.forEach((e, i) => {
-      if (e) e.fade = fades[i];
+    const layers: Layer[] = [];
+    tracks.forEach((t, i) => {
+      const pics: TrackPicture[] = entries[i].filter((e): e is Entry => !!e?.clip).map((e) => ({ clip: e.clip!, sample: e.sample, still: e.still }));
+      const layer = trackLayer(t, frame, pics);
+      if (layer) layers.push(layer);
     });
+    drawLayers(this.g, width, height, layers, project.settings.width, project.settings.height);
   }
 
   /** The picture tracks that are shown, bottom first. */
@@ -312,12 +312,16 @@ export class TimelinePlayer {
     return null;
   }
 
-  /** One track's picture at one timeline frame. */
-  private async entryAt(project: Project, track: Track, frame: number): Promise<Entry> {
-    const clip = clipOn(track, frame);
+  /** One track's pictures at one timeline frame: one for each clip there (two during a crossfade). */
+  private entriesAt(project: Project, track: Track, frame: number): Promise<Entry[]> {
+    return Promise.all(clipsOn(track, frame).map((c) => this.entryAt(project, c, frame)));
+  }
+
+  /** One clip's picture at one timeline frame. */
+  private async entryAt(project: Project, clip: Clip, frame: number): Promise<Entry> {
     const m = this.usable(project, clip);
-    const entry: Entry = { frame, sample: null, still: null, media: m?.id ?? null, drawn: false };
-    if (!m || !clip) return entry;
+    const entry: Entry = { frame, sample: null, still: null, media: m?.id ?? null, drawn: false, clip };
+    if (!m) return entry;
     if (m.kind === 'image') {
       entry.still = await this.pool.still(m);
       return entry;
@@ -335,14 +339,14 @@ export class TimelinePlayer {
 
   private async showFrame(frame: number, gen: number, project: Project, preview = false) {
     const tracks = this.shownTracks(project);
-    const entries = await Promise.all(tracks.map((t) => this.entryAt(project, t, frame)));
-    const close = () => entries.forEach((e) => e.sample?.close());
+    const entries = await Promise.all(tracks.map((t) => this.entriesAt(project, t, frame)));
+    const close = () => entries.flat().forEach((e) => e.sample?.close());
     if (gen !== this.generation || this.disposed) return close();
     this.drawLayers(entries, tracks, frame, project);
     close();
     // A trim preview shows another frame without moving the playhead, and a newer seek already
     // waiting has moved it on.
-    const media = entries.filter((e) => e.media).at(-1)?.media ?? null;
+    const media = entries.flatMap((list) => list.filter((e) => e.media).slice(-1)).at(-1)?.media ?? null;
     if (!preview && this.wanted === null) this.set({ frame, media, audioMedia: this.soundAt(project, frame) });
   }
 
@@ -496,12 +500,12 @@ export class TimelinePlayer {
     }
   }
 
-  /** A picture track from a frame on, as clips and gaps. */
-  private segments(project: Project, track: Track, from: number): Segment[] {
+  /** One lane of a picture track (timeline.ts laneClips) from a frame on, as clips and gaps. */
+  private segments(project: Project, track: Track, lane: 0 | 1, from: number): Segment[] {
     const out: Segment[] = [];
     const end = timelineEnd(project);
     let pos = from;
-    const clips = track.clips.filter((c) => clipEnd(c) > from).sort((a, b) => a.at - b.at);
+    const clips = laneClips(track, lane).filter((c) => clipEnd(c) > from);
     for (const c of clips) {
       if (c.at > pos) out.push({ start: pos, end: c.at, clip: null });
       out.push({ start: Math.max(pos, c.at), end: clipEnd(c), clip: c });
@@ -525,7 +529,7 @@ export class TimelinePlayer {
         next: async () => {
           if (given) return null;
           given = true;
-          return { frame: seg.start, sample: null, still: await still, media: m?.id ?? null, drawn: false };
+          return { frame: seg.start, sample: null, still: await still, media: m?.id ?? null, drawn: false, clip: seg.clip };
         },
         close: () => {},
       };
@@ -574,7 +578,7 @@ export class TimelinePlayer {
           finished = true;
           break;
         }
-        const entry: Entry = { frame: at, sample: r.value, still: null, media: m.id, drawn: false };
+        const entry: Entry = { frame: at, sample: r.value, still: null, media: m.id, drawn: false, clip };
         if (pending && at <= pending.frame) {
           // A faster source: this sample is closer to the frame than the one before it.
           pending.sample?.close();
@@ -595,7 +599,7 @@ export class TimelinePlayer {
         return last;
       }
       // A file that gave no pictures here shows black, once.
-      if (given++ === 0) return { frame: seg.start, sample: null, still: null, media: null, drawn: false };
+      if (given++ === 0) return { frame: seg.start, sample: null, still: null, media: null, drawn: false, clip };
       return null;
     };
     return {
@@ -625,8 +629,10 @@ export class TimelinePlayer {
       queue: Entry[];
       done: boolean;
     }
-    const lanes: Lane[] = this.shownTracks(project).map((track) => {
-      const segs = this.segments(project, track, from);
+    // Two lanes a track (every other clip each), so both clips of a crossfade decode at once.
+    const tracks = this.shownTracks(project);
+    const lanes: Lane[] = tracks.flatMap((track) => ([0, 1] as const).map((lane) => ({ track, lane }))).map(({ track, lane }) => {
+      const segs = this.segments(project, track, lane, from);
       return {
         track,
         segs,
@@ -687,7 +693,7 @@ export class TimelinePlayer {
         }
         const head = l.queue[0];
         heads.push(head && head.frame <= now ? head : null);
-        fades.push(head && head.frame <= now ? this.fadeAt(l.track, now) : 1);
+        fades.push(head && head.frame <= now ? this.lookAt(l.track, now) : 1);
       }
       // Drawn again when any layer has a new picture, or a fade has changed.
       const changed = heads.some((h, i) => h !== drawnHeads[i] || fades[i] !== drawnFades[i]) || heads.length !== drawnHeads.length;
@@ -696,17 +702,18 @@ export class TimelinePlayer {
         // A lane that hasn't its first picture yet keeps what it showed before.
         const show = heads.map((h, i) => h ?? (drawnHeads[i] && lanes[i].queue.includes(drawnHeads[i]) ? drawnHeads[i] : null));
         this.drawLayers(
-          show,
-          lanes.map((l) => l.track),
+          tracks.map((_, i) => [show[2 * i], show[2 * i + 1]]),
+          tracks,
           now,
           project,
         );
-        for (const h of heads) {
-          if (h && !h.drawn) {
-            shown++;
-            h.drawn = true;
-          }
-        }
+        heads.forEach((h, i) => {
+          if (!h || h.drawn) return;
+          h.drawn = true;
+          // A lane's empty stretch counts as a picture shown only where the track really has
+          // nothing (and only once, from its first lane): elsewhere the other lane shows the clip.
+          if (h.clip || (i % 2 === 0 && clipsOn(lanes[i].track, h.frame).length === 0)) shown++;
+        });
         drawnHeads = show;
         drawnFades = fades;
       }
@@ -746,20 +753,21 @@ export class TimelinePlayer {
 
   /** Schedules every sound track's sound, all at once. */
   private async pumpAudio(gen: number, project: Project, ctx: AudioContext, from: number, started: Promise<number | null>) {
-    await Promise.all(tracksOf(project, 'audio').map((t) => this.pumpTrack(gen, project, t, ctx, from, started)));
+    // Two lanes a track, as for pictures, so a crossfade's two clips are scheduled side by side.
+    await Promise.all(tracksOf(project, 'audio').flatMap((t) => ([0, 1] as const).map((lane) => this.pumpTrack(gen, project, t, lane, ctx, from, started))));
   }
 
   /**
    * Schedules one sound track's sound about a second ahead of what's playing, from when the
    * picture is ready to start (`started`: null if playback stopped first).
    */
-  private async pumpTrack(gen: number, project: Project, track: Track, ctx: AudioContext, from: number, started: Promise<number | null>) {
+  private async pumpTrack(gen: number, project: Project, track: Track, lane: 0 | 1, ctx: AudioContext, from: number, started: Promise<number | null>) {
     const f = projectFps(project);
     const fromT = from / f;
     const startAt = await started;
     if (startAt === null || gen !== this.generation) return;
     const mix = this.mixer();
-    const clips = track.clips.filter((c) => clipEnd(c) > from).sort((a, b) => a.at - b.at);
+    const clips = laneClips(track, lane).filter((c) => clipEnd(c) > from);
     for (const c of clips) {
       const m = this.usable(project, c);
       if (!m || gen !== this.generation) continue;

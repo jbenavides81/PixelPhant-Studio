@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 1.4.0:** the cut editor, now with several tracks and picture layers. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place pictures anywhere in the frame, set levels, pan and fades, and export an MP4. Phase 2 adds picture layers, transitions, titles and more, one step at a time; see [docs/Plan_Phase2.md](docs/Plan_Phase2.md) and [docs/Roadmap.md](docs/Roadmap.md).
+**Version 1.5.0:** the cut editor, now with several tracks, picture layers, envelopes and transitions. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place pictures anywhere in the frame, set levels, pan and fades, crossfade between clips, and export an MP4. Phase 2 adds picture layers, transitions, titles and more, one step at a time; see [docs/Plan_Phase2.md](docs/Plan_Phase2.md) and [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -41,7 +41,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - Snapping and zoom.
 - Undo and redo for every edit, up to 200 steps.
 - The ruler shows short times, such as `0:05`, `1:30`, and `15f` (frames) when zoomed in.
-- Drag the bar above the timeline to make it taller. The tracks grow with it, and the height is remembered. With more tracks than fit, the tracks scroll up and down (Shift and the mouse wheel), and the ruler stays at the top.
+- On a tall window (such as a maximized one on a 1080p screen), the timeline starts with room for two video tracks and two sound tracks; on a smaller one, it starts smaller, so the media and preview keep their room. Drag the bar above it to make it taller. The tracks grow with it, and the height is remembered. With more tracks than fit, the tracks scroll up and down (Shift and the mouse wheel), and the ruler stays at the top.
 - Clips of 29.97, 30 and 60 frames a second mix in one project: each frame of the timeline shows the source frame closest to it.
 
 ### Picture layers
@@ -82,6 +82,15 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Curves:** each section between two points has a shape: **Straight** (the default), **Smooth**, **Fast**, **Slow** or **Hold** (stays level, then jumps at the next point). Right-click the line or a point to choose one, or select a point and press **C**.
 - Points stay with their clips: moving, trimming and splitting keep the line's shape. A cut through a curved section keeps the value exact, and both halves keep the shape. The clip menu removes a whole envelope.
 - The preview and the export use the same envelopes: volume and pan are smooth to the sample, and opacity is exact to the frame.
+
+### Crossfades and transitions
+
+- **A crossfade is two clips overlapping on a track.** Hold **Ctrl** while dragging a clip onto the end of another (or a file from Project media onto a clip) and they overlap instead of making room. Without Ctrl, a drop still never covers anything; while you drag a clip over another, a note reminds you to hold Ctrl.
+- **The Transitions tab** has five transitions: **Dissolve**, **Dip to black**, **Dip to white**, **Wipe** and **Push** (Wipe and Push go left, right, up or down). Drag one onto the cut between two clips: the clips after the cut move back so the two overlap by one second, or as long as the clips allow. Drop one on a crossfade to change it. **Add at playhead** does the same at the cut nearest the playhead, and **Ctrl+T** adds a Dissolve there.
+- A video's own sound crossfades too, over the same frames. A sound crossfade keeps the level steady through the middle (**equal power**), or you can choose **Straight**, which dips a little.
+- **On the timeline** a crossfade is a box with a cross over the overlap. Drag either end to make it longer or shorter, or Tab to it and press **Left** or **Right** (Shift: 10 frames); **Delete** removes it. Right-click it (or press the Menu key) for its transition, which way it goes, its length, and Remove.
+- At most two clips overlap at once, and never one inside the other. Nothing is split inside a crossfade.
+- The preview and the export draw the transitions with the same code, so they match to the frame.
 
 ### Picture and sound apart
 
@@ -140,7 +149,7 @@ Other graphics cards, and PCs without one, work too.
 
 ## Installing
 
-1. Run `PixelPhant-Studio-Setup-1.4.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+1. Run `PixelPhant-Studio-Setup-1.5.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
 2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
 3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
 4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.
@@ -180,8 +189,8 @@ PixelPhantΩ Studio is an Electron app (React and TypeScript).
 
 - **Video** is decoded and encoded by WebCodecs, which is built into Electron and uses your graphics card where it can. [Mediabunny](https://github.com/Vanilagy/mediabunny) reads and writes the video files.
 - **No FFmpeg.** There's no separate FFmpeg program; the reasons and the measurements are in [docs/Phase0_Plan.md](docs/Phase0_Plan.md).
-- **Projects** are readable JSON, format version 5 (older projects still open; a project saved by a newer version says so plainly in an older one). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
-- **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, levels, pan and fades in `src/shared/mix.ts`, and envelopes in `src/shared/envelopes.ts`. Each is tested on its own, along with its undo.
+- **Projects** are readable JSON, format version 6 (older projects still open; a project saved by a newer version says so plainly in an older one). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
+- **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, levels, pan and fades in `src/shared/mix.ts`, envelopes in `src/shared/envelopes.ts`, and crossfades and transitions in `src/shared/transitions.ts`. Each is tested on its own, along with its undo.
 - **Sound** is mixed by Chromium's built-in sound engine (the Web Audio API): each clip's level and fades, then its track's fader and pan, then the master. Every sound track plays at once.
 - **Pictures** from every video track that isn't hidden are decoded at once and drawn from Video 1 up (`src/renderer/src/media/draw.ts`), by the same code in the preview and the export, each with its position, size, crop, opacity and blend mode (`src/shared/layers.ts`). Blend modes are the canvas's own, drawn on the graphics card.
 - **The export** uses the same mixing code, rendered offline, and draws each picture with the same code as the preview. WebCodecs encodes the video, and Mediabunny writes the MP4 in pieces that the app saves to disk.

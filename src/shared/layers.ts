@@ -78,7 +78,12 @@ export function placement(clip: Clip, w: number, h: number, W: number, H: number
 
 /** How solid a clip's picture is at a timeline frame: its fades, opacity, opacity envelope and its track's opacity, 0 to 1. */
 export function layerAlpha(track: Track, clip: Clip, frame: number): number {
-  return pictureFade(clip, frame) * ((clip.opacity ?? 100) / 100) * (clipEnvelopeValue(clip, 'opacity', frame - clip.at) / 100) * ((track.opacity ?? 100) / 100);
+  return clipAlpha(clip, frame) * ((track.opacity ?? 100) / 100);
+}
+
+/** How solid a clip's own picture is at a frame (its fades, opacity and opacity envelope), without its track's opacity. */
+export function clipAlpha(clip: Clip, frame: number): number {
+  return pictureFade(clip, frame) * ((clip.opacity ?? 100) / 100) * (clipEnvelopeValue(clip, 'opacity', frame - clip.at) / 100);
 }
 
 export function blendOf(track: Track): BlendMode {

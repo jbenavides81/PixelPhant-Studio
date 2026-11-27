@@ -90,6 +90,14 @@ window.makePng = async (w, h) => {
   paint(c.getContext('2d'), w, h, 9999, 0);
   return new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
 };
+// One flat colour, for checking transitions pixel by pixel (stop 2d).
+window.makeColourPng = async (w, h, r, g, b) => {
+  const c = new OffscreenCanvas(w, h);
+  const x = c.getContext('2d');
+  x.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+  x.fillRect(0, 0, w, h);
+  return new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+};
 window.check = async (name, first, frames, times) => {
   const input = new MB.Input({ source: new MB.UrlSource('fixtures://x/out/' + name), formats: MB.ALL_FORMATS });
   const v = await input.getPrimaryVideoTrack();
@@ -162,6 +170,8 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(OUT, 'j-tone-loud.wav'), wav(3, 440, 48000, 0.5));
     fs.writeFileSync(path.join(OUT, 'h-tone.m4a'), Buffer.from(await call('window.makeAudioOnly(3, 523.25)')));
     fs.writeFileSync(path.join(OUT, 'i-still.png'), Buffer.from(await call('window.makePng(1920, 1080)')));
+    fs.writeFileSync(path.join(OUT, 'k-red.png'), Buffer.from(await call('window.makeColourPng(1920, 1080, 200, 40, 40)')));
+    fs.writeFileSync(path.join(OUT, 'l-blue.png'), Buffer.from(await call('window.makeColourPng(1920, 1080, 40, 60, 200)')));
     // Damaged and misleading files.
     const a = fs.readFileSync(path.join(OUT, 'a-1080p30.mp4'));
     fs.writeFileSync(path.join(OUT, 'x-truncated.mp4'), a.subarray(0, Math.floor(a.length * 0.6)));
@@ -172,6 +182,8 @@ app.whenReady().then(async () => {
       'j-tone-loud.wav': 'WAV, 3 s, 440 Hz, loudest point at half of full scale (-6.02 dB)',
       'h-tone.m4a': 'AAC in MP4, audio only, 3 s',
       'i-still.png': 'PNG, 1920 x 1080, shows frame number 9999',
+      'k-red.png': 'PNG, 1920 x 1080, one colour: 200, 40, 40',
+      'l-blue.png': 'PNG, 1920 x 1080, one colour: 40, 60, 200',
       'x-truncated.mp4': 'the first 60% of a-1080p30.mp4 (damaged)',
       'y-not-video.mp4': 'a text file with a video name',
       'z-empty.mp4': 'zero bytes',

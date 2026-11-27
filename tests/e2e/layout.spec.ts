@@ -134,11 +134,15 @@ test('the bar above the timeline: drag or keys make it taller, tracks grow, it i
   expect(await height(video)).toBe(64);
   expect(await height(audio)).toBe(52);
 
-  // Drag the bar up 100 pixels: the timeline grows by that, the preview shrinks, the tracks grow.
+  // The usual height has room for two tracks of each kind where the window has room (stop 2d), and
+  // at least one of each; one of each stays its usual size.
+  const room = await win.evaluate(() => innerHeight - 41 * parseFloat(getComputedStyle(document.documentElement).fontSize));
+  expect(await height(win.locator('.pp-tl-scroll'))).toBeGreaterThanOrEqual(Math.min(34 + 2 * (64 + 52), Math.max(34 + 64 + 52, room)) - 2);
+  // Drag the bar up 50 pixels: the timeline grows by that, the preview shrinks, the tracks grow.
   const c = await centre(bar);
-  await mouseDrag(win, c, { x: c.x, y: c.y - 100 });
-  await expect.poll(() => height(area)).toBeCloseTo(h0 + 100, -0.5);
-  expect(await height(body)).toBeCloseTo(b0 - 100, -0.5);
+  await mouseDrag(win, c, { x: c.x, y: c.y - 50 });
+  await expect.poll(() => height(area)).toBeCloseTo(h0 + 50, -0.5);
+  expect(await height(body)).toBeCloseTo(b0 - 50, -0.5);
   expect(await height(video)).toBeGreaterThan(64);
   expect(await height(video)).toBeLessThanOrEqual(128);
 
@@ -159,15 +163,16 @@ test('the bar above the timeline: drag or keys make it taller, tracks grow, it i
   await key(win, 'Home');
   const rem = await win.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
   await expect.poll(() => height(body)).toBeCloseTo(14 * rem, -0.5);
-  // Twice the usual size at most; the rest is room for more tracks later.
-  await expect.poll(() => height(video)).toBe(128);
-  expect(await height(audio)).toBe(104);
+  // Taller, up to twice the usual size at most; the rest is room for more tracks later.
+  await expect.poll(() => height(video)).toBeGreaterThan(64);
+  expect(await height(video)).toBeLessThanOrEqual(128);
+  expect(await height(audio)).toBeLessThanOrEqual(104);
   await key(win, 'End');
   await expect.poll(() => height(area)).toBeCloseTo(h0, -0.5);
 
   // Editing with tall tracks: drop clips, drag a fade handle and a level line, move a clip.
   await key(win, 'Home');
-  await expect.poll(() => height(video)).toBe(128);
+  await expect.poll(() => height(video)).toBeGreaterThan(64);
   await dropMedia(win, 'a-1080p30.mp4', 0, 'video');
   await dropMedia(win, 'g-tone.wav', 300, 'audio');
   const v = clipNamed(win, 'video', 'a-1080p30.mp4');
@@ -180,19 +185,22 @@ test('the bar above the timeline: drag or keys make it taller, tracks grow, it i
   const line = await centre(a.getByTestId('gain-line'));
   await mouseDrag(win, { x: line.x - 40, y: line.y }, { x: line.x - 40, y: line.y + 30 });
   expect(Number(await a.getAttribute('data-gain'))).toBeLessThan(-5);
+  // Near the clip's top, away from its level line.
   const ac = await centre(a);
-  await mouseDrag(win, { x: ac.x, y: ac.y + 15 }, { x: ac.x + 50 * zoom, y: ac.y + 15 });
+  const top = (await a.boundingBox())!.y + 10;
+  await mouseDrag(win, { x: ac.x, y: top }, { x: ac.x + 50 * zoom, y: top });
   expect(Math.abs(Number(await a.getAttribute('data-at')) - 350)).toBeLessThanOrEqual(2);
 
   // Set a height, restart: it's the same.
   await bar.focus();
   await key(win, 'End');
-  await key(win, 'PageUp');
-  await expect.poll(() => height(area)).toBeCloseTo(h0 + 100, -0.5);
+  await key(win, 'ArrowUp');
+  await key(win, 'ArrowUp');
+  await expect.poll(() => height(area)).toBeCloseTo(h0 + 40, -0.5);
   await closeApp(app);
   ({ app, win } = await launch(info.project.name, first.userData));
   await newProject(win);
-  await expect.poll(() => height(win.getByTestId('timeline-area'))).toBeCloseTo(h0 + 100, -0.5);
+  await expect.poll(() => height(win.getByTestId('timeline-area'))).toBeCloseTo(h0 + 40, -0.5);
 
   // Double-click puts it back.
   await win.getByTestId('timeline-splitter').dblclick();
@@ -201,5 +209,27 @@ test('the bar above the timeline: drag or keys make it taller, tracks grow, it i
 
   expect(await blockedRequests(app)).toEqual([]);
   expect(hashes(FIXTURES)).toEqual(before);
+  await closeApp(app);
+});
+
+test('on a tall window the timeline starts with room for two video and two sound tracks; on the first window size, as before', async ({}, info) => {
+  const { app, win } = await launch(info.project.name);
+  await newProject(win);
+  const scroll = win.locator('.pp-tl-scroll');
+  const inside = () => scroll.evaluate((el) => el.clientHeight);
+  // The first window size (1280 × 860, less the window's edges): the ruler and one track of each kind.
+  expect(await inside()).toBe(34 + 64 + 52);
+  // A maximized window on a 1080p screen: the ruler and two tracks of each kind, at their usual size.
+  await win.setViewportSize({ width: 1280, height: 1000 });
+  await expect.poll(inside).toBe(34 + 2 * (64 + 52));
+  expect(await height(win.getByTestId('track-video'))).toBe(64);
+  // A second video and sound track fit without scrolling.
+  await win.getByTestId('add-track').click();
+  await win.getByTestId('menu-add-video-track').click();
+  await win.getByTestId('add-track').click();
+  await win.getByTestId('menu-add-sound-track').click();
+  await expect(win.getByTestId('track-video')).toHaveCount(2);
+  await expect(win.getByTestId('track-audio')).toHaveCount(2);
+  expect(await scroll.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
   await closeApp(app);
 });

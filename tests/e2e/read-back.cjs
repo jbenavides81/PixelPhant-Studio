@@ -49,6 +49,9 @@ window.readBack = async (quick, points) => {
     const rate = a.sampleRate;
     let peaks = [];
     let peaksRight = [];
+    // Loudness as power: the sum of the squares of the left side's samples, and how many, in each 1/100 s.
+    const power = [];
+    const counts = [];
     let onset = null;
     // Loudness (peak) in each 1/100 s, and the first moment it's clearly not silent.
     const step = rate / 100;
@@ -61,12 +64,14 @@ window.readBack = async (quick, points) => {
         const v = Math.abs(d[i]);
         if (slot >= 0) peaks[slot] = Math.max(peaks[slot] ?? 0, v);
         if (slot >= 0) peaksRight[slot] = Math.max(peaksRight[slot] ?? 0, Math.abs(r[i]));
+        if (slot >= 0) { power[slot] = (power[slot] ?? 0) + d[i] * d[i]; counts[slot] = (counts[slot] ?? 0) + 1; }
         if (onset === null && v > 0.02) onset = t;
       }
     }
     peaks = Array.from(peaks, (p) => +(p ?? 0).toFixed(4));
     peaksRight = Array.from(peaksRight, (p) => +(p ?? 0).toFixed(4));
-    out.audio = { codec: await a.getCodecParameterString(), sampleRate: rate, channels: a.numberOfChannels, duration: await a.computeDuration(), onset, peaks, peaksRight };
+    const rms = Array.from(power, (p, i) => +Math.sqrt((p ?? 0) / Math.max(1, counts[i] ?? 0)).toFixed(5));
+    out.audio = { codec: await a.getCodecParameterString(), sampleRate: rate, channels: a.numberOfChannels, duration: await a.computeDuration(), onset, peaks, peaksRight, rms };
   }
   return out;
 };

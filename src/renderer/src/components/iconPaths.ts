@@ -59,6 +59,11 @@ export const PATHS = {
   solo: [{ d: 'M12 40 V32 A20 20 0 0 1 52 32 V40' }, { d: 'M12 38 H20 V54 H12 Z' }, { d: 'M44 38 H52 V54 H44 Z' }],
   crop: [{ d: 'M18 6 V46 H58' }, { d: 'M6 18 H46 V58' }],
   envelope: [{ d: 'M6 46 H20 L42 18 H58' }, { d: circle(20, 46, 5), fill: true }, { d: circle(42, 18, 5), fill: true }],
+  transition: [{ d: 'M6 14 H38 V50 H6 Z' }, { d: 'M26 14 H58 V50 H26 Z' }],
+  tDissolve: [{ d: 'M6 10 H40 V40 H6 Z' }, { d: 'M24 24 H58 V54 H24 Z' }],
+  tDip: [{ d: 'M6 18 H24 V46 H6 Z' }, { d: 'M40 18 H58 V46 H40 Z' }, { d: circle(32, 32, 5), fill: true }],
+  tWipe: [{ d: 'M8 12 H56 V52 H8 Z' }, { d: 'M28 12 V52' }, { d: 'M34 32 H50 M44 26 L50 32 L44 38' }],
+  tPush: [{ d: 'M4 16 H30 V48 H4 Z' }, { d: 'M34 16 H60 V48 H34 Z' }, { d: 'M10 32 H24 M18 26 L24 32 L18 38' }],
   grid: [{ d: 'M8 8 H56 V56 H8 Z' }, { d: 'M24 8 V56 M40 8 V56 M8 24 H56 M8 40 H56' }],
   more: [{ d: circle(14, 32, 3), fill: true }, { d: circle(32, 32, 3), fill: true }, { d: circle(50, 32, 3), fill: true }],
 } satisfies Record<string, IconShape[]>;

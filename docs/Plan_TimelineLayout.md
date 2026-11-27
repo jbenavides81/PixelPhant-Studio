@@ -25,6 +25,7 @@ This plan comes from the owner's notes while testing stop 1c2. It isn't in the a
 - **A drag bar** runs across the window between the top half (media and preview) and the timeline. Drag it up to make the timeline taller and the preview smaller, or down for the opposite. The pointer changes to an up-down arrow over it.
 - **Limits.** The preview always keeps enough room to be usable, and so does the timeline.
 - **Double-click** the bar to put it back to the default.
+- **The default** (changed in stop 2d, at the owner's request on 2026-11-27): room for two video tracks and two sound tracks at their usual size on a tall window (a maximized one on a 1080p screen). On the app's first window size (1280 × 860) it's as before, one of each, so the media panel keeps its room; in between, in between. The tracks grow once the timeline is dragged taller than that.
 - **Keyboard.** Tab to the bar, then use Up and Down arrows to move it. Home and End take it to its limits.
 - **Remembered.** The bar's position is an app setting, not part of the project. It's the same in every project and after a restart.
 - **The extra space** makes the tracks taller, up to twice their current height. The level line and fade handles get easier to grab. Once Phase 2 adds more tracks, the same space holds them, with a scrollbar when they don't all fit.

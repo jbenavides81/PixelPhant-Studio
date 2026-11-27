@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { TIMELINE_BASE_HEIGHT } from './Timeline';
+import { TIMELINE_BASE_HEIGHT, TIMELINE_SMALLEST_HEIGHT, USUAL_ROOM_ABOVE_REM } from './Timeline';
 
 // The bar between the preview and the timeline (docs/Plan_TimelineLayout.md, part B). Dragging it
 // sets the timeline's height; the height is an app setting, so it's the same in every project.
@@ -11,7 +11,10 @@ const PAGE_STEP = 100;
 const TOP_MIN_REM = 14;
 
 interface Limits {
-  /** The timeline's usual height: its buttons, the ruler and the tracks at their usual size. */
+  /**
+   * The timeline's usual height: its buttons, the ruler and room for two video and two sound tracks
+   * at their usual size, or as much as the window has room for (at least one of each).
+   */
   min: number;
   max: number;
 }
@@ -33,9 +36,11 @@ export function useTimelineHeight(editor: RefObject<HTMLElement | null>, saved: 
     if (!el || !area || !scroll || !head) return null;
     // Everything around the tracks: the buttons, borders and the scrollbar.
     const chrome = area.offsetHeight - scroll.clientHeight;
-    const min = chrome + TIMELINE_BASE_HEIGHT;
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-    const max = Math.max(min, el.clientHeight - head.offsetHeight - TOP_MIN_REM * rem);
+    const max = Math.max(chrome + TIMELINE_SMALLEST_HEIGHT, el.clientHeight - head.offsetHeight - TOP_MIN_REM * rem);
+    // The usual height, as the timeline works it out: two tracks of each kind where the window has room.
+    const usual = Math.min(TIMELINE_BASE_HEIGHT, Math.max(TIMELINE_SMALLEST_HEIGHT, window.innerHeight - USUAL_ROOM_ABOVE_REM * rem));
+    const min = Math.min(chrome + usual, max);
     return { min: Math.round(min), max: Math.floor(max) };
   }, [editor]);
 

@@ -19,10 +19,12 @@ import { Preview, type PreviewHandle, type PreviewMode, type PreviewSource, type
 import { useTimelineHeight } from './Splitter';
 import { Timeline, type TimelineControls } from './Timeline';
 import { useProjectMedia, type ImportReport } from './useProjectMedia';
+import { TransitionsPanel } from './TransitionsPanel';
+import { transitionNearPlayhead } from '../../../shared/transitions';
 
 const api = window.pixelphant;
 
-type Tab = 'media' | 'explorer' | 'mixer' | 'clip';
+type Tab = 'media' | 'explorer' | 'mixer' | 'clip' | 'transitions';
 
 export interface EditorMessage {
   text: string;
@@ -429,6 +431,19 @@ export function Editor({
               <Icon name="image" size={18} />
               Clip
             </button>
+            <button
+              type="button"
+              role="tab"
+              id="tab-transitions"
+              aria-selected={tab === 'transitions'}
+              aria-controls="panel-transitions"
+              className="pp-tab"
+              onClick={() => setTab('transitions')}
+              data-testid="tab-transitions"
+            >
+              <Icon name="transition" size={18} />
+              Transitions
+            </button>
           </div>
           <div role="tabpanel" id="panel-media" aria-labelledby="tab-media" hidden={tab !== 'media'} className="pp-tabpanel">
             <MediaPanel
@@ -452,6 +467,16 @@ export function Editor({
           </div>
           <div role="tabpanel" id="panel-clip" aria-labelledby="tab-clip" hidden={tab !== 'clip'} className="pp-tabpanel">
             <ClipPanel project={project} update={update} selected={selectedClips} trackId={layerTrack} onPanCrop={openPanCrop} showing={mode === 'pancrop' ? panCrop : null} envelope={envelope} onEnvelope={setEnvelope} />
+          </div>
+          <div role="tabpanel" id="panel-transitions" aria-labelledby="tab-transitions" hidden={tab !== 'transitions'} className="pp-tabpanel">
+            <TransitionsPanel
+              onApply={(kind, dir) => {
+                activateTimeline();
+                const r = transitionNearPlayhead(project, controls.frame, kind, dir);
+                if (r.project !== project) update(() => r.project);
+                onMessage({ text: r.message });
+              }}
+            />
           </div>
         </section>
 

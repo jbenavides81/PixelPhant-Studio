@@ -744,3 +744,22 @@ input[type='text'].pp-tl-rename { min-height: 1.6rem; width: 100%; min-width: 0;
 /* The note does not get in the way of the clips under it; only its close button takes clicks. */
 .pp-env-note { pointer-events: none; }
 .pp-env-note button { pointer-events: auto; }
+/* Crossfades (stop 2d): the overlap of two clips, over them, with a cross from corner to corner. */
+.pp-xfade { position: absolute; top: 4px; bottom: 4px; z-index: 5; box-sizing: border-box; display: flex; align-items: flex-end; justify-content: center; border: 2px solid var(--pp-focus); border-radius: 4px; background: var(--pp-surface); color: var(--pp-text); cursor: ew-resize; overflow: hidden; }
+.pp-xfade:focus-visible, .pp-xfade[data-dragging='true'] { outline: 3px solid var(--pp-focus); outline-offset: 2px; }
+.pp-xfade-cross { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.pp-xfade-cross path { fill: none; stroke: var(--pp-focus); stroke-width: 1.5px; }
+.pp-xfade-label { position: relative; max-width: 100%; padding: 0 0.3rem; border-radius: 3px; background: var(--pp-surface); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+/* Where a transition dragged from the Transitions tab would go. */
+.pp-transition-drop { position: absolute; top: 0; bottom: 0; width: 16px; box-sizing: border-box; border: 2px dashed var(--pp-focus); border-radius: 4px; pointer-events: none; z-index: 6; }
+/* The Transitions tab. */
+.pp-transitions { flex: 1; min-height: 0; overflow: auto; padding: 0.75rem; }
+.pp-transitions > p { margin: 0 0 0.75rem; }
+.pp-transition-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.pp-transition { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; padding: 0.5rem 0.6rem; border: 1px solid var(--pp-border); border-radius: 6px; background: var(--pp-bg); cursor: grab; }
+.pp-transition:hover { border-color: var(--pp-focus); }
+.pp-transition-icon { flex: none; display: inline-flex; color: var(--pp-accent); }
+.pp-transition-text { flex: 1 1 10rem; min-width: 0; display: flex; flex-direction: column; }
+.pp-transition-actions { display: inline-flex; align-items: center; gap: 0.4rem; margin-left: auto; }
+/* While a clip is dragged over another without Ctrl: how to make a crossfade instead. */
+.pp-drag-hint { position: absolute; left: 50%; transform: translateX(-50%); top: 3.2rem; z-index: 20; display: flex; align-items: center; gap: 0.5rem; max-width: min(36rem, calc(100% - 2rem)); padding: 0.4rem 0.7rem; border: 2px solid var(--pp-focus); border-radius: 6px; background: var(--pp-surface); color: var(--pp-text); pointer-events: none; }

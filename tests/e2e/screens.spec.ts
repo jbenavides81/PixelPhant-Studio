@@ -581,3 +581,67 @@ test('screenshots of exporting in every theme', async ({}, info) => {
   await answerDialogs(app, { messageResponse: 0 });
   await app.close();
 });
+// Crossfades and transitions (stop 2d): two videos with a crossfade on the picture and the sound,
+// the Transitions tab, the preview halfway through a Wipe, and a crossfade's menu, in every theme
+// (test-results/screens/transitions-sheet.png).
+test('screenshots of crossfades and transitions in every theme', async ({}, info) => {
+  test.setTimeout(300_000);
+  mkdirSync(SCREENS, { recursive: true });
+  const { app, win } = await launch(info.project.name);
+  await win.setViewportSize({ width: 1280, height: 800 });
+  await newProject(win);
+  await importFiles(app, win, [path.join(FIXTURES, 'a-1080p30.mp4'), path.join(FIXTURES, 'b-1080p60.mp4')]);
+  await expect(win.getByTestId('media-list').locator('[data-state="ready"]')).toHaveCount(2, { timeout: 30_000 });
+  const tl = win.getByTestId('timeline');
+  const zoom = Number(await tl.getAttribute('data-zoom'));
+  await win.getByTestId('media-list').locator('.pp-media-main').nth(0).dragTo(tl, { targetPosition: { x: 1, y: 60 } });
+  await win.getByTestId('media-list').locator('.pp-media-main').nth(1).dragTo(tl, { targetPosition: { x: 300 * zoom + 1, y: 60 } });
+  await expect(tl.getByTestId('clip')).toHaveCount(4);
+  await win.getByLabel('Position').fill('300');
+  await win.getByTestId('timeline-screen').click();
+  await win.keyboard.press('Control+t');
+  await expect(tl.getByTestId('crossfade')).toHaveCount(2);
+  const xfade = tl.locator('[data-testid="track-video"] [data-testid="crossfade"]');
+  await xfade.click({ button: 'right' });
+  await win.getByTestId('crossfade-menu').getByTestId('xfade-wipe').click();
+  await win.getByLabel('Position').fill('285');
+  await win.getByTestId('tab-transitions').click();
+  const dismiss = win.getByTestId('message').getByRole('button', { name: 'Dismiss the message' });
+  if (await dismiss.isVisible()) await dismiss.click();
+  const shots: Buffer[] = [];
+  const themes = THEME_CHOICES.map((t) => t.id).filter((t) => t !== 'system');
+  for (const theme of themes) {
+    await setTheme(win, theme);
+    await goTo(win, 'Project');
+    await win.getByTestId('tab-transitions').click();
+    await expect(win.getByTestId('transitions-panel')).toBeVisible();
+    shots.push(await win.screenshot());
+    await xfade.click({ button: 'right' });
+    await expect(win.getByTestId('crossfade-menu')).toBeVisible();
+    shots.push(await win.screenshot());
+    await win.keyboard.press('Escape');
+    for (const [i, name] of ['transitions', 'crossfade-menu'].entries()) writeFileSync(path.join(SCREENS, `${theme}-${name}.png`), shots[shots.length - 2 + i]);
+  }
+  const sheet = await win.evaluate(
+    async ({ images, columns }) => {
+      const W = 640;
+      const H = 400;
+      const c = document.createElement('canvas');
+      c.width = W * columns;
+      c.height = H * Math.ceil(images.length / columns);
+      const g = c.getContext('2d')!;
+      for (const [i, src] of images.entries()) {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        g.drawImage(img, (i % columns) * W, Math.floor(i / columns) * H, W, H);
+      }
+      return c.toDataURL('image/png');
+    },
+    { images: shots.map((s) => `data:image/png;base64,${s.toString('base64')}`), columns: 4 },
+  );
+  writeFileSync(path.join(SCREENS, 'transitions-sheet.png'), Buffer.from(sheet.split(',')[1], 'base64'));
+  expect(shots.length).toBe(themes.length * 2);
+  await answerDialogs(app, { messageResponse: 0 });
+  await app.close();
+});

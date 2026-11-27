@@ -14,11 +14,10 @@ import {
 } from 'mediabunny';
 import { frameTime, KEYFRAME_SECONDS, outputFrames, outputSamples, timelineFrameFor, type ExportSettings } from '../../../shared/exportPlan';
 import { MAX_IMAGE_BYTES } from '../../../shared/media';
-import { blendOf, layerAlpha, type BlendMode } from '../../../shared/layers';
 import type { Project } from '../../../shared/project';
-import { clipEnd, clipOn, fps as projectFps, mediaOf, sourceSeconds, type Clip } from '../../../shared/timeline';
+import { clipEnd, fps as projectFps, laneClips, mediaOf, sourceSeconds, type Clip, type Track } from '../../../shared/timeline';
 import { tracksOf } from '../../../shared/tracks';
-import { drawLayers, type Layer } from './draw';
+import { drawLayers, trackLayer, type Layer, type TrackPicture } from './draw';
 import { MixGraph } from './mixGraph';
 import { openInput, readWhole, type OpenedInput } from './source';
 
@@ -137,16 +136,16 @@ class Pictures {
   private src: Source | null = null;
   private still: ImageBitmap | null = null;
 
+  private readonly clips: Clip[];
+
+  /** One lane of a track (timeline.ts laneClips): every other clip, so a crossfade's two clips are decoded at once. */
   constructor(
     private readonly project: Project,
     private readonly sources: Sources,
-    private readonly trackId: string,
-  ) {}
-
-  /** The track's blend mode. */
-  get blend(): BlendMode {
-    const t = this.project.tracks.find((x) => x.id === this.trackId);
-    return t ? blendOf(t) : 'normal';
+    readonly track: Track,
+    lane: 0 | 1,
+  ) {
+    this.clips = laneClips(track, lane);
   }
 
   private async pull(): Promise<VideoSample | null> {
@@ -180,20 +179,19 @@ class Pictures {
     this.nxt = this.cur ? await this.pull() : null;
   }
 
-  /** The picture at timeline frame k (not closed: it may show again on the next output frame). */
-  async at(k: number): Promise<{ sample: VideoSample | null; still: ImageBitmap | null; fade: number; clip: Clip | null }> {
-    const clip = clipOn(this.project.tracks.find((t) => t.id === this.trackId), k) ?? null;
+  /** This lane's picture at timeline frame k, null where it has no clip (not closed: it may show again on the next output frame). */
+  async at(k: number): Promise<TrackPicture | null> {
+    const clip = this.clips.find((c) => c.at <= k && k < clipEnd(c)) ?? null;
     if (clip !== this.clip) await this.startClip(clip, k);
-    const track = this.project.tracks.find((t) => t.id === this.trackId);
-    const fade = clip && track ? layerAlpha(track, clip, k) : 1;
-    if (!clip || !this.src) return { sample: null, still: this.still, fade, clip };
+    if (!clip) return null;
+    if (!this.src) return { clip, sample: null, still: this.still };
     const t = this.src.first + sourceSeconds(this.project, clip, k, this.src.sourceFps);
     while (this.nxt && this.nxt.timestamp <= t) {
       this.cur?.close();
       this.cur = this.nxt;
       this.nxt = await this.pull();
     }
-    return { sample: this.cur, still: null, fade, clip };
+    return { clip, sample: this.cur, still: null };
   }
 
   close() {
@@ -318,7 +316,7 @@ export async function runExport(r: ExportRequest): Promise<ExportOutcome> {
   // Hidden picture tracks aren't in the file, as they aren't in the preview.
   const pictures = tracksOf(project, 'video')
     .filter((t) => !t.hidden)
-    .map((t) => new Pictures(project, sources, t.id));
+    .map((t) => [new Pictures(project, sources, t, 0), new Pictures(project, sources, t, 1)] as const);
   const sound = new Sound(project, sources, s.sampleRate);
   let output: Output | null = null;
   try {
@@ -356,9 +354,10 @@ export async function runExport(r: ExportRequest): Promise<ExportOutcome> {
       await soundUpTo(frameTime(n, s.frameRate) + AUDIO_LEAD_SECONDS);
       const k = timelineFrameFor(n, project, s.frameRate);
       const layers: Layer[] = [];
-      for (const p of pictures) {
-        const pic = await p.at(k);
-        layers.push({ sample: pic.sample, still: pic.still, alpha: pic.fade, clip: pic.clip, blend: p.blend });
+      for (const lanes of pictures) {
+        const here = (await Promise.all(lanes.map((l) => l.at(k)))).filter((x): x is TrackPicture => !!x);
+        const layer = trackLayer(lanes[0].track, k, here);
+        if (layer) layers.push(layer);
       }
       drawLayers(g, s.width, s.height, layers, project.settings.width, project.settings.height);
       const t = frameTime(n, s.frameRate);
@@ -382,7 +381,7 @@ export async function runExport(r: ExportRequest): Promise<ExportOutcome> {
     const why = error instanceof Error && error.message ? error.message : 'Something went wrong while encoding.';
     return { ok: false, cancelled: false, message: `The export stopped, and nothing was saved. ${why}` };
   } finally {
-    for (const p of pictures) p.close();
+    for (const lanes of pictures) for (const p of lanes) p.close();
     sound.close();
     await sources.closeAll();
   }

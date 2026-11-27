@@ -233,7 +233,7 @@ describe('project format 5', () => {
     const r = parseProject(JSON.stringify(v4));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(PROJECT_VERSION).toBe(5);
+    expect(PROJECT_VERSION).toBeGreaterThanOrEqual(5);
     expect(r.project.tracks).toEqual(v4.tracks);
   });
 

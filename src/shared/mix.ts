@@ -12,6 +12,7 @@ import type { Project } from './project';
 import { clipLength, findClip, fitFades, withLinked, type Clip, type Track } from './timeline';
 import { isLocked } from './tracks';
 import { clipEnvelopeValue, envelopeChanges } from './envelopes';
+import { crossfadeAt, type ClipCrossfades } from './transitions';
 
 export const SILENT_DB = -60;
 export const MAX_DB = 12;
@@ -93,23 +94,26 @@ export function soundFade(clip: Clip, t: number, rate: number): number {
   return v;
 }
 
-/** A sound clip's own level, fades and volume envelope together, `t` seconds after its start. */
-export function clipGainAt(clip: Clip, t: number, rate: number): number {
-  return dbToGain(clip.gain ?? 0) * soundFade(clip, t, rate) * dbToGain(clipEnvelopeValue(clip, 'volume', t * rate));
+/**
+ * A sound clip's own level, fades, volume envelope and crossfades (`xf`, stop 2d) together, `t`
+ * seconds after its start.
+ */
+export function clipGainAt(clip: Clip, t: number, rate: number, xf: ClipCrossfades = {}): number {
+  return dbToGain(clip.gain ?? 0) * soundFade(clip, t, rate) * dbToGain(clipEnvelopeValue(clip, 'volume', t * rate)) * crossfadeAt(xf, clip, t, rate);
 }
 
 /**
  * The clip's level from `t0` to `t1` seconds after its start: a single number when it doesn't
  * change there, or evenly spaced values (at least one every 2 ms) to be played as a smooth line.
  */
-export function clipEnvelope(clip: Clip, rate: number, t0: number, t1: number): number | Float32Array {
+export function clipEnvelope(clip: Clip, rate: number, t0: number, t1: number, xf: ClipCrossfades = {}): number | Float32Array {
   const total = clipLength(clip) / rate;
-  const inEnd = clip.fadeIn ? clip.fadeIn.frames / rate : 0;
-  const outStart = clip.fadeOut ? total - clip.fadeOut.frames / rate : total;
-  if (t0 >= inEnd && t1 <= outStart && !envelopeChanges(clip.envelopes?.volume, t0 * rate, t1 * rate)) return clipGainAt(clip, t0, rate);
+  const inEnd = Math.max(clip.fadeIn ? clip.fadeIn.frames / rate : 0, xf.in ? xf.in.frames / rate : 0);
+  const outStart = Math.min(clip.fadeOut ? total - clip.fadeOut.frames / rate : total, xf.out ? total - xf.out.frames / rate : total);
+  if (t0 >= inEnd && t1 <= outStart && !envelopeChanges(clip.envelopes?.volume, t0 * rate, t1 * rate)) return clipGainAt(clip, t0, rate, xf);
   const n = Math.max(2, Math.ceil((t1 - t0) * 500) + 1);
   const out = new Float32Array(n);
-  for (let i = 0; i < n; i++) out[i] = clipGainAt(clip, t0 + ((t1 - t0) * i) / (n - 1), rate);
+  for (let i = 0; i < n; i++) out[i] = clipGainAt(clip, t0 + ((t1 - t0) * i) / (n - 1), rate, xf);
   return out;
 }
 

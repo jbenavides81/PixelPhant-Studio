@@ -1,4 +1,5 @@
 // Drag and drop between the app's own panels, and from Windows' File Explorer.
+import { DIRECTIONS, TRANSITIONS, type Direction, type TransitionKind } from '../../../shared/transitions';
 const api = window.pixelphant;
 
 /** The app's own drag type: a JSON list of file paths (from the Explorer tab). */
@@ -11,7 +12,36 @@ export const MEDIA_TYPE = 'application/x-pixelphant-media';
  * What the app itself is dragging right now. A drop target can't read a drag's data until the
  * drop, but the timeline wants to show where the clips will land while you drag.
  */
-export let dragging: { mediaIds?: string[]; paths?: string[] } | null = null;
+export let dragging: { mediaIds?: string[]; paths?: string[]; transition?: DraggedTransition } | null = null;
+
+/** A transition dragged from the Transitions tab (stop 2d). */
+export interface DraggedTransition {
+  kind: TransitionKind;
+  dir?: Direction;
+}
+
+export const TRANSITION_TYPE = 'application/x-pixelphant-transition';
+
+export function setDraggedTransition(event: React.DragEvent, t: DraggedTransition): void {
+  event.dataTransfer.setData(TRANSITION_TYPE, JSON.stringify(t));
+  event.dataTransfer.effectAllowed = 'copy';
+  dragging = { transition: t };
+}
+
+export function carriesTransition(event: React.DragEvent): boolean {
+  return [...event.dataTransfer.types].includes(TRANSITION_TYPE);
+}
+
+/** The transition a drop carries, checked: only the five there are, and the four ways. */
+export function droppedTransition(event: React.DragEvent): DraggedTransition | null {
+  try {
+    const t = JSON.parse(event.dataTransfer.getData(TRANSITION_TYPE) || 'null') as Partial<DraggedTransition> | null;
+    if (!t || !TRANSITIONS.some((x) => x.id === t.kind)) return null;
+    return { kind: t.kind!, ...(DIRECTIONS.some((d) => d.id === t.dir) ? { dir: t.dir } : {}) };
+  } catch {
+    return null;
+  }
+}
 document.addEventListener('dragend', () => (dragging = null));
 document.addEventListener('drop', () => setTimeout(() => (dragging = null)));
 

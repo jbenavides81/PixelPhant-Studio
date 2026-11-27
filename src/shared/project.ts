@@ -4,15 +4,16 @@ import { z } from 'zod';
 // and fades (docs/Plan_Mixing.md); version 3 several tracks, each with a name, lock, show or hide
 // (pictures) and pan (sound); version 4 picture layers: each picture clip's position, size, crop and
 // opacity, and each picture track's opacity and blend mode; version 5 envelopes, points over time for
-// a clip's volume, pan or opacity (docs/Plan_Phase2.md). It's JSON: a list of edits that points at
+// a clip's volume, pan or opacity (docs/Plan_Phase2.md); version 6 crossfades: two clips on a track
+// may overlap, and the later one says how it takes over. It's JSON: a list of edits that points at
 // media files on disk. The app never changes those media files. Older projects open unchanged,
-// with everything new at its default, and are saved as version 5.
+// with everything new at its default, and are saved as version 6.
 //
 // Times on the timeline (`in`, `out`, `at`) are whole frames at the project's frame rate, never
 // seconds, so they can't drift. Frame rates are fractions: 29.97 is 30000/1001.
 
 export const PROJECT_FORMAT = 'pixelphant-project';
-export const PROJECT_VERSION = 5;
+export const PROJECT_VERSION = 6;
 /** The most tracks of each kind (pictures, sound). */
 export const MAX_TRACKS = 10;
 export const PROJECT_EXTENSION = 'pphant';
@@ -101,6 +102,15 @@ const clipSchema = z
       .object({ volume: envelope(-60, 12).optional(), pan: envelope(-100, 100).optional(), opacity: envelope(0, 100).optional() })
       .strict()
       .optional(),
+    /**
+     * The later clip of a crossfade (stop 2d): how it takes over from the clip it overlaps. Pictures:
+     * the transition (missing: Dissolve) and, for Wipe and Push, the way it goes (missing: left).
+     * Sound: the crossfade's shape (missing: equal power, which keeps the level steady).
+     */
+    transition: z
+      .object({ kind: z.enum(['dip-black', 'dip-white', 'wipe', 'push']).optional(), dir: z.enum(['right', 'up', 'down']).optional(), curve: z.literal('straight').optional() })
+      .strict()
+      .optional(),
   })
   .strict()
   .refine((c) => c.out > c.in, { message: 'a clip must end after it starts' })
@@ -134,7 +144,7 @@ export const projectSchema = z
   .object({
     format: z.literal(PROJECT_FORMAT),
     // Older versions are read as the current one: they just have nothing new set.
-    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(PROJECT_VERSION)]).transform((): typeof PROJECT_VERSION => PROJECT_VERSION),
+    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(PROJECT_VERSION)]).transform((): typeof PROJECT_VERSION => PROJECT_VERSION),
     settings: settingsSchema,
     media: z.array(mediaSchema),
     tracks: z.array(trackSchema),
@@ -252,12 +262,16 @@ function crossCheck(p: Project): string[] {
   for (const t of p.tracks) {
     if (trackIds.has(t.id)) problems.push(`track ${t.id} is listed twice`);
     trackIds.add(t.id);
+    const overlap = overlapProblem(t.clips);
+    if (overlap) problems.push(`track ${t.id}: ${overlap}`);
     for (const c of t.clips) {
       if (clipIds.has(c.id)) problems.push(`clip ${c.id} is listed twice`);
       clipIds.set(c.id, t.id);
       if (!mediaIds.has(c.media)) problems.push(`clip ${c.id} uses media ${c.media}, which isn't in the project`);
       if (t.kind === 'audio' && (c.position || c.size !== undefined || c.crop || c.opacity !== undefined || c.envelopes?.opacity)) problems.push(`clip ${c.id} is sound, but has picture settings`);
       if (t.kind === 'video' && (c.envelopes?.volume || c.envelopes?.pan)) problems.push(`clip ${c.id} is a picture, but has sound envelopes`);
+      if (t.kind === 'audio' && (c.transition?.kind || c.transition?.dir)) problems.push(`clip ${c.id} is sound, but has a picture transition`);
+      if (t.kind === 'video' && c.transition?.curve) problems.push(`clip ${c.id} is a picture, but has a sound crossfade shape`);
       for (const pts of Object.values(c.envelopes ?? {})) if (pts && pts[pts.length - 1].f > c.out - c.in) problems.push(`clip ${c.id} has an envelope point past its end`);
     }
   }
@@ -272,6 +286,23 @@ function crossCheck(p: Project): string[] {
     }
   }
   return problems;
+}
+
+/**
+ * What's wrong with how a track's clips overlap, if anything (stop 2d, docs/Plan_Phase2.md 2.4): two
+ * clips may overlap (a crossfade), but never three at once and never one inside another, so each
+ * overlap is a later clip starting before an earlier one ends and carrying on after it.
+ */
+export function overlapProblem(clips: readonly { id: string; at: number; in: number; out: number }[]): string | null {
+  const cs = [...clips].sort((a, b) => a.at - b.at);
+  const end = (c: (typeof cs)[number]) => c.at + (c.out - c.in);
+  for (let i = 1; i < cs.length; i++) {
+    const a = cs[i - 1];
+    const b = cs[i];
+    if (b.at < end(a) && (b.at === a.at || end(b) <= end(a))) return `${b.id} is inside ${a.id}`;
+    if (i >= 2 && b.at < end(cs[i - 2])) return `${cs[i - 2].id}, ${a.id} and ${b.id} overlap at once`;
+  }
+  return null;
 }
 
 /** The file's text: stable key order and 2-space indents, so projects compare well in git. */

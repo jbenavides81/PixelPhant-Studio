@@ -5,9 +5,11 @@
 // to (not including) frame `out`, starting at timeline frame `at`.
 //
 // Two rules hold after every operation:
-// - Nothing overlaps on a track. Dropping or moving clips onto others never covers them: the
+// - Only a crossfade overlaps on a track (stop 2d, docs/Plan_Phase2.md 2.4): a later clip starting
+//   before an earlier one ends, never three clips at once and never one inside another
+//   (project.ts overlapProblem). Dropping or moving clips onto others never covers them: the
 //   clips from the landing point on move along to make room, by the same amount on every track,
-//   so nothing drifts out of step.
+//   so nothing drifts out of step. Only with Ctrl held (`overlap`) do they overlap instead.
 // - Linked clips (a video clip and its own sound) are moved, trimmed, split and deleted together,
 //   so they stay in sync: the same moment of the file plays at the same moment on the timeline in
 //   both (`at - in` is the same). Their edges can differ (docs/Plan_SplitEdits.md): a clip's sound
@@ -20,7 +22,7 @@
 // There can be several tracks of each kind (src/shared/tracks.ts, docs/Plan_Phase2.md). Clips on a
 // locked track, and clips whose linked partner is on one, are never changed by an edit, but they
 // still move along when room is made or a gap is closed, so nothing drifts out of sync.
-import { MAX_TRACKS, type Project } from './project';
+import { MAX_TRACKS, overlapProblem, type Project } from './project';
 import { ensureTrack, trackAt, trackNumber, tracksOf } from './tracks';
 import { splitEnvelopes, withRefit } from './envelopes';
 
@@ -75,6 +77,34 @@ export function mediaOf(p: Project, clip: Clip): Media | undefined {
 /** The clip on a track at a timeline frame. */
 export function clipOn(track: Track | undefined, frame: number): Clip | undefined {
   return track?.clips.find((c) => c.at <= frame && frame < clipEnd(c));
+}
+
+/** Every clip on a track at a timeline frame, earliest first: two during a crossfade. */
+export function clipsOn(track: Track | undefined, frame: number): Clip[] {
+  return (track?.clips ?? []).filter((c) => c.at <= frame && frame < clipEnd(c)).sort((a, b) => a.at - b.at);
+}
+
+/**
+ * Every other clip on a track, earliest first: lane 0 the first, third, fifth…, lane 1 the second,
+ * fourth… Only neighbours can overlap, so a lane never has two clips at once, and two players (one
+ * a lane) can play a track with its crossfades.
+ */
+export function laneClips(track: Track, lane: 0 | 1): Clip[] {
+  return sorted(track.clips).filter((_, i) => i % 2 === lane);
+}
+
+/** Whether any of these clips overlaps another clip on its track. */
+export function overlapsAny(p: Project, ids: Iterable<string>): boolean {
+  for (const id of ids) {
+    const f = findClip(p, id);
+    if (f && f.track.clips.some((o) => o.id !== f.clip.id && o.at < clipEnd(f.clip) && f.clip.at < clipEnd(o))) return true;
+  }
+  return false;
+}
+
+/** Whether every track keeps the overlap rules. */
+export function overlapsOk(p: Project): boolean {
+  return p.tracks.every((t) => overlapProblem(t.clips) === null);
 }
 
 /** The clip at a timeline frame on track 1 of a kind. */
@@ -160,11 +190,23 @@ function mapClips(p: Project, f: (c: Clip, track: Track) => Clip | null): Projec
  */
 export function landingFrame(p: Project, frame: number, moving: ReadonlySet<string> = new Set(), onto?: ReadonlySet<string>): number {
   let at = Math.max(0, Math.round(frame));
-  const candidates = p.tracks.filter((t) => !onto || onto.has(t.id)).flatMap((t) => t.clips);
+  // Clips that overlap (a crossfade) count as one stretch, so nothing lands inside a crossfade.
+  // (On each track on its own: only clips that really overlap join up, and ones that just touch
+  // keep their cut as a place to land.)
+  const merged: [number, number][] = [];
+  for (const t of p.tracks.filter((x) => !onto || onto.has(x.id))) {
+    const mine: [number, number][] = [];
+    for (const c of sorted(t.clips.filter((x) => !moving.has(x.id)))) {
+      const last = mine[mine.length - 1];
+      if (last && c.at < last[1]) last[1] = Math.max(last[1], clipEnd(c));
+      else mine.push([c.at, clipEnd(c)]);
+    }
+    merged.push(...mine);
+  }
   for (let i = 0; i < 50; i++) {
-    const inside = candidates.find((c) => !moving.has(c.id) && c.at < at && at < clipEnd(c));
+    const inside = merged.find(([s, e]) => s < at && at < e);
     if (!inside) return at;
-    at = at - inside.at < clipEnd(inside) - at ? inside.at : clipEnd(inside);
+    at = at - inside[0] < inside[1] - at ? inside[0] : inside[1];
   }
   return at;
 }
@@ -227,10 +269,22 @@ export function placementLocked(p: Project, mediaIds: string[], number: number):
  * yet. A video's own sound goes on the sound track, linked to its picture. Later clips move along
  * to make room. Nothing is placed on a locked track.
  */
-export function insertMedia(p: Project, mediaIds: string[], frame: number, number = 1): { project: Project; clipIds: string[]; at: number } {
+export function insertMedia(p: Project, mediaIds: string[], frame: number, number = 1, overlap = false): { project: Project; clipIds: string[]; at: number; overlapped?: boolean } {
+  if (overlap) {
+    // Ctrl: the new clips go exactly there, overlapping what's there as crossfades, if the overlap
+    // rules allow it (otherwise they make room, as usual).
+    const r = insertMediaAt(p, mediaIds, Math.max(0, Math.round(frame)), number, false);
+    if (r.clipIds.length && overlapsOk(r.project)) return { ...r, overlapped: overlapsAny(r.project, r.clipIds) };
+    return insertMedia(p, mediaIds, frame, number);
+  }
+  const n = Math.min(MAX_TRACKS, Math.max(1, Math.round(number)));
+  const at = landingFrame(p, frame, new Set(), placementTracks(p, mediaIds, n));
+  return insertMediaAt(p, mediaIds, at, number, true);
+}
+
+function insertMediaAt(p: Project, mediaIds: string[], at: number, number: number, room: boolean): { project: Project; clipIds: string[]; at: number } {
   const n = Math.min(MAX_TRACKS, Math.max(1, Math.round(number)));
   const items = mediaIds.map((id) => p.media.find((m) => m.id === id)).filter((m): m is Media => !!m);
-  const at = landingFrame(p, frame, new Set(), placementTracks(p, mediaIds, n));
   if (items.length === 0 || placementLocked(p, mediaIds, n)) return { project: p, clipIds: [], at };
   let next = p;
   const target: Partial<Record<TrackKind, string>> = {};
@@ -240,7 +294,7 @@ export function insertMedia(p: Project, mediaIds: string[], frame: number, numbe
     target[kind] = r.track.id;
   }
   const total = items.reduce((s, m) => s + placedFrames(p, m), 0);
-  next = makeRoom(next, at, total, new Set(), new Set(Object.values(target)));
+  if (room) next = makeRoom(next, at, total, new Set(), new Set(Object.values(target)));
   const newId = idMaker(next);
   const added: { kind: TrackKind; clip: Clip }[] = [];
   let pos = at;
@@ -287,7 +341,56 @@ export function trackShiftFor(p: Project, ids: Iterable<string>, by: number): nu
  * another clip, they go to its nearer edge; clips from there on move along to make room. Clips on
  * locked tracks don't move. Returns where the first moved clip landed.
  */
-export function moveClips(p: Project, ids: Iterable<string>, delta: number, tracks = 0): { project: Project; at: number; moved: boolean } {
+export function moveClips(p: Project, ids: Iterable<string>, delta: number, tracks = 0, overlap = false): { project: Project; at: number; moved: boolean; overlapped?: boolean } {
+  if (overlap) {
+    // Ctrl: the clips go where they're dropped, overlapping their neighbours as crossfades. Where
+    // that would break the overlap rules (inside another clip, or three at once), the nearest place
+    // that keeps them; with none near, they make room as usual.
+    const ids2 = [...ids];
+    for (let d = 0; d <= OVERLAP_SEARCH; d++) {
+      for (const sign of d === 0 ? [1] : [1, -1]) {
+        const r = moveClipsTo(p, ids2, Math.round(delta) + sign * d, tracks);
+        if (r && overlapsOk(r.project)) return { ...r, overlapped: overlapsAny(r.project, editable(p, ids2)) };
+      }
+    }
+    return moveClips(p, ids2, delta, tracks);
+  }
+  const r = movePlain(p, ids, delta, tracks);
+  return overlapsOk(r.project) ? r : { project: p, at: r.at, moved: false };
+}
+
+/** How far (frames) a Ctrl-drop looks either way for a place the overlap rules allow. */
+const OVERLAP_SEARCH = 600;
+
+/** The clips moved by exactly `delta` frames (and `tracks` tracks), with nothing making room. Null if they'd go before frame 0. */
+function moveClipsTo(p: Project, ids: Iterable<string>, delta: number, tracks: number): { project: Project; at: number; moved: boolean } | null {
+  const moving = editable(p, ids);
+  const clips = allClips(p).filter((c) => moving.has(c.id));
+  if (clips.length === 0) return null;
+  const start = Math.min(...clips.map((c) => c.at));
+  if (start + delta < 0) return null;
+  const next = mapClips(liftToTracks(p, moving, tracks), (c) => (moving.has(c.id) ? { ...c, at: c.at + delta } : c));
+  return { project: next, at: start + delta, moved: !sameTimeline(p, next) };
+}
+
+/** The clips (with their partners) onto the tracks `shift` up or down, at the same times, adding tracks as needed. */
+function liftToTracks(p: Project, moving: ReadonlySet<string>, by: number): Project {
+  const shiftTracks = trackShiftFor(p, moving, by);
+  if (shiftTracks === 0) return p;
+  let next = p;
+  const dest = new Map<string, string>();
+  for (const t of p.tracks) {
+    if (!t.clips.some((c) => moving.has(c.id))) continue;
+    const r = ensureTrack(next, t.kind, trackNumber(p, t) + shiftTracks)!;
+    next = r.project;
+    dest.set(t.id, r.track.id);
+  }
+  const lifted = new Map<string, Clip[]>();
+  for (const t of p.tracks) for (const c of t.clips) if (moving.has(c.id)) lifted.set(dest.get(t.id)!, [...(lifted.get(dest.get(t.id)!) ?? []), c]);
+  return { ...next, tracks: next.tracks.map((t) => ({ ...t, clips: sorted([...t.clips.filter((c) => !moving.has(c.id)), ...(lifted.get(t.id) ?? [])]) })) };
+}
+
+function movePlain(p: Project, ids: Iterable<string>, delta: number, tracks = 0): { project: Project; at: number; moved: boolean } {
   const moving = editable(p, ids);
   const clips = allClips(p).filter((c) => moving.has(c.id));
   if (clips.length === 0) return { project: p, at: 0, moved: false };
@@ -347,17 +450,15 @@ export function trimRange(p: Project, id: string, edge: Edge, options: TrimOptio
     const still = m?.kind === 'image';
     const total = m ? mediaFrames(p, m) : c.out;
     const offset = (edge === 'start' ? c.at : clipEnd(c)) - (edge === 'start' ? clip.at : clipEnd(clip));
-    const others = track.clips.filter((o) => o.id !== c.id && o.id !== options.ignore);
-    const before = others.filter((o) => clipEnd(o) <= c.at).reduce((x, o) => Math.max(x, clipEnd(o)), 0);
-    const after = others.filter((o) => o.at >= clipEnd(c)).reduce((x, o) => Math.min(x, o.at), Infinity);
+    const room = edgeRoom(track, c, edge, options.ignore);
     if (edge === 'start') {
       // A picture's start can be stretched back as far as there's room; a video only to its first frame.
-      const earliest = still ? Math.max(before, clipEnd(c) - total) : Math.max(before, c.at - c.in);
+      const earliest = still ? Math.max(room.lo, clipEnd(c) - total) : Math.max(room.lo, c.at - c.in);
       min = Math.max(min, earliest - offset);
-      max = Math.min(max, clipEnd(c) - 1 - offset);
+      max = Math.min(max, room.hi - offset);
     } else {
-      const latest = still ? Math.min(after, c.at + total) : Math.min(after, c.at + (total - c.in));
-      min = Math.max(min, c.at + 1 - offset);
+      const latest = still ? Math.min(room.hi, c.at + total) : Math.min(room.hi, c.at + (total - c.in));
+      min = Math.max(min, room.lo - offset);
       max = Math.min(max, latest - offset);
     }
   }
@@ -368,6 +469,31 @@ export function trimRange(p: Project, id: string, edge: Edge, options: TrimOptio
     else min = Math.max(min, partner.at + 1);
   }
   return { min, max };
+}
+
+/**
+ * Where one edge of a clip can go on its track, leaving out media limits (timeline frames,
+ * `lo` to `hi`): never over a neighbour it doesn't already overlap, and, inside a crossfade, never
+ * so far that one clip would be inside the other or three would overlap. Always a frame long.
+ */
+function edgeRoom(track: Track, c: Clip, edge: Edge, ignore?: string): { lo: number; hi: number } {
+  const others = sorted(track.clips.filter((o) => o.id !== c.id && o.id !== ignore));
+  const before = others.filter((o) => o.at < c.at);
+  const prev = before.at(-1);
+  const prev2 = before.at(-2);
+  const after = others.filter((o) => o.at > c.at);
+  const next = after[0];
+  const next2 = after[1];
+  const intoPrev = !!prev && clipEnd(prev) > c.at;
+  const intoNext = !!next && next.at < clipEnd(c);
+  if (edge === 'start') {
+    const lo = intoPrev ? Math.max(prev!.at + 1, prev2 ? clipEnd(prev2) : 0) : prev ? clipEnd(prev) : 0;
+    const hi = Math.min(clipEnd(c) - 1, intoNext ? next!.at - 1 : Infinity);
+    return { lo, hi };
+  }
+  const lo = Math.max(c.at + 1, intoPrev ? clipEnd(prev!) + 1 : -Infinity);
+  const hi = intoNext ? Math.min(clipEnd(next!) - 1, next2 ? next2.at : Infinity) : next ? next.at : Infinity;
+  return { lo, hi };
 }
 
 /** Moves one edge of a clip (and its linked partner, unless `only`) to a timeline frame, within trimRange. */
@@ -441,7 +567,15 @@ export function edgeOffset(p: Project, c: Clip, edge: Edge): number {
 export function splitClips(p: Project, ids: Iterable<string> | null, frame: number): { project: Project; newIds: string[] } {
   const chosen = ids ? withLinked(p, ids) : null;
   const locked = new Set(p.tracks.filter((t) => t.lock).flatMap((t) => t.clips.map((c) => c.id)));
-  const targets = allClips(p).filter((c) => (!chosen || chosen.has(c.id)) && !locked.has(c.id) && c.at < frame && frame < clipEnd(c));
+  // Nothing is split inside a crossfade (it would leave one piece inside the other clip), nor is its partner.
+  const inCross = withLinked(
+    p,
+    p.tracks.flatMap((t) => {
+      const here = clipsOn(t, frame);
+      return here.length > 1 ? here.map((c) => c.id) : [];
+    }),
+  );
+  const targets = allClips(p).filter((c) => (!chosen || chosen.has(c.id)) && !locked.has(c.id) && !inCross.has(c.id) && c.at < frame && frame < clipEnd(c));
   if (targets.length === 0) return { project: p, newIds: [] };
   const newId = idMaker(p);
   const second = new Map(targets.map((c) => [c.id, newId()]));
@@ -452,7 +586,8 @@ export function splitClips(p: Project, ids: Iterable<string> | null, frame: numb
     const cut = c.in + (frame - c.at);
     // Each piece gets its part of the envelopes, keeping the line's shape at the cut.
     const [leftEnv, rightEnv] = splitEnvelopes(c.envelopes, frame - c.at, clipLength(c));
-    const { fadeIn, fadeOut, linkedTo: _, envelopes: ____, ...shared } = c;
+    // The second piece starts at the cut, so it takes over from nothing: no transition.
+    const { fadeIn, fadeOut, linkedTo: _, envelopes: ____, transition: ______, ...shared } = c;
     // The pieces stay linked where both clips are split. Where only this one is (the frame is
     // where its partner has run out, at a J-cut or L-cut), the piece over its partner keeps it.
     const linked = c.linkedTo ? findClip(p, c.linkedTo)?.clip : undefined;
@@ -513,7 +648,8 @@ export function rippleDelete(p: Project, ids: Iterable<string>): Project {
     const back = e - close;
     next = mapClips(next, (c) => (c.at >= e ? { ...c, at: c.at - back } : c));
   }
-  return next;
+  // Closing a gap next to a crossfade could slide a clip into one: then the gap stays.
+  return overlapsOk(next) ? next : deleteClips(p, gone);
 }
 
 // ---- linking ----
@@ -573,7 +709,8 @@ export function timelineProblems(p: Project): string[] {
   const problems: string[] = [];
   for (const t of p.tracks) {
     const cs = sorted(t.clips);
-    for (let i = 1; i < cs.length; i++) if (cs[i].at < clipEnd(cs[i - 1])) problems.push(`${cs[i - 1].id} and ${cs[i].id} overlap on ${t.id}`);
+    const overlap = overlapProblem(cs);
+    if (overlap) problems.push(`${overlap} on ${t.id}`);
     for (const c of cs) {
       if (c.in < 0 || c.out <= c.in || c.at < 0) problems.push(`${c.id} has impossible times`);
       if ((c.fadeIn?.frames ?? 0) + (c.fadeOut?.frames ?? 0) > clipLength(c)) problems.push(`${c.id}'s fades are longer than it`);

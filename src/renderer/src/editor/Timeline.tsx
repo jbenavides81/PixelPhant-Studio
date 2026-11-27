@@ -72,11 +72,29 @@ import {
   type FadeEnd,
   type FadeShape,
 } from '../../../shared/mix';
+import {
+  addTransition,
+  crossfadesOn,
+  cutsOn,
+  DIRECTIONS,
+  hasDirection,
+  setCrossfadeLength,
+  setTransition,
+  SOUND_CURVES,
+  TRANSITIONS,
+  transitionName,
+  transitionNearPlayhead,
+  transitionOf,
+  type Crossfade,
+  type Direction,
+  type SoundCurve,
+  type TransitionKind,
+} from '../../../shared/transitions';
 import type { Update } from '../App';
 import { Icon, type IconName } from '../components/Icon';
 import { measurePeak } from '../media/measure';
 import { rulerLabel, rulerSteps } from '../../../shared/ruler';
-import { carriesFiles, carriesMedia, dragging, droppedMedia, droppedPaths } from './drag';
+import { carriesFiles, carriesMedia, carriesTransition, dragging, droppedMedia, droppedPaths, droppedTransition } from './drag';
 import type { MediaView } from './useProjectMedia';
 
 // The timeline (Conduit): up to 10 picture tracks and 10 sound tracks (docs/Plan_Phase2.md). The
@@ -114,6 +132,20 @@ type Drag =
       active: boolean;
       clicked: string;
       additive: boolean;
+      /** Ctrl held: the clips overlap where they land, making crossfades (stop 2d). */
+      overlap: boolean;
+      /** Without Ctrl, over another clip: a note says Ctrl would overlap them. */
+      hint?: boolean;
+    }
+  | {
+      /** Dragging an edge of a crossfade: longer or shorter, by moving the later clip and those after it. */
+      kind: 'xfade';
+      id: string;
+      side: 'start' | 'end';
+      startX: number;
+      from: number;
+      frames: number;
+      result: Project;
     }
   | {
       kind: 'trim';
@@ -151,6 +183,20 @@ interface TrackMenu {
   y: number;
 }
 
+/** The crossfade menu (right-click, or the Menu key on a crossfade), for the crossfade's later clip. */
+interface XfadeMenu {
+  id: string;
+  x: number;
+  y: number;
+}
+
+/** Where a transition dragged from the Transitions tab would go: the later clip at a cut or crossfade. */
+interface TransitionMark {
+  id: string;
+  frame: number;
+  trackId: string;
+}
+
 interface DropMark {
   frame: number;
   length: number | null;
@@ -159,6 +205,10 @@ interface DropMark {
   track: number;
   /** The kinds of track it goes on, when known. */
   kinds: TrackKind[];
+  /** Ctrl is held: it overlaps instead of making room. */
+  overlap?: boolean;
+  /** Without Ctrl, over another clip: a note says Ctrl would overlap them. */
+  hint?: boolean;
 }
 
 export function Timeline({
@@ -228,6 +278,8 @@ export function Timeline({
   const [drop, setDrop] = useState<DropMark | null>(null);
   const [menu, setMenu] = useState<ClipMenu | null>(null);
   const [trackMenu, setTrackMenu] = useState<TrackMenu | null>(null);
+  const [xfadeMenu, setXfadeMenu] = useState<XfadeMenu | null>(null);
+  const [transitionDrop, setTransitionDrop] = useState<TransitionMark | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [view, setView] = useState({ left: 0, top: 0, width: 800, height: 0, bar: 0 });
   const scroller = useRef<HTMLDivElement>(null);
@@ -236,7 +288,7 @@ export function Timeline({
   const dragRef = useRef<Drag | null>(null);
   dragRef.current = drag;
   const menuRef = useRef<ClipMenu | TrackMenu | null>(null);
-  menuRef.current = menu ?? trackMenu;
+  menuRef.current = menu ?? trackMenu ?? xfadeMenu;
   const projectRef = useRef(project);
   projectRef.current = project;
   const visibleRef = useRef(visible);
@@ -680,6 +732,55 @@ export function Timeline({
     if (next && next !== project) edit(() => next!);
   };
 
+  // ---- crossfades and transitions (stop 2d) ----
+
+  const xfadeText = (x: Crossfade) => `${x.frames} frames (${lengthText(x.frames, f)})`;
+
+  /** Makes a crossfade (by its later clip) `frames` long, saying how long it is now. */
+  const crossfadeTo = (id: string, frames: number) => {
+    const r = setCrossfadeLength(project, id, frames);
+    if (r.project === project) {
+      if (isLocked(project, id)) return onMessage('That crossfade is on a locked track. Unlock it to change it.');
+      if (frames > 0) onMessage("The crossfade can't be any longer: the clips are too short, or something on another track is in the way.");
+      return;
+    }
+    edit(() => r.project);
+    onMessage(r.frames === 0 ? 'Crossfade removed: the clips after it moved along.' : `Crossfade ${r.frames} frames long (${lengthText(r.frames, f)}).`);
+  };
+
+  /** Ctrl+T: a Dissolve at the cut nearest the playhead (or the crossfade under it becomes one). */
+  const transitionAtPlayhead = (kind: TransitionKind = 'dissolve', dir?: Direction) => {
+    const r = transitionNearPlayhead(project, playhead, kind, dir);
+    if (r.project !== project) edit(() => r.project);
+    onMessage(r.message);
+  };
+
+  /** A crossfade's keys: Left and Right shorter and longer by a frame (Shift: 10), Delete removes it, the Menu key opens its menu. */
+  const onXfadeKey = (e: React.KeyboardEvent, x: Crossfade) => {
+    if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      setXfadeMenu({ id: x.later.id, x: r.left, y: r.bottom });
+    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.ctrlKey && !e.altKey) crossfadeTo(x.later.id, x.frames + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 10 : 1));
+    else if (e.key === 'Delete' || e.key === 'Backspace') crossfadeTo(x.later.id, 0);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  /** Pressing on a crossfade: near either end, drag it longer or shorter; in the middle, just select it. */
+  const onXfadeDown = (e: React.PointerEvent, x: Crossfade) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    onActivate();
+    setPoint(null);
+    (e.currentTarget as HTMLElement).focus();
+    if (isLocked(project, x.later.id)) return onMessage('That crossfade is on a locked track. Unlock it to change it.');
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const side = e.clientX - box.left < box.width / 2 ? 'start' : 'end';
+    content.current!.setPointerCapture(e.pointerId);
+    setDrag({ kind: 'xfade', id: x.later.id, side, startX: e.clientX, from: x.frames, frames: x.frames, result: project });
+  };
+
   // ---- keyboard ----
 
   // The handler is made fresh on every render and read through a ref, so a key pressed straight
@@ -716,6 +817,10 @@ export function Timeline({
       setSelected(editable(p, allClips(p).map((c) => c.id)));
     } else if (k === 'Escape' && plain) setSelected(new Set());
     else if (e.ctrlKey && !e.altKey && (k === 'l' || k === 'L')) toggleLink();
+    else if (e.ctrlKey && !e.altKey && !e.shiftKey && (k === 't' || k === 'T')) {
+      onActivate();
+      transitionAtPlayhead();
+    }
     else if (e.ctrlKey && e.shiftKey && !e.altKey && (k === 'c' || k === 'C')) {
       // Position and crop: the selected picture (a video's sound counts for its picture).
       const p = projectRef.current;
@@ -785,7 +890,7 @@ export function Timeline({
       ids = new Set([c.id]);
       setSelected(ids);
     }
-    setDrag({ kind: 'move', ids, startX: e.clientX, startY: e.clientY, delta: 0, tracks: 0, result: project, landed: c.at, snap: null, active: false, clicked: c.id, additive });
+    setDrag({ kind: 'move', ids, startX: e.clientX, startY: e.clientY, delta: 0, tracks: 0, result: project, landed: c.at, snap: null, active: false, clicked: c.id, additive, overlap: false });
   };
 
   /** Dragging a sound clip's level line up or down. */
@@ -842,7 +947,14 @@ export function Timeline({
     if (d.kind === 'move') {
       const px = e.clientX - d.startX;
       if (!d.active && Math.abs(px) < 4 && Math.abs(e.clientY - d.startY) < 4) return;
-      const moving = withLinked(project, d.ids);
+      // Ctrl held at the press toggled the clip in the selection; once it's dragged, it's moving.
+      let ids = d.ids;
+      if (!ids.has(d.clicked)) {
+        ids = new Set([...ids, d.clicked]);
+        setSelected(ids);
+      }
+      const overlap = e.ctrlKey;
+      const moving = withLinked(project, ids);
       const clips = allClips(project).filter((c) => moving.has(c.id));
       const start = Math.min(...clips.map((c) => c.at));
       const stop = Math.max(...clips.map(clipEnd));
@@ -855,8 +967,18 @@ export function Timeline({
       const clickedTrack = findClip(project, d.clicked)?.track;
       const row = clickedTrack ? nearestRow(rows, clickedTrack.kind, contentPoint(e).y) : undefined;
       const tracks = clickedTrack && row ? trackShiftFor(project, moving, row.number - trackNumber(project, clickedTrack)) : 0;
-      const r = moveClips(project, moving, delta, tracks);
-      setDrag({ ...d, active: true, delta, tracks, result: r.project, landed: r.at, snap: s ? s[0] : null });
+      const r = moveClips(project, moving, delta, tracks, overlap);
+      // Without Ctrl, where the clips would have overlapped another, say how to make a crossfade.
+      const hint = !overlap && !!moveClips(project, moving, delta, tracks, true).overlapped;
+      setDrag({ ...d, ids, active: true, delta, tracks, result: r.project, landed: r.at, snap: s ? s[0] : null, overlap: !!r.overlapped, hint });
+      return;
+    }
+    if (d.kind === 'xfade') {
+      // Dragging the start of the crossfade left, or its end right, makes it longer.
+      const px = (e.clientX - d.startX) / zoom;
+      const want = Math.max(0, d.from + Math.round(d.side === 'start' ? -px : px));
+      const r = setCrossfadeLength(project, d.id, want);
+      setDrag({ ...d, frames: r.frames, result: r.project });
       return;
     }
     if (d.kind === 'point') {
@@ -908,11 +1030,18 @@ export function Timeline({
       // Not captured.
     }
     if (d.kind === 'move') {
-      if (d.active && d.result !== project) edit(() => d.result);
-      else if (!d.active && !d.additive) setSelected(new Set([d.clicked]));
+      if (d.active && d.result !== project) {
+        edit(() => d.result);
+        if (d.overlap) onMessage('The clips overlap: a crossfade. Right-click it to choose the transition.');
+      } else if (!d.active && !d.additive) setSelected(new Set([d.clicked]));
     } else if (d.kind === 'trim') {
       controls.endPreview();
       if (d.result !== project) edit(() => d.result);
+    } else if (d.kind === 'xfade') {
+      if (d.result !== project) {
+        edit(() => d.result);
+        onMessage(d.frames === 0 ? 'Crossfade removed: the clips after it moved along.' : `Crossfade ${d.frames} frames long (${lengthText(d.frames, f)}).`);
+      }
     } else if (d.kind === 'gain' || d.kind === 'fade' || d.kind === 'point') {
       if (d.result !== project) edit(() => d.result);
     } else if (d.kind === 'box') {
@@ -952,7 +1081,46 @@ export function Timeline({
     return row?.number ?? (y >= RULER_H + tracksHeight ? rows.at(-1)?.number ?? 1 : 1);
   };
 
+  /** The cut or crossfade a transition dropped here would go on: on the track under the pointer, the nearest within reach. */
+  const transitionTarget = (clientX: number, clientY: number): TransitionMark | null => {
+    const y = clientY - content.current!.getBoundingClientRect().top;
+    const row = rows.find((r) => y >= r.top && y < r.top + r.height);
+    if (!row || row.track.lock) return null;
+    const frame = frameAt(clientX);
+    const reach = (SNAP_PX * 2) / zoom;
+    const x = crossfadesOn(row.track).find((c) => frame >= c.start - reach && frame <= c.start + c.frames + reach);
+    if (x) return { id: x.later.id, frame: x.start, trackId: row.track.id };
+    let best: TransitionMark | null = null;
+    for (const c of cutsOn(row.track)) if (Math.abs(c.at - frame) <= reach && (!best || Math.abs(c.at - frame) < Math.abs(best.frame - frame))) best = { id: c.later.id, frame: c.at, trackId: row.track.id };
+    return best;
+  };
+
+  const onTransitionDrag = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const target = transitionTarget(e.clientX, e.clientY);
+    e.dataTransfer.dropEffect = target ? 'copy' : 'none';
+    setTransitionDrop(target);
+  };
+
+  const onTransitionDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setTransitionDrop(null);
+    onActivate();
+    const t = droppedTransition(e);
+    const target = transitionTarget(e.clientX, e.clientY);
+    if (!t) return;
+    if (!target) return onMessage('Drop a transition on the cut between two clips that touch, or on a crossfade.');
+    const r = addTransition(project, target.id, t.kind, t.dir);
+    if (r.frames === 0) return onMessage("There's no room for a transition at that cut: the clips are too short, or something on another track is in the way.");
+    edit(() => r.project);
+    const name = transitionName(findClip(r.project, target.id)!.clip);
+    onMessage(findClip(project, target.id)!.track.kind === 'audio' ? `Sound crossfade, ${r.frames} frames long.` : `${name}, ${r.frames} frames long.`);
+  };
+
   const onDragOver = (e: React.DragEvent) => {
+    if (carriesTransition(e)) return onTransitionDrag(e);
     if (!carriesMedia(e) && !carriesFiles(e)) return;
     e.preventDefault();
     e.stopPropagation();
@@ -968,11 +1136,14 @@ export function Timeline({
     let frame = Math.round(frameAt(e.clientX));
     const s = snapTo(length ? [frame, frame + length] : [frame], new Set());
     if (s) frame += s[1];
-    const at = ids ? insertMedia(project, ids, frame, track).at : landingFrame(project, frame);
-    setDrop({ frame: at, length, snap: s ? s[0] : null, track, kinds: ids ? [...tracksFor(project, ids)] : ['video', 'audio'] });
+    // Ctrl: project media overlaps what's there, as crossfades (stop 2d).
+    const at = ids ? insertMedia(project, ids, frame, track, e.ctrlKey).at : landingFrame(project, frame);
+    const hint = !!ids && !e.ctrlKey && !!insertMedia(project, ids, frame, track, true).overlapped;
+    setDrop({ frame: at, length, snap: s ? s[0] : null, track, kinds: ids ? [...tracksFor(project, ids)] : ['video', 'audio'], overlap: !!ids && e.ctrlKey, hint });
   };
 
   const onDrop = (e: React.DragEvent) => {
+    if (carriesTransition(e)) return onTransitionDrop(e);
     if (!carriesMedia(e) && !carriesFiles(e)) return;
     e.preventDefault();
     e.stopPropagation();
@@ -986,7 +1157,8 @@ export function Timeline({
       const ids = droppedMedia(e).filter((id) => project.media.some((m) => m.id === id));
       if (!ids.length) return;
       if (placementLocked(project, ids, track)) return onMessage(`Track ${track} is locked, so nothing can be added to it.`);
-      const r = insertMedia(project, ids, at, track);
+      const r = insertMedia(project, ids, at, track, e.ctrlKey);
+      if (r.overlapped) onMessage('The clips overlap: a crossfade. Right-click it to choose the transition.');
       edit(() => r.project);
       setSelected(new Set(r.clipIds));
       controls.seek(r.at);
@@ -1004,7 +1176,8 @@ export function Timeline({
   const moveDrag = drag?.kind === 'move' && drag.active ? drag : null;
   const trimDrag = drag?.kind === 'trim' ? drag : null;
   const levelDrag = drag?.kind === 'gain' || drag?.kind === 'fade' || drag?.kind === 'point' ? drag : null;
-  const shown = moveDrag ? moveDrag.result : trimDrag ? trimDrag.result : levelDrag ? levelDrag.result : project;
+  const xfadeDrag = drag?.kind === 'xfade' ? drag : null;
+  const shown = moveDrag ? moveDrag.result : trimDrag ? trimDrag.result : levelDrag ? levelDrag.result : xfadeDrag ? xfadeDrag.result : project;
   const movingIds = moveDrag ? withLinked(project, moveDrag.ids) : null;
   // A move onto a new track shows that track while dragging.
   const shownRows = shown === project ? rows : trackRows(shown, trackSizes(grow ? view.height : 0, shown));
@@ -1127,7 +1300,16 @@ export function Timeline({
         <div
           className="pp-tl-scroll"
           ref={scroller}
-          style={grow ? undefined : { maxHeight: RULER_H + USUAL_TRACKS_H + view.bar }}
+          // At its usual height: as tall as the tracks, up to two of each kind (as before stop 2d), and
+          // on a tall window at least that tall, so there's room to add them (USUAL_ROOM_ABOVE_REM).
+          style={
+            grow
+              ? undefined
+              : {
+                  minHeight: `calc(min(${TIMELINE_BASE_HEIGHT}px, max(${TIMELINE_SMALLEST_HEIGHT}px, 100vh - ${USUAL_ROOM_ABOVE_REM}rem)) + ${view.bar}px)`,
+                  maxHeight: RULER_H + USUAL_TRACKS_H + view.bar,
+                }
+          }
           onScroll={measureView}
           onWheel={(e) => {
             if (e.ctrlKey) {
@@ -1155,7 +1337,10 @@ export function Timeline({
             onPointerCancel={onUp}
             onDragOver={onDragOver}
             onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(null);
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setDrop(null);
+                setTransitionDrop(null);
+              }
             }}
             onDrop={onDrop}
           >
@@ -1219,6 +1404,27 @@ export function Timeline({
                       }}
                     />
                   ))}
+                  {crossfadesOn(t)
+                    .filter((x) => !movingIds?.has(x.earlier.id) && !movingIds?.has(x.later.id))
+                    .map((x) => (
+                      <CrossfadeBox
+                        key={x.later.id}
+                        x={x}
+                        kind={t.kind}
+                        zoom={zoom}
+                        label={t.kind === 'video' ? transitionName(x.later) : `Sound crossfade, ${SOUND_CURVES.find((c) => c.id === transitionOf(x.later).curve)!.label.toLowerCase()}`}
+                        length={xfadeText(x)}
+                        locked={!!t.lock}
+                        dragging={xfadeDrag?.id === x.later.id}
+                        onPointerDown={(e) => onXfadeDown(e, x)}
+                        onKeyDown={(e) => onXfadeKey(e, x)}
+                        onMenu={(mx, my) => {
+                          onActivate();
+                          setXfadeMenu({ id: x.later.id, x: mx, y: my });
+                        }}
+                      />
+                    ))}
+                  {transitionDrop?.trackId === t.id && <div className="pp-transition-drop" data-testid="transition-drop" data-frame={transitionDrop.frame} style={{ left: transitionDrop.frame * zoom - 8 }} />}
                   {moveDrag &&
                     t.clips
                       .filter((c) => movingIds!.has(c.id))
@@ -1282,6 +1488,26 @@ export function Timeline({
                 }}
               />
             )}
+            {xfadeMenu && findClip(project, xfadeMenu.id) && (
+              <CrossfadeMenuPopup
+                clip={findClip(project, xfadeMenu.id)!.clip}
+                kind={findClip(project, xfadeMenu.id)!.track.kind}
+                x={xfadeMenu.x}
+                y={xfadeMenu.y}
+                onClose={() => setXfadeMenu(null)}
+                onChange={(change) => {
+                  const next = setTransition(project, [xfadeMenu.id], change);
+                  if (next === project) return;
+                  edit(() => next);
+                  const c = findClip(next, xfadeMenu.id)!;
+                  onMessage(c.track.kind === 'video' ? `The crossfade is now ${transitionName(c.clip)}.` : `The sound crossfade is now ${SOUND_CURVES.find((s) => s.id === transitionOf(c.clip).curve)!.label.toLowerCase()}.`);
+                }}
+                onLength={(frames) => crossfadeTo(xfadeMenu.id, frames)}
+                onRemove={() => crossfadeTo(xfadeMenu.id, 0)}
+                frames={crossfadesOn(findClip(project, xfadeMenu.id)!.track).find((x) => x.later.id === xfadeMenu.id)?.frames ?? 0}
+                fps={f}
+              />
+            )}
             {trackMenu && (trackMenu.id === '' || project.tracks.some((t) => t.id === trackMenu.id)) && (
               <TrackMenuPopup
                 project={project}
@@ -1304,6 +1530,14 @@ export function Timeline({
           </div>
         </div>
       </div>
+      {(moveDrag?.hint || drop?.hint) && (
+        <div className="pp-drag-hint" role="note" data-testid="overlap-hint">
+          <Icon name="transition" size={16} />
+          <span>
+            <strong>Hold Ctrl</strong> to overlap the clips and make a crossfade. Without it, they go side by side.
+          </span>
+        </div>
+      )}
       {envelope && !envelopeHintSeen && (
         <div className="pp-env-note" role="note" data-testid="envelope-note">
           <Icon name="envelope" size={16} />
@@ -1323,17 +1557,34 @@ const RULER_H = 34;
 const VIDEO_H = 64;
 const AUDIO_H = 52;
 const MAX_TRACK_SCALE = 2;
-/** The ruler and one track of each kind at their usual size, in pixels. */
-export const TIMELINE_BASE_HEIGHT = RULER_H + VIDEO_H + AUDIO_H;
-/** At its usual height, the timeline shows up to two tracks of each kind; more scroll. */
+/** At its usual height, the timeline has room for two tracks of each kind; more scroll. */
 const USUAL_TRACKS_H = 2 * (VIDEO_H + AUDIO_H);
+/** The ruler and room for two tracks of each kind at their usual size, in pixels: the timeline's usual height. */
+export const TIMELINE_BASE_HEIGHT = RULER_H + USUAL_TRACKS_H;
+/**
+ * At its usual height, the tracks area leaves at least this much of the window (rem) for everything
+ * else: the header, the side panel and preview, and the timeline's buttons. So on the app's first
+ * window size (1280 × 860) it's as it was, room for one track of each kind and a little more, and
+ * on a taller window (a maximized one on a 1080p screen) it has room for two of each.
+ */
+export const USUAL_ROOM_ABOVE_REM = 41;
+/** The room for tracks (pixels) at the usual height, in this window (see USUAL_ROOM_ABOVE_REM). */
+function usualTracksRoom(): number {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  return Math.min(USUAL_TRACKS_H, Math.max(VIDEO_H + AUDIO_H, window.innerHeight - USUAL_ROOM_ABOVE_REM * rem - RULER_H));
+}
+
+/** The least it shrinks to on a small window: the ruler and one track of each kind. */
+export const TIMELINE_SMALLEST_HEIGHT = RULER_H + VIDEO_H + AUDIO_H;
 
 /**
  * Track heights for a scroll area `height` pixels tall: their usual size, up to twice that, as
  * far as the tracks fill it.
  */
 function trackSizes(height: number, p: Project): { video: number; audio: number; scale: number } {
-  const base = tracksOf(p, 'video').length * VIDEO_H + tracksOf(p, 'audio').length * AUDIO_H;
+  // The tracks grow only once there's more room than at the usual height (room for two of each
+  // kind, or less on a small window), so taller than usual always means taller tracks.
+  const base = Math.max(usualTracksRoom(), tracksOf(p, 'video').length * VIDEO_H + tracksOf(p, 'audio').length * AUDIO_H);
   const room = (height - RULER_H) / Math.max(1, base);
   const scale = Math.min(MAX_TRACK_SCALE, Math.max(1, Number.isFinite(room) ? room : 1));
   return { video: Math.floor(VIDEO_H * scale), audio: Math.floor(AUDIO_H * scale), scale };
@@ -2251,6 +2502,190 @@ function TrackMenuPopup({
           </button>
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * A crossfade on a track (stop 2d): the overlap of two clips, drawn over them with a cross from
+ * corner to corner (one clip going, the other coming). Tab reaches it; Left and Right change its
+ * length, Delete removes it, and the Menu key or a right-click opens its menu. Dragging either end
+ * makes it longer or shorter.
+ */
+function CrossfadeBox({
+  x,
+  kind,
+  zoom,
+  label,
+  length,
+  locked,
+  dragging,
+  onPointerDown,
+  onKeyDown,
+  onMenu,
+}: {
+  x: Crossfade;
+  kind: TrackKind;
+  zoom: number;
+  label: string;
+  length: string;
+  locked: boolean;
+  dragging: boolean;
+  onPointerDown: (e: React.PointerEvent) => void;
+  onKeyDown: (e: React.KeyboardEvent) => void;
+  onMenu: (x: number, y: number) => void;
+}) {
+  const width = Math.max(4, x.frames * zoom);
+  return (
+    <div
+      className="pp-xfade"
+      data-kind={kind}
+      data-testid="crossfade"
+      data-later={x.later.id}
+      data-earlier={x.earlier.id}
+      data-start={x.start}
+      data-frames={x.frames}
+      data-transition={kind === 'video' ? (x.later.transition?.kind ?? 'dissolve') : undefined}
+      data-dir={kind === 'video' ? (x.later.transition?.dir ?? 'left') : undefined}
+      data-curve={kind === 'audio' ? (x.later.transition?.curve ?? 'equal') : undefined}
+      data-dragging={dragging ? 'true' : undefined}
+      tabIndex={locked ? -1 : 0}
+      role="button"
+      aria-label={`Crossfade: ${label}, ${length}. Left and Right arrows change its length; Delete removes it; the Menu key for more.`}
+      title={`${label}, ${length}. Drag either end to change its length. Right-click for the transition.`}
+      style={{ left: x.start * zoom, width }}
+      onPointerDown={onPointerDown}
+      onKeyDown={onKeyDown}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onMenu(e.clientX, e.clientY);
+      }}
+    >
+      <svg className="pp-xfade-cross" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 0 L100 100 M0 100 L100 0" vectorEffect="non-scaling-stroke" />
+      </svg>
+      {width > 90 && <span className="pp-xfade-label">{label}</span>}
+    </div>
+  );
+}
+
+/** A crossfade's menu: the transition and its direction (pictures) or the shape (sound), its length, and removing it. */
+function CrossfadeMenuPopup({
+  clip,
+  kind,
+  x,
+  y,
+  frames,
+  fps,
+  onClose,
+  onChange,
+  onLength,
+  onRemove,
+}: {
+  clip: Clip;
+  kind: TrackKind;
+  x: number;
+  y: number;
+  frames: number;
+  fps: number;
+  onClose: () => void;
+  onChange: (change: { kind?: TransitionKind; dir?: Direction; curve?: SoundCurve }) => void;
+  onLength: (frames: number) => void;
+  onRemove: () => void;
+}) {
+  const menu = usePopupMenu(x, y, onClose);
+  const act = (f: () => void) => () => {
+    f();
+    onClose();
+  };
+  const now = transitionOf(clip);
+  const second = Math.round(fps);
+  return (
+    <div
+      ref={menu.ref}
+      className="pp-menu"
+      role="menu"
+      aria-label="Crossfade"
+      data-testid="crossfade-menu"
+      style={menu.style}
+      onKeyDown={menu.onKeyDown}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {kind === 'video' ? (
+        <>
+          <div role="group" aria-label="Transition">
+            <div className="pp-menu-heading">Transition</div>
+            {TRANSITIONS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={now.kind === t.id}
+                className="pp-menu-item"
+                data-testid={`xfade-${t.id}`}
+                title={t.help}
+                onClick={act(() => onChange({ kind: t.id }))}
+              >
+                {t.label} <span className="pp-menu-help">{t.help}</span>
+              </button>
+            ))}
+          </div>
+          {hasDirection(now.kind) && (
+            <div role="group" aria-label="Which way">
+              <div className="pp-menu-heading">Which way</div>
+              {DIRECTIONS.map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={now.dir === d.id}
+                  className="pp-menu-item"
+                  data-testid={`xfade-dir-${d.id}`}
+                  onClick={act(() => onChange({ dir: d.id }))}
+                >
+                  {d.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      ) : (
+        <div role="group" aria-label="Sound crossfade">
+          <div className="pp-menu-heading">Sound crossfade</div>
+          {SOUND_CURVES.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={now.curve === s.id}
+              className="pp-menu-item"
+              data-testid={`xfade-curve-${s.id}`}
+              title={s.help}
+              onClick={act(() => onChange({ curve: s.id }))}
+            >
+              {s.label} <span className="pp-menu-help">{s.help}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="pp-menu-sep" />
+      <div role="group" aria-label="Length">
+        <div className="pp-menu-heading">Length: {lengthText(frames, fps)}</div>
+        {[
+          { label: 'Half a second', n: Math.max(1, Math.round(fps / 2)) },
+          { label: 'One second', n: second },
+          { label: 'Two seconds', n: second * 2 },
+        ].map((l) => (
+          <button key={l.label} type="button" role="menuitemradio" aria-checked={frames === l.n} className="pp-menu-item" data-testid={`xfade-length-${l.n}`} onClick={act(() => onLength(l.n))}>
+            {l.label}
+          </button>
+        ))}
+      </div>
+      <div className="pp-menu-sep" />
+      <button type="button" role="menuitem" className="pp-menu-item" data-testid="xfade-remove" onClick={act(onRemove)}>
+        Remove the crossfade (Delete)
+      </button>
     </div>
   );
 }

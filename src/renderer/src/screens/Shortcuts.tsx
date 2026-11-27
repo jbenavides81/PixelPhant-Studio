@@ -82,6 +82,17 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
     ],
   },
   {
+    group: 'Crossfades and transitions',
+    keys: [
+      ['Ctrl while dragging a clip onto another', 'Overlap them: a crossfade. Without Ctrl, a drop never covers anything'],
+      ['Drag from the Transitions tab onto a cut', 'Dissolve, Dip to black or white, Wipe or Push: the clips after the cut move back to overlap by one second. Onto a crossfade, it changes that one'],
+      ['Ctrl+T', 'A one-second Dissolve at the cut nearest the playhead (or the crossfade under the playhead becomes one)'],
+      ['Tab to a crossfade, then Left or Right arrow', 'Make it a frame shorter or longer (with Shift, 10). Delete removes it'],
+      ['Drag either end of a crossfade', 'Make it shorter or longer (the clips after it move along)'],
+      ['Right-click a crossfade, or Menu key on it', 'Its transition, which way a Wipe or Push goes, the sound crossfade’s shape, its length, or remove it'],
+    ],
+  },
+  {
     group: 'Project',
     keys: [
       ['Ctrl+Z', 'Undo'],
