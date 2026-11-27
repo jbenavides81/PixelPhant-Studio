@@ -477,6 +477,8 @@ export function App() {
             onPreviewVolume={(c) => void changeSettings(c)}
             timelineHeight={settings.timelineHeight}
             onTimelineHeight={(h) => void changeSettings({ timelineHeight: h })}
+            envelopeHintSeen={settings.envelopeHintSeen}
+            onEnvelopeHintSeen={() => void changeSettings({ envelopeHintSeen: true })}
             importRequests={importRequests}
             exportRequests={exportRequests}
             exportSoftware={info.exportSoftware}

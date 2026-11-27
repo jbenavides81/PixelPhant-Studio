@@ -796,7 +796,7 @@ export class TimelinePlayer {
             this.audioNodes.push(node);
             node.onended = () => {
               this.audioNodes = this.audioNodes.filter((n) => n !== node);
-              level.disconnect();
+              mix.release(level);
             };
           }
           while (gen === this.generation && tl - fromT - (ctx.currentTime - startAt) > 1) await new Promise((r) => setTimeout(r, 100));

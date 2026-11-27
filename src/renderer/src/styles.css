@@ -596,7 +596,9 @@ summary { cursor: pointer; }
   min-height: 0;
 }
 .pp-tl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; padding: 0.35rem 0.75rem; border-bottom: 1px solid var(--pp-border); }
-.pp-tl-sep { width: 1px; align-self: stretch; margin: 0 0.35rem; background: var(--pp-border); }
+.pp-tl-sep { width: 1px; align-self: stretch; margin: 0 0.25rem; background: var(--pp-border); }
+/* A little tighter than elsewhere, so the timeline's buttons fit on one row in a normal window. */
+.pp-tl-bar > .pp-button { padding: 0.35rem 0.6rem; gap: 0.35rem; }
 .pp-tl-grow { flex: 1; }
 .pp-tl-body { flex: 1; display: flex; min-width: 0; min-height: 0; }
 .pp-tl-heads { flex: none; display: flex; flex-direction: column; width: 10rem; min-height: 0; overflow: hidden; border-right: 1px solid var(--pp-border); }
@@ -687,6 +689,28 @@ input[type='text'].pp-tl-rename { min-height: 1.6rem; width: 100%; min-width: 0;
 .pp-fade-shade polygon { fill: var(--pp-bg); opacity: 0.7; }
 .pp-fade-shade polyline { fill: none; stroke: var(--pp-text); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 .pp-clip-value { position: absolute; right: 0.35rem; bottom: 2px; padding: 0 0.3rem; border-radius: 3px; background: var(--pp-bg); font-variant-numeric: tabular-nums; z-index: 4; pointer-events: none; }
+/* Envelopes (stop 2c): a line across the clip, with points to drag. */
+.pp-env { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.pp-env-line { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+.pp-env-line polyline { fill: none; stroke: var(--pp-focus); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.pp-env-line polyline[data-empty='true'] { stroke-dasharray: 4 4; stroke: var(--pp-muted); }
+.pp-env-point { position: absolute; width: 10px; height: 10px; box-sizing: border-box; border: 2px solid var(--pp-focus); border-radius: 50%; background: var(--pp-bg); cursor: move; pointer-events: auto; }
+.pp-env-point[data-selected='true'] { background: var(--pp-focus); }
+.pp-env-point:focus-visible { outline: 3px solid var(--pp-focus); outline-offset: 2px; }
+.pp-env-hint { position: absolute; right: 0.5rem; bottom: 2px; pointer-events: none; white-space: nowrap; }
+.pp-tl-envelope { display: inline-flex; align-items: center; gap: 0.2rem; cursor: default; }
+/* The envelope choice stands out while an envelope is showing. */
+.pp-tl-envelope select[data-showing='true'] { border-color: var(--pp-focus); outline: 1px solid var(--pp-focus); }
+/* The mark on a clip with an envelope that isn't showing: click it to show it. */
+.pp-clip-envmark { position: absolute; left: 3px; bottom: 2px; z-index: 4; display: inline-flex; padding: 1px; border: 1px solid var(--pp-focus); border-radius: 3px; background: var(--pp-bg); color: var(--pp-focus); cursor: pointer; }
+.pp-clip-envmark:hover { background: var(--pp-focus); color: var(--pp-bg); }
+/* The first-time note on envelopes: over the timeline's top right, so nothing moves. */
+.pp-timeline-area { position: relative; }
+.pp-env-note { position: absolute; right: 1rem; top: 3.2rem; z-index: 20; display: flex; align-items: center; gap: 0.5rem; max-width: min(36rem, calc(100% - 2rem)); padding: 0.45rem 0.4rem 0.45rem 0.7rem; border: 2px solid var(--pp-focus); border-radius: 6px; background: var(--pp-surface); color: var(--pp-text); }
+.pp-menu-note { padding: 0.15rem 0.6rem 0.3rem; }
+.pp-menu-help { color: var(--pp-muted); margin-left: 0.4rem; }
+.pp-menu-item:hover:not(:disabled) .pp-menu-help, .pp-menu-item:focus-visible .pp-menu-help { color: inherit; }
+.pp-tl-envelope select { min-height: 2rem; padding: 0.1rem 0.3rem; }
 /* The clip menu */
 .pp-menu { position: fixed; z-index: 50; min-width: 15rem; padding: 0.3rem; border: 1px solid var(--pp-border-strong); border-radius: 6px; background: var(--pp-surface); color: var(--pp-text); }
 .pp-menu-heading { padding: 0.3rem 0.6rem 0.15rem; color: var(--pp-muted); font-weight: 600; }
@@ -710,3 +734,13 @@ input[type='text'].pp-tl-rename { min-height: 1.6rem; width: 100%; min-width: 0;
 .pp-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0; }
 .pp-facts dt { color: var(--pp-muted); }
 .pp-facts dd { margin: 0; }
+
+/* Opacity, volume and pan over time (docs/Plan_EnvelopeCurves.md), in the Clip tab and the Mixer. */
+.pp-env-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 0.75rem; margin: 0.5rem 0; }
+.pp-env-row-text { display: flex; flex-direction: column; gap: 0.1rem; min-width: 12rem; flex: 1; }
+.pp-env-row .pp-button { display: inline-flex; align-items: center; gap: 0.35rem; }
+.pp-mixer-clip { margin-top: 0.75rem; }
+.pp-mixer-clip h3 { margin: 0 0 0.25rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The note does not get in the way of the clips under it; only its close button takes clicks. */
+.pp-env-note { pointer-events: none; }
+.pp-env-note button { pointer-events: auto; }

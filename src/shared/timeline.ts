@@ -22,6 +22,7 @@
 // still move along when room is made or a gap is closed, so nothing drifts out of sync.
 import { MAX_TRACKS, type Project } from './project';
 import { ensureTrack, trackAt, trackNumber, tracksOf } from './tracks';
+import { splitEnvelopes, withRefit } from './envelopes';
 
 export type Clip = Project['tracks'][number]['clips'][number];
 export type Track = Project['tracks'][number];
@@ -382,10 +383,11 @@ export function trimClip(p: Project, id: string, edge: Edge, frame: number, opti
 }
 
 function moveEdge(p: Project, c: Clip, edge: Edge, delta: number): Clip {
-  if (edge === 'end') return fitFades({ ...c, out: c.out + delta });
+  // Envelope points keep their places on the timeline, cut to the clip's new length.
+  if (edge === 'end') return withRefit(fitFades({ ...c, out: c.out + delta }), 0, clipLength(c) + delta);
   const still = mediaOf(p, c)?.kind === 'image';
   // A picture has no "first frame": stretching its start just makes it longer.
-  return fitFades(still ? { ...c, at: c.at + delta, out: c.out - delta } : { ...c, at: c.at + delta, in: c.in + delta });
+  return withRefit(fitFades(still ? { ...c, at: c.at + delta, out: c.out - delta } : { ...c, at: c.at + delta, in: c.in + delta }), delta, clipLength(c) - delta);
 }
 
 // ---- rolling the cut between two clips ----
@@ -448,17 +450,19 @@ export function splitClips(p: Project, ids: Iterable<string> | null, frame: numb
     const right = second.get(c.id);
     if (!right) return c;
     const cut = c.in + (frame - c.at);
-    const { fadeIn, fadeOut, linkedTo: _, ...shared } = c;
+    // Each piece gets its part of the envelopes, keeping the line's shape at the cut.
+    const [leftEnv, rightEnv] = splitEnvelopes(c.envelopes, frame - c.at, clipLength(c));
+    const { fadeIn, fadeOut, linkedTo: _, envelopes: ____, ...shared } = c;
     // The pieces stay linked where both clips are split. Where only this one is (the frame is
     // where its partner has run out, at a J-cut or L-cut), the piece over its partner keeps it.
     const linked = c.linkedTo ? findClip(p, c.linkedTo)?.clip : undefined;
     const partnerSplit = linked ? second.get(linked.id) : undefined;
     const rightKeeps = !!linked && !partnerSplit && linked.at >= frame;
     const rightLink = partnerSplit ?? (rightKeeps ? linked!.id : undefined);
-    added.push({ trackId: track.id, clip: fitFades({ ...shared, id: right, in: cut, out: c.out, at: frame, ...(rightLink ? { linkedTo: rightLink } : {}), ...(fadeOut ? { fadeOut } : {}) }) });
-    const { fadeOut: __, linkedTo: ___, ...left } = c;
+    added.push({ trackId: track.id, clip: fitFades({ ...shared, id: right, in: cut, out: c.out, at: frame, ...(rightLink ? { linkedTo: rightLink } : {}), ...(fadeOut ? { fadeOut } : {}), ...(rightEnv ? { envelopes: rightEnv } : {}) }) });
+    const { fadeOut: __, linkedTo: ___, envelopes: _____, ...left } = c;
     const leftLink = linked && !rightKeeps ? linked.id : undefined;
-    return fitFades({ ...left, out: cut, ...(leftLink ? { linkedTo: leftLink } : {}), ...(fadeIn ? { fadeIn } : {}) });
+    return fitFades({ ...left, out: cut, ...(leftLink ? { linkedTo: leftLink } : {}), ...(fadeIn ? { fadeIn } : {}), ...(leftEnv ? { envelopes: leftEnv } : {}) });
   });
   // A partner that wasn't split now points at the piece that kept it.
   for (const c of targets) {

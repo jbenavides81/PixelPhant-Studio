@@ -27,6 +27,8 @@ export interface Settings {
   previewMuted: boolean;
   /** The timeline's height in pixels, set with the bar above it. 0: its usual height. */
   timelineHeight: number;
+  /** True once the first-time note on adding envelope points has been seen. */
+  envelopeHintSeen: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -42,6 +44,7 @@ export const DEFAULT_SETTINGS: Settings = {
   previewVolume: 100,
   previewMuted: false,
   timelineHeight: 0,
+  envelopeHintSeen: false,
 };
 
 const THEME_IDS = [...PRESETS.map((p) => p.id), 'system'] as unknown as [ThemeId, ...ThemeId[]];
@@ -59,6 +62,7 @@ const FIELDS = {
   previewVolume: z.number().int().min(0).max(100),
   previewMuted: z.boolean(),
   timelineHeight: z.number().int().min(0).max(MAX_TIMELINE_HEIGHT),
+  envelopeHintSeen: z.boolean(),
 } as const;
 
 type Field = keyof typeof FIELDS;
@@ -105,7 +109,7 @@ export function removeRecent(list: readonly string[], path: string): string[] {
 }
 
 export type SettingsChange = Partial<
-  Pick<Settings, 'theme' | 'textSize' | 'rememberRecent' | 'autosaveMinutes' | 'cacheLimitGb' | 'previewVolume' | 'previewMuted' | 'timelineHeight'>
+  Pick<Settings, 'theme' | 'textSize' | 'rememberRecent' | 'autosaveMinutes' | 'cacheLimitGb' | 'previewVolume' | 'previewMuted' | 'timelineHeight' | 'envelopeHintSeen'>
 >;
 
 /** How loud the preview is, as a gain. The slider follows a square curve, so it feels even to the ear. */
@@ -117,7 +121,7 @@ export function previewGain(volume: number, muted: boolean): number {
 
 /** Applies a change from the Settings screen or the preview's volume. Turning recent projects off also clears the list, and the Explorer tab's last folder. */
 export function applyChange(current: Settings, change: SettingsChange): Settings {
-  const allowed = ['theme', 'textSize', 'rememberRecent', 'autosaveMinutes', 'cacheLimitGb', 'previewVolume', 'previewMuted', 'timelineHeight'] as const;
+  const allowed = ['theme', 'textSize', 'rememberRecent', 'autosaveMinutes', 'cacheLimitGb', 'previewVolume', 'previewMuted', 'timelineHeight', 'envelopeHintSeen'] as const;
   const picked = Object.fromEntries(allowed.filter((k) => change[k] !== undefined).map((k) => [k, change[k]]));
   return validateSettings({ ...current, ...picked }).settings;
 }

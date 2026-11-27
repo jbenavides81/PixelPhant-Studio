@@ -13,6 +13,7 @@ import {
   serializeProject,
   type Project,
 } from '../../src/shared/project';
+import { PROJECT_VERSION as CURRENT_VERSION } from '../../src/shared/project';
 
 /** A project with one clip on each track, linked, as stop 1c will make. */
 function sample(): Project {
@@ -82,7 +83,7 @@ describe('the project format', () => {
   });
 
   it('a project from a newer version says to install the newer version', () => {
-    const r = bad((p) => (p.version = 5));
+    const r = bad((p) => (p.version = CURRENT_VERSION + 1));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.problem).toMatch(/newer version/);
   });

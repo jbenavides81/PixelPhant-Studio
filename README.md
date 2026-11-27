@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 1.3.0:** the cut editor, now with several tracks and picture layers. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place pictures anywhere in the frame, set levels, pan and fades, and export an MP4. Phase 2 adds picture layers, transitions, titles and more, one step at a time; see [docs/Plan_Phase2.md](docs/Plan_Phase2.md) and [docs/Roadmap.md](docs/Roadmap.md).
+**Version 1.4.0:** the cut editor, now with several tracks and picture layers. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place pictures anywhere in the frame, set levels, pan and fades, and export an MP4. Phase 2 adds picture layers, transitions, titles and more, one step at a time; see [docs/Plan_Phase2.md](docs/Plan_Phase2.md) and [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -72,6 +72,17 @@ An open-source, offline video editor for Windows. A BC6 app.
   - chooses a fade's shape: smooth, linear, fast or slow;
   - can **Normalize** a clip, so its loudest point is at −1 dB.
 
+### Envelopes
+
+- **Envelopes** are lines across a clip with points, so a value changes over time: **volume** and **pan** on sound clips, **opacity** on video and picture clips. They work on top of the clip's level, opacity and fades.
+- Choose which to show with the envelope choice above the timeline, next to Snapping (No envelopes, Volume, Pan, Opacity), or press **E** to go through them. You can also right-click a clip and choose **Show the … envelope**, or use the **Opacity over time** row in the Clip tab and the **Volume** and **Pan over time** rows in the Mixer.
+- A clip with an envelope that isn't showing has a small **envelope mark** in its bottom corner. Click it to show that envelope.
+- **Double-click** a clip to add a point on the line; **drag** a point to change it (its value shows while you drag). Click a point and **Delete** removes it.
+- **Keyboard:** Tab to a point, then Up and Down change its value and Left and Right move it a frame (Shift: 10 times). **Insert** adds a point at the playhead on the selected clip.
+- **Curves:** each section between two points has a shape: **Straight** (the default), **Smooth**, **Fast**, **Slow** or **Hold** (stays level, then jumps at the next point). Right-click the line or a point to choose one, or select a point and press **C**.
+- Points stay with their clips: moving, trimming and splitting keep the line's shape. A cut through a curved section keeps the value exact, and both halves keep the shape. The clip menu removes a whole envelope.
+- The preview and the export use the same envelopes: volume and pan are smooth to the sample, and opacity is exact to the frame.
+
 ### Picture and sound apart
 
 - A fade handle changes only the clip you grab. Hold **Alt** to change both the picture and its sound.
@@ -129,7 +140,7 @@ Other graphics cards, and PCs without one, work too.
 
 ## Installing
 
-1. Run `PixelPhant-Studio-Setup-1.3.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+1. Run `PixelPhant-Studio-Setup-1.4.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
 2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
 3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
 4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.
@@ -169,8 +180,8 @@ PixelPhantΩ Studio is an Electron app (React and TypeScript).
 
 - **Video** is decoded and encoded by WebCodecs, which is built into Electron and uses your graphics card where it can. [Mediabunny](https://github.com/Vanilagy/mediabunny) reads and writes the video files.
 - **No FFmpeg.** There's no separate FFmpeg program; the reasons and the measurements are in [docs/Phase0_Plan.md](docs/Phase0_Plan.md).
-- **Projects** are readable JSON, format version 4 (older projects still open; a project saved by a newer version says so plainly in an older one). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
-- **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, and levels, pan and fades in `src/shared/mix.ts`. Each is tested on its own, along with its undo.
+- **Projects** are readable JSON, format version 5 (older projects still open; a project saved by a newer version says so plainly in an older one). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
+- **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, levels, pan and fades in `src/shared/mix.ts`, and envelopes in `src/shared/envelopes.ts`. Each is tested on its own, along with its undo.
 - **Sound** is mixed by Chromium's built-in sound engine (the Web Audio API): each clip's level and fades, then its track's fader and pan, then the master. Every sound track plays at once.
 - **Pictures** from every video track that isn't hidden are decoded at once and drawn from Video 1 up (`src/renderer/src/media/draw.ts`), by the same code in the preview and the export, each with its position, size, crop, opacity and blend mode (`src/shared/layers.ts`). Blend modes are the canvas's own, drawn on the graphics card.
 - **The export** uses the same mixing code, rendered offline, and draws each picture with the same code as the preview. WebCodecs encodes the video, and Mediabunny writes the MP4 in pieces that the app saves to disk.

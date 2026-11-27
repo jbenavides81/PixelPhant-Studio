@@ -12,6 +12,7 @@ import { allClips, clipEnd, deleteClips, findClip, insertMedia, timelineEnd } fr
 import type { Update } from '../App';
 import type { TimelineState } from '../media/timelinePlayer';
 import { Mixer } from './Mixer';
+import type { EnvelopeKind } from '../../../shared/envelopes';
 import { ClipPanel, pictureOf } from './ClipPanel';
 import { trackName } from '../../../shared/tracks';
 import { Preview, type PreviewHandle, type PreviewMode, type PreviewSource, type Transport } from './Preview';
@@ -41,6 +42,8 @@ export function Editor({
   onPreviewVolume,
   timelineHeight,
   onTimelineHeight,
+  envelopeHintSeen,
+  onEnvelopeHintSeen,
   importRequests,
   exportRequests,
   exportSoftware,
@@ -66,6 +69,9 @@ export function Editor({
   /** The timeline's height from the settings (0: its usual height). */
   timelineHeight: number;
   onTimelineHeight: (height: number) => void;
+  /** Whether the first-time note on envelope points has been seen (a setting), and saying it has. */
+  envelopeHintSeen: boolean;
+  onEnvelopeHintSeen: () => void;
   /** Bumped by File > Import media. */
   importRequests: number;
   /** Bumped by File > Export. */
@@ -92,6 +98,8 @@ export function Editor({
   const [selectedClips, setSelectedClips] = useState<string[]>([]);
   // A track chosen from its menu (Opacity and blend mode), shown in the Clip tab.
   const [layerTrack, setLayerTrack] = useState<string | null>(null);
+  // Which envelope the timeline's clips show (stop 2c); the Clip tab and the Mixer can show one too.
+  const [envelope, setEnvelope] = useState<EnvelopeKind | null>(null);
   const picture = useMemo(() => pictureOf(project, selectedClips), [project, selectedClips]);
   // The clip the Position and crop view shows (docs/Plan_PanCrop.md), while it's open.
   const [panCrop, setPanCrop] = useState<string | null>(null);
@@ -440,10 +448,10 @@ export function Editor({
             <ExplorerPanel startFolder={explorerFolder} inProject={(p) => !!findByPath(project, p)} onPreview={showExplorerEntry} onAdd={(p) => void addPaths(p)} />
           </ExplorerTab>
           <div role="tabpanel" id="panel-mixer" aria-labelledby="tab-mixer" hidden={tab !== 'mixer'} className="pp-tabpanel">
-            <Mixer project={project} update={update} handle={handle} visible={visible && tab === 'mixer'} />
+            <Mixer project={project} update={update} handle={handle} visible={visible && tab === 'mixer'} selected={selectedClips} envelope={envelope} onEnvelope={setEnvelope} />
           </div>
           <div role="tabpanel" id="panel-clip" aria-labelledby="tab-clip" hidden={tab !== 'clip'} className="pp-tabpanel">
-            <ClipPanel project={project} update={update} selected={selectedClips} trackId={layerTrack} onPanCrop={openPanCrop} showing={mode === 'pancrop' ? panCrop : null} />
+            <ClipPanel project={project} update={update} selected={selectedClips} trackId={layerTrack} onPanCrop={openPanCrop} showing={mode === 'pancrop' ? panCrop : null} envelope={envelope} onEnvelope={setEnvelope} />
           </div>
         </section>
 
@@ -490,6 +498,10 @@ export function Editor({
           if (ids.length) setLayerTrack(null);
         }}
         onPanCrop={openPanCrop}
+        envelope={envelope}
+        onEnvelope={setEnvelope}
+        envelopeHintSeen={envelopeHintSeen}
+        onEnvelopeHintSeen={onEnvelopeHintSeen}
         onTrackLayer={(id) => {
           setLayerTrack(id);
           setTab('clip');

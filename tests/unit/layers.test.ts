@@ -146,16 +146,16 @@ describe('how solid a layer is, and blend modes', () => {
   });
 });
 
-describe('project format 4', () => {
-  it('a version 3 project opens unchanged, and is saved as version 4', () => {
+describe('project format 4 (and later)', () => {
+  it('a version 3 project opens unchanged, and is saved as the current version', () => {
     const v3 = JSON.parse(serializeProject(base().p)) as Record<string, unknown>;
     v3.version = 3;
     const r = parseProject(JSON.stringify(v3));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(PROJECT_VERSION).toBe(4);
+    expect(PROJECT_VERSION).toBeGreaterThanOrEqual(4);
     expect(r.project.tracks).toEqual(v3.tracks);
-    expect(JSON.parse(serializeProject(r.project)).version).toBe(4);
+    expect(JSON.parse(serializeProject(r.project)).version).toBe(PROJECT_VERSION);
   });
 
   it('picture settings and track opacity and blend are saved and read back exactly', () => {

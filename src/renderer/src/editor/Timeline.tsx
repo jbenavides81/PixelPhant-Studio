@@ -39,6 +39,24 @@ import {
 import { addTrack, isLocked, moveTrack, removeTrack, renameTrack, setTrackOptions, trackName, trackNumber, tracksOf, TRACK_NAME_MAX } from '../../../shared/tracks';
 import { MAX_TRACKS } from '../../../shared/project';
 import {
+  addPoint,
+  clearEnvelope,
+  ENVELOPES,
+  envelopeKinds,
+  envelopeText,
+  envelopeValue,
+  movePoint,
+  nextShape,
+  pointShape,
+  removePoint,
+  sectionAt,
+  sectionCurve,
+  SECTION_SHAPES,
+  setSectionShape,
+  type EnvelopeKind,
+  type SectionShape,
+} from '../../../shared/envelopes';
+import {
   setTrackMix,
   dbText,
   FADE_SHAPES,
@@ -112,6 +130,7 @@ type Drag =
   | { kind: 'box'; x0: number; y0: number; x1: number; y1: number; additive: boolean; active: boolean }
   | { kind: 'scrub' }
   | { kind: 'gain'; id: string; startY: number; height: number; from: number; db: number; result: Project }
+  | { kind: 'point'; id: string; env: EnvelopeKind; index: number; startX: number; startY: number; top: number; height: number; f0: number; result: Project; value: number }
   | { kind: 'fade'; id: string; end: FadeEnd; startX: number; from: number; frames: number; result: Project; both: boolean };
 
 type TrimMode = 'both' | 'only' | 'roll';
@@ -121,6 +140,8 @@ interface ClipMenu {
   id: string;
   x: number;
   y: number;
+  /** Opened on an envelope's line or point: the section's shape menu instead (index: the point the section starts at). */
+  section?: { env: EnvelopeKind; index: number; point: boolean };
 }
 
 /** The track menu (right-click, or the Menu key on a track's header). */
@@ -159,6 +180,10 @@ export function Timeline({
   onSelection,
   onTrackLayer,
   onPanCrop,
+  envelope,
+  onEnvelope,
+  envelopeHintSeen = true,
+  onEnvelopeHintSeen,
   grow = false,
 }: {
   visible: boolean;
@@ -186,9 +211,18 @@ export function Timeline({
   onPanCrop?: (clipId: string) => void;
   /** True when the timeline has been made taller: the tracks grow to fill it. */
   grow?: boolean;
+  /** Which envelope the clips show (stop 2c): kept by the editor, so the side panel can show one too. */
+  envelope: EnvelopeKind | null;
+  onEnvelope: (env: EnvelopeKind | null) => void;
+  /** Whether the first-time note on adding envelope points has been seen, and saying it has. */
+  envelopeHintSeen?: boolean;
+  onEnvelopeHintSeen?: () => void;
 }) {
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
   const [snapping, setSnapping] = useState(true);
+  // The selected envelope point (stop 2c). Changing which envelope shows lets go of it.
+  const [point, setPoint] = useState<{ id: string; env: EnvelopeKind; index: number } | null>(null);
+  useEffect(() => setPoint(null), [envelope]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [drag, setDrag] = useState<Drag | null>(null);
   const [drop, setDrop] = useState<DropMark | null>(null);
@@ -523,6 +557,129 @@ export function Timeline({
     return [...s].sort((a, b) => a - b);
   }, [project]);
 
+  // ---- envelopes (stop 2c) ----
+
+  const ENVELOPE_ORDER: (EnvelopeKind | null)[] = [null, 'volume', 'pan', 'opacity'];
+
+  /** Shows an envelope on the clips (or none), saying so. */
+  const showEnvelope = useCallback(
+    (next: EnvelopeKind | null) => {
+      onActivate();
+      setPoint(null);
+      onEnvelope(next);
+      onMessage(next ? `Showing ${ENVELOPES[next].label.toLowerCase()} envelopes.` : 'Envelopes hidden.');
+    },
+    [onActivate, onEnvelope, onMessage],
+  );
+
+  /** E: Off, Volume, Pan, Opacity, and round again. */
+  const cycleEnvelope = () => showEnvelope(ENVELOPE_ORDER[(ENVELOPE_ORDER.indexOf(envelope) + 1) % ENVELOPE_ORDER.length]);
+
+  /** A point was added: the first-time note has done its job. */
+  const hintDone = () => {
+    if (!envelopeHintSeen) onEnvelopeHintSeen?.();
+  };
+
+  /** C: the next shape for the section that starts at the selected point. */
+  const cycleSectionShape = () => {
+    if (!point) return;
+    const pts = findClip(project, point.id)?.clip.envelopes?.[point.env];
+    if (!pts?.[point.index]) return;
+    if (point.index >= pts.length - 1) return onMessage('The last point has no section after it. Select an earlier point to change the shape of the section after it.');
+    changeSectionShape(point.id, point.env, point.index, nextShape(pointShape(pts, point.index)));
+  };
+
+  const changeSectionShape = (id: string, env: EnvelopeKind, index: number, shape: SectionShape) => {
+    const next = setSectionShape(project, id, env, index, shape);
+    if (next === project) return;
+    edit(() => next);
+    onMessage(`The section after point ${index + 1} is now ${SECTION_SHAPES.find((x) => x.id === shape)!.label}: ${SECTION_SHAPES.find((x) => x.id === shape)!.help}.`);
+  };
+
+  /** Insert, with envelopes showing: a point at the playhead on the selected clip, where the line already is. */
+  const addPointAtPlayhead = useCallback(() => {
+    if (!envelope) return;
+    const target = [...live].map((id) => findClip(project, id)).find((x) => x && x.track.kind === ENVELOPES[envelope].on && x.clip.at <= playhead && playhead <= clipEnd(x.clip));
+    if (!target) return onMessage(`Select a ${ENVELOPES[envelope].on === 'audio' ? 'sound' : 'video or picture'} clip under the playhead first, then press Insert to add a ${ENVELOPES[envelope].label.toLowerCase()} point.`);
+    const r = addPoint(project, target.clip.id, envelope, playhead - target.clip.at);
+    if (r.index < 0 || r.project === project) return;
+    edit(() => r.project);
+    setPoint({ id: target.clip.id, env: envelope, index: r.index });
+    hintDone();
+  }, [envelope, live, project, playhead, edit, onMessage, hintDone]);
+
+  const deletePoint = useCallback(() => {
+    if (!point) return;
+    const next = removePoint(project, point.id, point.env, point.index);
+    setPoint(null);
+    if (next !== project) edit(() => next);
+  }, [point, project, edit]);
+
+  /** The shape menu for the section that starts at point `index` (from the point itself, or the line). */
+  const openSectionMenu = (c: Clip, env: EnvelopeKind, index: number, isPoint: boolean, x: number, y: number) => {
+    onActivate();
+    if (!shownSelection.has(c.id)) setSelected(new Set([c.id]));
+    if (isPoint) setPoint({ id: c.id, env, index });
+    setMenu({ id: c.id, x, y, section: { env, index, point: isPoint } });
+  };
+
+  /** Pressing on a point: select it, and drag it. */
+  const onPointDown = (e: React.PointerEvent, c: Clip, env: EnvelopeKind, index: number) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    onActivate();
+    const lineBox = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
+    content.current!.setPointerCapture(e.pointerId);
+    (e.currentTarget as HTMLElement).focus();
+    setPoint({ id: c.id, env, index });
+    const p = c.envelopes![env]![index];
+    setDrag({ kind: 'point', id: c.id, env, index, startX: e.clientX, startY: e.clientY, top: lineBox.top, height: lineBox.height, f0: p.f, result: project, value: p.v });
+  };
+
+  /**
+   * A double-click on a clip with its envelope showing: a new point there, on the line. (Heard here,
+   * on the timeline: the drag the first press starts holds the pointer, so the clip doesn't hear it.)
+   */
+  const onEnvelopeDouble = (e: React.MouseEvent) => {
+    if (!envelope) return;
+    const el = document.elementsFromPoint(e.clientX, e.clientY).find((x) => x instanceof HTMLElement && x.dataset.testid === 'clip') as HTMLElement | undefined;
+    const found = el?.dataset.id ? findClip(project, el.dataset.id) : undefined;
+    if (!el || !found || found.track.kind !== ENVELOPES[envelope].on || found.track.lock) return;
+    const box = el.getBoundingClientRect();
+    const r = addPoint(project, found.clip.id, envelope, Math.floor((e.clientX - box.left) / zoom));
+    if (r.index < 0 || r.project === project) return;
+    edit(() => r.project);
+    setPoint({ id: found.clip.id, env: envelope, index: r.index });
+    hintDone();
+  };
+
+  /** The arrow keys on a point: Up and Down its value, Left and Right a frame (Shift: 10 times); Delete removes it. */
+  const onPointKey = (e: React.KeyboardEvent, c: Clip, env: EnvelopeKind, index: number) => {
+    const p = c.envelopes?.[env]?.[index];
+    if (!p) return;
+    if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+      // The point's menu: the shape of the section after it, and removing it.
+      e.preventDefault();
+      e.stopPropagation();
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      openSectionMenu(c, env, index, true, r.left, r.bottom);
+      return;
+    }
+    const n = e.shiftKey ? 10 : 1;
+    let next: Project | null = null;
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') next = movePoint(project, c.id, env, index, p.f, p.v + (e.key === 'ArrowUp' ? 1 : -1) * n * ENVELOPES[env].step * (env === 'pan' ? -1 : 1));
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') next = movePoint(project, c.id, env, index, p.f + (e.key === 'ArrowRight' ? n : -n), p.v);
+    else if (e.key === 'Delete' || e.key === 'Backspace') {
+      next = removePoint(project, c.id, env, index);
+      setPoint(null);
+    } else return;
+    // The point changes; the timeline's own arrow keys (playhead, moving clips) don't run.
+    e.preventDefault();
+    e.stopPropagation();
+    if (next && next !== project) edit(() => next!);
+  };
+
   // ---- keyboard ----
 
   // The handler is made fresh on every render and read through a ref, so a key pressed straight
@@ -535,7 +692,11 @@ export function Timeline({
     const k = e.key;
     const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
     let handled = true;
-    if (k === 'Insert' && plain) insertSelectedMedia();
+    if (k === 'Insert' && plain && envelope) addPointAtPlayhead();
+    else if (k === 'Delete' && plain && point) deletePoint();
+    else if ((k === 'c' || k === 'C') && plain && !e.shiftKey && point) cycleSectionShape();
+    else if ((k === 'e' || k === 'E') && plain) cycleEnvelope();
+    else if (k === 'Insert' && plain) insertSelectedMedia();
     else if ((k === 's' || k === 'S') && plain && !e.shiftKey) split();
     else if (k === 'Delete' && plain) remove(e.shiftKey);
     else if (e.code === 'BracketLeft' && e.shiftKey && !e.ctrlKey) fadeToPlayhead('in', e.altKey);
@@ -594,6 +755,8 @@ export function Timeline({
     if (e.button !== 0) return;
     e.stopPropagation();
     onActivate();
+    // Clicking a clip lets go of an envelope point, so Delete deletes clips again.
+    setPoint(null);
     const lockedOn = findClip(project, c.id)?.track;
     if (lockedOn?.lock) return onMessage(`${trackName(project, lockedOn)} is locked. Unlock it to change its clips.`);
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -652,6 +815,7 @@ export function Timeline({
   const onBackgroundDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     onActivate();
+    setPoint(null);
     content.current!.setPointerCapture(e.pointerId);
     const { x, y } = contentPoint(e);
     // The ruler stays at the top while the tracks scroll up and down under it.
@@ -693,6 +857,14 @@ export function Timeline({
       const tracks = clickedTrack && row ? trackShiftFor(project, moving, row.number - trackNumber(project, clickedTrack)) : 0;
       const r = moveClips(project, moving, delta, tracks);
       setDrag({ ...d, active: true, delta, tracks, result: r.project, landed: r.at, snap: s ? s[0] : null });
+      return;
+    }
+    if (d.kind === 'point') {
+      const f = d.f0 + Math.round((e.clientX - d.startX) / zoom);
+      const v = envelopeFromY(d.env, (e.clientY - d.top) / d.height);
+      const result = movePoint(project, d.id, d.env, d.index, f, v);
+      const moved = findClip(result, d.id)?.clip.envelopes?.[d.env]?.[d.index];
+      setDrag({ ...d, result, value: moved?.v ?? v });
       return;
     }
     if (d.kind === 'gain') {
@@ -741,7 +913,7 @@ export function Timeline({
     } else if (d.kind === 'trim') {
       controls.endPreview();
       if (d.result !== project) edit(() => d.result);
-    } else if (d.kind === 'gain' || d.kind === 'fade') {
+    } else if (d.kind === 'gain' || d.kind === 'fade' || d.kind === 'point') {
       if (d.result !== project) edit(() => d.result);
     } else if (d.kind === 'box') {
       if (!d.active) {
@@ -831,7 +1003,7 @@ export function Timeline({
   const totalWidth = Math.max(view.width, (Math.max(end, drop ? drop.frame + (drop.length ?? 0) : 0) + f * 30) * zoom);
   const moveDrag = drag?.kind === 'move' && drag.active ? drag : null;
   const trimDrag = drag?.kind === 'trim' ? drag : null;
-  const levelDrag = drag?.kind === 'gain' || drag?.kind === 'fade' ? drag : null;
+  const levelDrag = drag?.kind === 'gain' || drag?.kind === 'fade' || drag?.kind === 'point' ? drag : null;
   const shown = moveDrag ? moveDrag.result : trimDrag ? trimDrag.result : levelDrag ? levelDrag.result : project;
   const movingIds = moveDrag ? withLinked(project, moveDrag.ids) : null;
   // A move onto a new track shows that track while dragging.
@@ -875,6 +1047,24 @@ export function Timeline({
           <Icon name="snap" size={18} />
           Snapping {snapping ? 'on' : 'off'}
         </button>
+        <label
+          className="pp-tl-envelope"
+          title="Envelopes: a line with points across each clip, for a volume, pan or opacity that changes over time. Choose one to show it on the clips; E goes through them."
+        >
+          {/* No icon here: with one, the row no longer fits in a normal window. */}
+          <select
+            value={envelope ?? 'off'}
+            aria-label="Envelopes (E)"
+            data-testid="envelope-choice"
+            data-showing={envelope ? 'true' : undefined}
+            onChange={(e) => showEnvelope(e.target.value === 'off' ? null : (e.target.value as EnvelopeKind))}
+          >
+            <option value="off">No envelopes</option>
+            <option value="volume">Volume</option>
+            <option value="pan">Pan</option>
+            <option value="opacity">Opacity</option>
+          </select>
+        </label>
         <span className="pp-tl-sep" />
         <button type="button" className="pp-icon-button" aria-label="Zoom out (-)" title="Zoom out (-)" onClick={() => zoomTo(zoom / 1.5)}>
           <Icon name="zoomOut" size={18} />
@@ -959,6 +1149,7 @@ export function Timeline({
             data-zoom={zoom}
             data-snapping={snapping ? 'true' : 'false'}
             onPointerDown={onBackgroundDown}
+            onDoubleClick={onEnvelopeDouble}
             onPointerMove={onMove}
             onPointerUp={onUp}
             onPointerCancel={onUp}
@@ -994,6 +1185,14 @@ export function Timeline({
                       selected={shownSelection.has(c.id)}
                       onPointerDown={(e) => onClipDown(e, c)}
                       onGainDown={(e) => onGainDown(e, c)}
+                      envelope={envelope && ENVELOPES[envelope].on === t.kind ? envelope : null}
+                      locked={!!t.lock}
+                      selectedPoint={point && point.id === c.id && point.env === envelope ? point.index : null}
+                      onPointDown={(e, i) => envelope && onPointDown(e, c, envelope, i)}
+                      onPointKey={(e, i) => envelope && onPointKey(e, c, envelope, i)}
+                      onPointFocus={(i) => envelope && setPoint({ id: c.id, env: envelope, index: i })}
+                      onSectionMenu={(index, isPoint, x, y) => envelope && openSectionMenu(c, envelope, index, isPoint, x, y)}
+                      onShowEnvelope={showEnvelope}
                       onFadeDown={(e, which) => onFadeDown(e, c, which)}
                       dragLabel={
                         levelDrag?.id === c.id || (levelDrag?.kind === 'fade' && levelDrag.both && findClip(project, levelDrag.id)?.clip.linkedTo === c.id)
@@ -1070,6 +1269,17 @@ export function Timeline({
                 onResetLevel={() => edit((p) => setClipGain(p, live.size ? live : [menu.id], 0))}
                 onNormalize={() => void normalize(live.size ? [...live] : [menu.id])}
                 onPanCrop={onPanCrop ? () => onPanCrop(menu.id) : undefined}
+                onClearEnvelope={(env) => edit((p) => clearEnvelope(p, menu.id, env))}
+                showing={envelope}
+                onShowEnvelope={(env) => showEnvelope(envelope === env ? null : env)}
+                section={menu.section}
+                onSectionShape={(shape) => menu.section && changeSectionShape(menu.id, menu.section.env, menu.section.index, shape)}
+                onRemovePoint={() => {
+                  if (!menu.section) return;
+                  const next = removePoint(project, menu.id, menu.section.env, menu.section.index);
+                  setPoint(null);
+                  if (next !== project) edit(() => next);
+                }}
               />
             )}
             {trackMenu && (trackMenu.id === '' || project.tracks.some((t) => t.id === trackMenu.id)) && (
@@ -1094,6 +1304,17 @@ export function Timeline({
           </div>
         </div>
       </div>
+      {envelope && !envelopeHintSeen && (
+        <div className="pp-env-note" role="note" data-testid="envelope-note">
+          <Icon name="envelope" size={16} />
+          <span>
+            <strong>{ENVELOPES[envelope].label} envelopes:</strong> double-click the line on a clip to add a point. Drag a point to change it; right-click the line to curve it.
+          </span>
+          <button type="button" className="pp-icon-button" aria-label="Close this note" title="Close this note" data-testid="envelope-note-close" onClick={() => onEnvelopeHintSeen?.()}>
+            ×
+          </button>
+        </div>
+      )}
     </section>
   );
 }
@@ -1164,6 +1385,23 @@ function levelY(db: number, height: number): number {
   return frac * height;
 }
 
+/** Where an envelope value sits on a clip, from its top (0) to its bottom (1): volume as the level line, pan Left at the top, opacity 100% at the top. */
+function envelopeY(env: EnvelopeKind, v: number): number {
+  if (env === 'volume') return levelY(v, 1);
+  const e = ENVELOPES[env];
+  const frac = (v - e.min) / (e.max - e.min);
+  return env === 'pan' ? frac : 1 - frac;
+}
+
+/** The envelope value at a height on a clip (0 top, 1 bottom); volume catches at 0 dB, pan at the centre. */
+function envelopeFromY(env: EnvelopeKind, y: number): number {
+  const t = Math.min(1, Math.max(0, y));
+  if (env === 'volume') return gainFromY(t, 1);
+  const e = ENVELOPES[env];
+  const v = env === 'pan' ? e.min + t * (e.max - e.min) : e.max - t * (e.max - e.min);
+  return env === 'pan' && Math.abs(v) < 4 ? 0 : Math.round(v);
+}
+
 /** The level for a point on the line; it catches at 0 dB, so going back there is easy. */
 function gainFromY(y: number, height: number): number {
   const frac = Math.min(1, Math.max(0, y / height));
@@ -1216,6 +1454,14 @@ function ClipBox({
   onMenu,
   dragLabel,
   onPanCrop,
+  envelope,
+  locked,
+  selectedPoint,
+  onPointDown,
+  onPointKey,
+  onPointFocus,
+  onSectionMenu,
+  onShowEnvelope,
 }: {
   clip: Clip;
   kind: Track['kind'];
@@ -1233,6 +1479,17 @@ function ClipBox({
   dragLabel: Drag | null;
   /** Pictures: opens Position and crop (the small button on the clip). */
   onPanCrop?: () => void;
+  /** The envelope shown on this clip (stop 2c), or null. */
+  envelope: EnvelopeKind | null;
+  locked: boolean;
+  selectedPoint: number | null;
+  onPointDown: (e: React.PointerEvent, index: number) => void;
+  onPointKey: (e: React.KeyboardEvent, index: number) => void;
+  onPointFocus: (index: number) => void;
+  /** Right-click on the envelope's line or a point: the menu for the section starting at point `index`. */
+  onSectionMenu: (index: number, isPoint: boolean, x: number, y: number) => void;
+  /** The small mark on a clip with an envelope: shows it. */
+  onShowEnvelope: (env: EnvelopeKind) => void;
 }) {
   const m = project.media.find((x) => x.id === clip.media);
   const name = m ? fileName(m.path) : 'Missing';
@@ -1246,7 +1503,9 @@ function ClipBox({
     .filter(Boolean)
     .join(', ');
   const label =
-    dragLabel?.kind === 'gain'
+    dragLabel?.kind === 'point'
+      ? `${ENVELOPES[dragLabel.env].label} ${envelopeText(dragLabel.env, dragLabel.value)}`
+      : dragLabel?.kind === 'gain'
       ? dbText(dragLabel.db)
       : dragLabel?.kind === 'fade'
         ? `Fade ${dragLabel.end} ${(dragLabel.frames / f).toFixed(2)} s (${dragLabel.frames} frames)`
@@ -1256,6 +1515,9 @@ function ClipBox({
   // Where this clip reaches past its partner (a J-cut or L-cut), a small mark at that edge.
   const offStart = edgeOffset(project, clip, 'start');
   const offEnd = edgeOffset(project, clip, 'end');
+  // The envelopes this clip has that aren't showing: a small mark says so, and shows them.
+  const hiddenEnvelopes = envelopeKinds(kind).filter((k) => clip.envelopes?.[k]?.length && k !== envelope);
+  const hiddenNames = hiddenEnvelopes.map((k) => ENVELOPES[k].label.toLowerCase()).join(' and ');
   return (
     <div
       className="pp-clip"
@@ -1279,6 +1541,9 @@ function ClipBox({
       data-offset-end={offEnd}
       data-selected={selected ? 'true' : undefined}
       data-offline={offline ? 'true' : undefined}
+      data-envelopes={Object.entries(clip.envelopes ?? {})
+        .map(([k, pts]) => `${k}:${pts?.length ?? 0}`)
+        .join(' ')}
       aria-pressed={selected}
       aria-label={`${name}, ${kind === 'video' ? 'picture' : 'sound'}, from ${timecode(clip.at / f, f)} to ${timecode(clipEnd(clip) / f, f)}${kind === 'audio' && gain !== 0 ? `, level ${dbText(gain)}` : ''}${fadeWords ? `, ${fadeWords}` : ''}${clip.linkedTo ? ', linked' : ''}${offline ? ', offline' : ''}`}
       style={{ left: clip.at * zoom, width }}
@@ -1296,6 +1561,15 @@ function ClipBox({
       }}
       onContextMenu={(e) => {
         e.preventDefault();
+        // On the envelope's line, between two points: that section's shape menu.
+        const pts = envelope ? clip.envelopes?.[envelope] : undefined;
+        if (envelope && pts) {
+          const r = e.currentTarget.getBoundingClientRect();
+          const at = (e.clientX - r.left) / zoom;
+          const i = sectionAt(pts, at);
+          const lineY = r.top + envelopeY(envelope, envelopeValue(pts, at, ENVELOPES[envelope].def)) * r.height;
+          if (i >= 0 && Math.abs(e.clientY - lineY) <= 12) return onSectionMenu(i, false, e.clientX, e.clientY);
+        }
         onMenu(e.clientX, e.clientY);
       }}
     >
@@ -1309,7 +1583,42 @@ function ClipBox({
       {(clip.fadeIn || clip.fadeOut) && <FadeShade width={width} clip={clip} zoom={zoom} />}
       {offStart > 0 && <span className="pp-split-mark" data-edge="start" data-testid="split-mark" title={splitText(project, clip, 'start', kind)} />}
       {offEnd < 0 && <span className="pp-split-mark" data-edge="end" data-testid="split-mark" title={splitText(project, clip, 'end', kind)} />}
-      {kind === 'audio' && (
+      {envelope && (
+        <EnvelopeLine
+          clip={clip}
+          env={envelope}
+          width={width}
+          zoom={zoom}
+          fps={f}
+          name={name}
+          selected={selectedPoint}
+          locked={locked}
+          onPointDown={onPointDown}
+          onPointKey={onPointKey}
+          onPointFocus={onPointFocus}
+          onPointMenu={(i, x, y) => onSectionMenu(i, true, x, y)}
+        />
+      )}
+      {hiddenEnvelopes.length > 0 && width >= 30 && (
+        <button
+          type="button"
+          className="pp-clip-envmark"
+          tabIndex={-1}
+          title={`This clip has a ${hiddenNames} envelope. Click to show it.`}
+          data-testid="clip-envmark"
+          data-kinds={hiddenEnvelopes.join(' ')}
+          onPointerDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onShowEnvelope(hiddenEnvelopes[0]);
+          }}
+        >
+          <Icon name="envelope" size={12} />
+          <span className="pp-visually-hidden">Show the {hiddenNames} envelope on {name}</span>
+        </button>
+      )}
+      {kind === 'audio' && !envelope && (
         <span
           className="pp-gain-line"
           data-testid="gain-line"
@@ -1366,6 +1675,107 @@ function ClipBox({
   );
 }
 
+/**
+ * An envelope on a clip (stop 2c): its line, and its points to drag or move with the keys. With no
+ * points it's a dashed line at the default (0 dB, the centre, 100%); double-click the clip to add one.
+ */
+function EnvelopeLine({
+  clip,
+  env,
+  width,
+  zoom,
+  fps,
+  name,
+  selected,
+  locked,
+  onPointDown,
+  onPointKey,
+  onPointFocus,
+  onPointMenu,
+}: {
+  clip: Clip;
+  env: EnvelopeKind;
+  width: number;
+  zoom: number;
+  fps: number;
+  name: string;
+  selected: number | null;
+  locked: boolean;
+  onPointDown: (e: React.PointerEvent, index: number) => void;
+  onPointKey: (e: React.KeyboardEvent, index: number) => void;
+  onPointFocus: (index: number) => void;
+  onPointMenu: (index: number, x: number, y: number) => void;
+}) {
+  const pts = clip.envelopes?.[env] ?? [];
+  const len = clip.out - clip.in;
+  const H = 100;
+  const y = (v: number) => envelopeY(env, v) * H;
+  const xy = (f: number, v: number) => `${(f * zoom).toFixed(1)},${y(v).toFixed(2)}`;
+  // The line across the whole clip: level before the first point and after the last, and each
+  // section drawn with its shape.
+  const line: string[] = [];
+  if (pts.length === 0) line.push(`0,${y(ENVELOPES[env].def)}`, `${width},${y(ENVELOPES[env].def)}`);
+  else {
+    line.push(`0,${y(pts[0].v)}`);
+    pts.forEach((p, i) => {
+      line.push(xy(p.f, p.v));
+      const b = pts[i + 1];
+      if (!b || !p.s) return;
+      if (p.s === 'hold') line.push(xy(b.f, p.v));
+      else for (let k = 1; k < 24; k++) line.push(xy(p.f + ((b.f - p.f) * k) / 24, p.v + (b.v - p.v) * sectionCurve(p.s, k / 24)));
+    });
+    line.push(`${width},${y(pts[pts.length - 1].v)}`);
+  }
+  const label = ENVELOPES[env].label;
+  const shapeName = (i: number) => SECTION_SHAPES.find((x) => x.id === pointShape(pts, i))!.label;
+  return (
+    <span
+      className="pp-env"
+      data-testid="envelope"
+      data-env={env}
+      data-points={pts.map((p) => `${p.f}:${p.v}`).join(' ')}
+      data-shapes={pts
+        .slice(0, -1)
+        .map((p) => p.s ?? 'straight')
+        .join(' ')}
+    >
+      <svg className="pp-env-line" viewBox={`0 0 ${width} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+        <polyline points={line.join(' ')} data-empty={pts.length === 0 ? 'true' : undefined} />
+      </svg>
+      {pts.map((p, i) => (
+        <span
+          key={i}
+          className="pp-env-point"
+          role="slider"
+          tabIndex={locked ? -1 : 0}
+          aria-label={`${label} point ${i + 1} of ${pts.length} on ${name}, at ${timecode((clip.at + p.f) / fps, fps)}`}
+          aria-valuetext={envelopeText(env, p.v)}
+          aria-valuemin={ENVELOPES[env].min}
+          aria-valuemax={ENVELOPES[env].max}
+          aria-valuenow={p.v}
+          data-testid="env-point"
+          data-index={i}
+          data-f={p.f}
+          data-v={p.v}
+          data-selected={selected === i ? 'true' : undefined}
+          title={`${label} ${envelopeText(env, p.v)}.${i < pts.length - 1 ? ` The section after it is ${shapeName(i)}: C or right-click changes it.` : ''} Drag it; or Up and Down, Left and Right; Delete removes it.`}
+          style={{ left: Math.min(Math.max(0, p.f * zoom), width) - 5, top: `calc(${envelopeY(env, p.v) * 100}% - 5px)` }}
+          onPointerDown={(e) => !locked && onPointDown(e, i)}
+          onKeyDown={(e) => !locked && onPointKey(e, i)}
+          onFocus={() => onPointFocus(i)}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!locked) onPointMenu(i, e.clientX, e.clientY);
+          }}
+        />
+      ))}
+      {len > 0 && pts.length === 0 && width > 240 && <span className="pp-env-hint pp-muted">{label}: double-click the line to add a point</span>}
+    </span>
+  );
+}
+
 /** The fades, drawn as their curves, with the faded part shaded. */
 function FadeShade({ width, clip, zoom }: { width: number; clip: Clip; zoom: number }) {
   const h = 100;
@@ -1403,6 +1813,12 @@ function ClipMenuPopup({
   onResetLevel,
   onNormalize,
   onPanCrop,
+  onClearEnvelope,
+  showing,
+  onShowEnvelope,
+  section,
+  onSectionShape,
+  onRemovePoint,
 }: {
   project: Project;
   clip: Clip;
@@ -1416,6 +1832,14 @@ function ClipMenuPopup({
   onResetLevel: () => void;
   onNormalize: () => void;
   onPanCrop?: () => void;
+  onClearEnvelope: (env: EnvelopeKind) => void;
+  /** The envelope showing on the clips, and showing one (or hiding it again). */
+  showing: EnvelopeKind | null;
+  onShowEnvelope: (env: EnvelopeKind) => void;
+  /** Opened on an envelope's line or point: the section's shape instead of the clip's menu. */
+  section?: { env: EnvelopeKind; index: number; point: boolean };
+  onSectionShape: (shape: SectionShape) => void;
+  onRemovePoint: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const hasSound = kind === 'audio' || (!!clip.linkedTo && !!findClip(project, clip.linkedTo));
@@ -1477,6 +1901,51 @@ function ClipMenuPopup({
       </div>
     );
   };
+  if (section) {
+    const pts = clip.envelopes?.[section.env] ?? [];
+    const last = section.index >= pts.length - 1;
+    const now = pointShape(pts, section.index);
+    return (
+      <div
+        ref={ref}
+        className="pp-menu"
+        role="menu"
+        aria-label={section.point ? 'Envelope point' : 'Envelope section'}
+        data-testid="section-menu"
+        style={place}
+        onKeyDown={onKey}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <div role="group" aria-label="Shape of this section">
+          <div className="pp-menu-heading">Shape of this section{section.point ? ' (after this point)' : ''}</div>
+          {last && <div className="pp-menu-note pp-muted">The last point has no section after it.</div>}
+          {SECTION_SHAPES.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={!last && now === s.id}
+              disabled={last}
+              className="pp-menu-item"
+              data-testid={`section-${s.id}`}
+              title={s.help}
+              onClick={act(() => onSectionShape(s.id))}
+            >
+              {s.label} <span className="pp-menu-help">{s.help}</span>
+            </button>
+          ))}
+        </div>
+        {section.point && (
+          <>
+            <div className="pp-menu-sep" />
+            <button type="button" role="menuitem" className="pp-menu-item" onClick={act(onRemovePoint)} data-testid="menu-remove-point">
+              Remove this point (Delete)
+            </button>
+          </>
+        )}
+      </div>
+    );
+  }
   return (
     <div ref={ref} className="pp-menu" role="menu" aria-label="Clip" data-testid="clip-menu" style={place} onKeyDown={onKey} onPointerDown={(e) => e.stopPropagation()}>
       {shapes('in')}
@@ -1492,6 +1961,34 @@ function ClipMenuPopup({
       >
         Match fades on {kind === 'video' ? 'the sound' : 'the picture'}
       </button>
+      <div className="pp-menu-sep" />
+      <div role="group" aria-label="Envelopes">
+        <div className="pp-menu-heading">Envelopes</div>
+        {envelopeKinds(kind).map((env) => {
+          const n = clip.envelopes?.[env]?.length ?? 0;
+          return (
+            <button
+              key={env}
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={showing === env}
+              className="pp-menu-item"
+              onClick={act(() => onShowEnvelope(env))}
+              data-testid={`menu-show-${env}`}
+            >
+              Show the {ENVELOPES[env].label.toLowerCase()} envelope{n ? ` (${n === 1 ? '1 point' : `${n} points`})` : ''}
+            </button>
+          );
+        })}
+        {envelopeKinds(kind)
+          .filter((env) => clip.envelopes?.[env])
+          .map((env) => (
+            <button key={env} type="button" role="menuitem" className="pp-menu-item" onClick={act(() => onClearEnvelope(env))} data-testid={`menu-clear-${env}`}>
+              Remove the {ENVELOPES[env].label.toLowerCase()} envelope
+            </button>
+          ))}
+      </div>
+      <div className="pp-menu-sep" />
       {kind === 'video' && onPanCrop && (
         <button type="button" role="menuitem" className="pp-menu-item" onClick={act(onPanCrop)} data-testid="menu-pancrop">
           Position and crop… (Ctrl+Shift+C)

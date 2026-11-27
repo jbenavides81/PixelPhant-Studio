@@ -4,6 +4,10 @@ import type { Project } from '../../../shared/project';
 import { trackName, tracksOf } from '../../../shared/tracks';
 import type { Update } from '../App';
 import type { PreviewHandle } from './Preview';
+import { EnvelopeRows } from './EnvelopeRows';
+import type { EnvelopeKind } from '../../../shared/envelopes';
+import { findClip } from '../../../shared/timeline';
+import { fileName } from '../../../shared/media';
 
 // The Mixer tab (docs/Plan_Mixing.md, step B): a strip for each sound track and a master strip,
 // each with a level fader in dB, a peak meter, and (for tracks) mute, solo and pan. Faders work by
@@ -23,7 +27,24 @@ interface Reading {
   holdAt: number;
 }
 
-export function Mixer({ project, update, handle, visible }: { project: Project; update: Update; handle: PreviewHandle; visible: boolean }) {
+export function Mixer({
+  project,
+  update,
+  handle,
+  visible,
+  selected = [],
+  envelope = null,
+  onEnvelope,
+}: {
+  project: Project;
+  update: Update;
+  handle: PreviewHandle;
+  visible: boolean;
+  /** The clips selected on the timeline: the first sound clip among them (or a video's own sound) gets its envelope rows. */
+  selected?: readonly string[];
+  envelope?: EnvelopeKind | null;
+  onEnvelope?: (env: EnvelopeKind | null) => void;
+}) {
   const projectRef = useRef(project);
   projectRef.current = project;
   const dragStart = useRef<Project | null>(null);
@@ -73,6 +94,7 @@ export function Mixer({ project, update, handle, visible }: { project: Project; 
   });
 
   const tracks = tracksOf(project, 'audio');
+  const sound = soundOf(project, selected);
   return (
     <div className="pp-mixer" data-testid="mixer">
       <div className="pp-mixer-strips">
@@ -94,6 +116,18 @@ export function Mixer({ project, update, handle, visible }: { project: Project; 
         ))}
         <Strip id="master" name="Master" level={project.master?.level ?? 0} reading={readings.master} {...fader((p, db) => setMasterLevel(p, db))} />
       </div>
+      {onEnvelope && (
+        <section className="pp-section pp-mixer-clip" aria-label="Selected sound clip" data-testid="mixer-clip">
+          {sound ? (
+            <>
+              <h3 className="pp-strong">{fileName(project.media.find((m) => m.id === sound.media)?.path ?? 'Clip')}</h3>
+              <EnvelopeRows clip={sound} kind="audio" showing={envelope} onShow={onEnvelope} />
+            </>
+          ) : (
+            <p className="pp-muted">Select a sound clip on the timeline to change its volume or pan over time.</p>
+          )}
+        </section>
+      )}
       <p className="pp-muted pp-mixer-note">
         Faders change the project, and the export will sound the same. To turn down only what you hear while editing, use the volume under the preview.
       </p>
@@ -219,4 +253,16 @@ function Strip({
       )}
     </section>
   );
+}
+
+/** The first selected sound clip, or the sound of the first selected video clip. */
+function soundOf(project: Project, ids: readonly string[]) {
+  for (const id of ids) {
+    const f = findClip(project, id);
+    if (!f) continue;
+    if (f.track.kind === 'audio') return f.clip;
+    const linked = f.clip.linkedTo ? findClip(project, f.clip.linkedTo) : undefined;
+    if (linked?.track.kind === 'audio') return linked.clip;
+  }
+  return undefined;
 }

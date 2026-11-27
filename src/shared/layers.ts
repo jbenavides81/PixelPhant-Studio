@@ -10,6 +10,7 @@ import type { Project } from './project';
 import { findClip, type Clip, type Track } from './timeline';
 import { isLocked } from './tracks';
 import { pictureFade } from './mix';
+import { clipEnvelopeValue } from './envelopes';
 
 export const SIZE_MIN = 1;
 export const SIZE_MAX = 1000;
@@ -75,9 +76,9 @@ export function placement(clip: Clip, w: number, h: number, W: number, H: number
   return { sx: left, sy: top, sw: w - left - right, sh: h - top - bottom, dx: l.x - (w * s) / 2 + left * s, dy: l.y - (h * s) / 2 + top * s, dw: (w - left - right) * s, dh: (h - top - bottom) * s };
 }
 
-/** How solid a clip's picture is at a timeline frame: its fades, its opacity and its track's opacity, 0 to 1. */
+/** How solid a clip's picture is at a timeline frame: its fades, opacity, opacity envelope and its track's opacity, 0 to 1. */
 export function layerAlpha(track: Track, clip: Clip, frame: number): number {
-  return pictureFade(clip, frame) * ((clip.opacity ?? 100) / 100) * ((track.opacity ?? 100) / 100);
+  return pictureFade(clip, frame) * ((clip.opacity ?? 100) / 100) * (clipEnvelopeValue(clip, 'opacity', frame - clip.at) / 100) * ((track.opacity ?? 100) / 100);
 }
 
 export function blendOf(track: Track): BlendMode {

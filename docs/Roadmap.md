@@ -294,7 +294,32 @@ Added 2026-11-26, from [docs/Plan_PanCrop.md](Plan_PanCrop.md), approved by the 
 - Whole-app tests, by mouse and keyboard: sliding a number (one undo step); a slider; opening the view all four ways; moving, resizing and cropping in it; Zoom to the crop.
 - The picture lands to the pixel where the numbers say, in the preview and the export.
 
-### Stops 2c to 2i
+### Stop 2c: envelopes (step C of the mixing plan)
+
+**Envelopes:** lines across a clip with points, so a value changes over time:
+- sound clips: **volume** (in dB, on top of the clip's level and fades) and **pan**;
+- picture clips: **opacity** (on top of the clip's opacity and fades).
+
+**On the timeline:** an **Envelopes** choice above it (Off, Volume, Pan, Opacity; the E key goes through them) shows that envelope on every clip it applies to.
+- Double-click the line to add a point; drag a point to move it; Delete removes the selected point.
+- Keyboard: Tab goes from point to point; Up and Down change its value, Left and Right move it a frame (Shift: 10); Insert adds a point at the playhead on the selected clip.
+- The clip menu removes a clip's envelope.
+
+**Curves and finding envelopes** ([docs/Plan_EnvelopeCurves.md](Plan_EnvelopeCurves.md), added at the owner's request):
+- each section between two points has a shape: Straight, Smooth, Fast, Slow or Hold. Right-click the line or a point, or press C on a point;
+- the clip menu's **Show the … envelope**, a small mark on clips with an envelope that isn't showing, **Opacity over time** in the Clip tab, **Volume** and **Pan over time** in the Mixer, and a first-time note on adding points.
+
+**Points stay with their clips:** they move with the clip; trimming or splitting keeps the line's shape, adding a point where it's cut. Every change is one undo step.
+
+**The project file:** format version 5. Older projects open unchanged.
+
+**Required checks:**
+- An envelope's value is right on the exact frames, in the preview and the export (sound within 0.1 dB).
+- Points move, trim, split and undo with their clips.
+- Whole-app tests, by mouse and keyboard: adding, dragging and deleting points on each kind of envelope.
+- A curved volume section and a Hold opacity section in the export, measured against the curve and the exact frame.
+
+### Stops 2d to 2i
 
 Their checks are in [docs/Plan_Phase2.md](Plan_Phase2.md), section 5, and are copied here as each stop starts.
 

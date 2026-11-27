@@ -434,6 +434,96 @@ test('screenshots of Position and crop in every theme and text size', async ({},
   await app.close();
 });
 
+// Envelopes (stop 2c): volume points on a sound clip with curved sections, a dragged point's value,
+// the mark on a clip with a hidden envelope, opacity points on a picture, and a section's shape menu,
+// in every theme (test-results/screens/envelopes-sheet.png).
+test('screenshots of envelopes in every theme', async ({}, info) => {
+  test.setTimeout(300_000);
+  mkdirSync(SCREENS, { recursive: true });
+  const { app, win } = await launch(info.project.name);
+  await win.setViewportSize({ width: 1280, height: 800 });
+  await newProject(win);
+  await importFiles(app, win, [path.join(FIXTURES, 'a-1080p30.mp4')]);
+  await expect(win.getByTestId('media-list').locator('[data-state="ready"]')).toHaveCount(1, { timeout: 30_000 });
+  const tl = win.getByTestId('timeline');
+  await win.getByTestId('media-list').locator('.pp-media-main').first().dragTo(tl, { targetPosition: { x: 1, y: 60 } });
+  await expect(tl.getByTestId('clip')).toHaveCount(2);
+  const sound = tl.locator('[data-testid="track-audio"] [data-testid="clip"]');
+  const picture = tl.locator('[data-testid="track-video"] [data-testid="clip"]');
+  const dbl = async (clip: typeof sound, x: number) => {
+    const b = (await clip.boundingBox())!;
+    await win.mouse.dblclick(b.x + x, b.y + b.height * 0.6);
+  };
+  // Opacity: a fade-in over the first second.
+  await win.getByTestId('envelope-choice').selectOption('opacity');
+  await dbl(picture, 2);
+  await dbl(picture, 60);
+  await picture.getByTestId('env-point').first().focus();
+  for (let i = 0; i < 10; i++) await win.keyboard.press('Shift+ArrowDown');
+  // Volume: down and back up.
+  await win.getByTestId('envelope-choice').selectOption('volume');
+  for (const x of [80, 180, 300, 420]) await dbl(sound, x);
+  for (const i of [1, 2]) {
+    await sound.getByTestId('env-point').nth(i).focus();
+    for (let k = 0; k < 3; k++) await win.keyboard.press('Shift+ArrowDown');
+  }
+  // Curved sections: Smooth down, then Slow back up (C on the point the section starts at).
+  await sound.getByTestId('env-point').nth(0).focus();
+  await win.keyboard.press('c');
+  await sound.getByTestId('env-point').nth(2).focus();
+  for (let k = 0; k < 3; k++) await win.keyboard.press('c');
+  await expect(sound.getByTestId('envelope')).toHaveAttribute('data-shapes', 'smooth straight slow');
+  await win.getByLabel('Position').fill('45');
+  const dismiss = win.getByTestId('message').getByRole('button', { name: 'Dismiss the message' });
+  if (await dismiss.isVisible()) await dismiss.click();
+  const shots: Buffer[] = [];
+  const themes = THEME_CHOICES.map((t) => t.id).filter((t) => t !== 'system');
+  for (const theme of themes) {
+    await setTheme(win, theme);
+    await goTo(win, 'Project');
+    await win.getByTestId('envelope-choice').selectOption('volume');
+    // A point held while dragging shows its value.
+    const p = (await sound.getByTestId('env-point').nth(2).boundingBox())!;
+    await win.mouse.move(p.x + 5, p.y + 5);
+    await win.mouse.down();
+    await win.mouse.move(p.x + 5, p.y + 1, { steps: 2 });
+    shots.push(await win.screenshot());
+    await win.mouse.up();
+    await win.keyboard.press('Control+z');
+    await win.getByTestId('envelope-choice').selectOption('opacity');
+    shots.push(await win.screenshot());
+    // The shape menu of the opacity line's section.
+    const q = (await picture.getByTestId('env-point').first().boundingBox())!;
+    await win.mouse.click(q.x + 7, q.y + 5, { button: 'right' });
+    await expect(win.getByTestId('section-menu')).toBeVisible();
+    shots.push(await win.screenshot());
+    await win.keyboard.press('Escape');
+    for (const [i, name] of ['envelope-volume', 'envelope-opacity', 'envelope-shape-menu'].entries()) writeFileSync(path.join(SCREENS, `${theme}-${name}.png`), shots[shots.length - 3 + i]);
+  }
+  const sheet = await win.evaluate(
+    async ({ images, columns }) => {
+      const W = 640;
+      const H = 400;
+      const c = document.createElement('canvas');
+      c.width = W * columns;
+      c.height = H * Math.ceil(images.length / columns);
+      const g = c.getContext('2d')!;
+      for (const [i, src] of images.entries()) {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        g.drawImage(img, (i % columns) * W, Math.floor(i / columns) * H, W, H);
+      }
+      return c.toDataURL('image/png');
+    },
+    { images: shots.map((s) => `data:image/png;base64,${s.toString('base64')}`), columns: 3 },
+  );
+  writeFileSync(path.join(SCREENS, 'envelopes-sheet.png'), Buffer.from(sheet.split(',')[1], 'base64'));
+  expect(shots.length).toBe(themes.length * 3);
+  await answerDialogs(app, { messageResponse: 0 });
+  await app.close();
+});
+
 // Exporting (stop 1e): the Export dialog before, during and after, in every theme
 // (test-results/screens/export-sheet.png).
 test('screenshots of exporting in every theme', async ({}, info) => {

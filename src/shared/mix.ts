@@ -11,6 +11,7 @@
 import type { Project } from './project';
 import { clipLength, findClip, fitFades, withLinked, type Clip, type Track } from './timeline';
 import { isLocked } from './tracks';
+import { clipEnvelopeValue, envelopeChanges } from './envelopes';
 
 export const SILENT_DB = -60;
 export const MAX_DB = 12;
@@ -92,9 +93,9 @@ export function soundFade(clip: Clip, t: number, rate: number): number {
   return v;
 }
 
-/** A sound clip's own level and fades together, `t` seconds after its start. */
+/** A sound clip's own level, fades and volume envelope together, `t` seconds after its start. */
 export function clipGainAt(clip: Clip, t: number, rate: number): number {
-  return dbToGain(clip.gain ?? 0) * soundFade(clip, t, rate);
+  return dbToGain(clip.gain ?? 0) * soundFade(clip, t, rate) * dbToGain(clipEnvelopeValue(clip, 'volume', t * rate));
 }
 
 /**
@@ -105,7 +106,7 @@ export function clipEnvelope(clip: Clip, rate: number, t0: number, t1: number): 
   const total = clipLength(clip) / rate;
   const inEnd = clip.fadeIn ? clip.fadeIn.frames / rate : 0;
   const outStart = clip.fadeOut ? total - clip.fadeOut.frames / rate : total;
-  if (t0 >= inEnd && t1 <= outStart) return dbToGain(clip.gain ?? 0);
+  if (t0 >= inEnd && t1 <= outStart && !envelopeChanges(clip.envelopes?.volume, t0 * rate, t1 * rate)) return clipGainAt(clip, t0, rate);
   const n = Math.max(2, Math.ceil((t1 - t0) * 500) + 1);
   const out = new Float32Array(n);
   for (let i = 0; i < n; i++) out[i] = clipGainAt(clip, t0 + ((t1 - t0) * i) / (n - 1), rate);

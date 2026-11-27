@@ -1,5 +1,6 @@
 import type { Project } from '../../../shared/project';
 import { clipEnvelope, masterGain, panGains, trackGain } from '../../../shared/mix';
+import { envelopeChanges, envelopeValue } from '../../../shared/envelopes';
 import type { Clip } from '../../../shared/timeline';
 
 // The mixer as sound-engine nodes (docs/Plan_Mixing.md): each piece of a clip plays through its
@@ -27,6 +28,8 @@ export class MixGraph {
   private readonly masterMeter: Meter;
   private readonly tracks = new Map<string, TrackNodes>();
   private readonly scratch = new Float32Array(METER_SIZE);
+  /** The pan nodes a clip's piece plays through, to let go of with it. */
+  private readonly extra = new WeakMap<GainNode, AudioNode[]>();
 
   constructor(
     readonly ctx: BaseAudioContext,
@@ -108,8 +111,49 @@ export class MixGraph {
       g.gain.value = env[0];
       g.gain.setValueCurveAtTime(env, when, dur);
     }
-    g.connect(this.track(trackId).gain);
+    const pan = clip.envelopes?.pan;
+    if (!pan?.length) {
+      g.connect(this.track(trackId).gain);
+      return g;
+    }
+    // A pan envelope: the clip's two sides, each with its own level over time (the same pan law
+    // as the track's), then together again into the track.
+    g.channelCount = 2;
+    g.channelCountMode = 'explicit';
+    g.channelInterpretation = 'speakers';
+    const split = this.ctx.createChannelSplitter(2);
+    const join = this.ctx.createChannelMerger(2);
+    const left = this.ctx.createGain();
+    const right = this.ctx.createGain();
+    g.connect(split);
+    split.connect(left, 0);
+    split.connect(right, 1);
+    left.connect(join, 0, 0);
+    right.connect(join, 0, 1);
+    join.connect(this.track(trackId).gain);
+    const n = Math.max(2, Math.ceil(dur * 500) + 1);
+    const lc = new Float32Array(n);
+    const rc = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const p = panGains(envelopeValue(pan, (t0 + (dur * i) / (n - 1)) * rate, 0));
+      lc[i] = p.left;
+      rc[i] = p.right;
+    }
+    left.gain.value = lc[0];
+    right.gain.value = rc[0];
+    if (envelopeChanges(pan, t0 * rate, (t0 + dur) * rate)) {
+      left.gain.setValueCurveAtTime(lc, when, dur);
+      right.gain.setValueCurveAtTime(rc, when, dur);
+    }
+    this.extra.set(g, [split, left, right, join]);
     return g;
+  }
+
+  /** Lets go of a piece's nodes once it has played (the preview; the export's go with its context). */
+  release(input: GainNode): void {
+    input.disconnect();
+    for (const node of this.extra.get(input) ?? []) node.disconnect();
+    this.extra.delete(input);
   }
 
   /** The loudest sample in the last moment (as a multiplier) for each sound track and the master. */

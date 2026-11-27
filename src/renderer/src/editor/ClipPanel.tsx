@@ -7,6 +7,8 @@ import { trackName } from '../../../shared/tracks';
 import type { Update } from '../App';
 import { Icon } from '../components/Icon';
 import { SlideNumber } from './SlideNumber';
+import { EnvelopeRows } from './EnvelopeRows';
+import type { EnvelopeKind } from '../../../shared/envelopes';
 
 // The Clip tab (stop 2b, docs/Plan_Phase2.md section 2.2; slide-to-change numbers and sliders from
 // stop 2b2, docs/Plan_PanCrop.md): the selected picture clip's position, size, crop and opacity,
@@ -106,6 +108,8 @@ export function ClipPanel({
   trackId,
   onPanCrop,
   showing,
+  envelope = null,
+  onEnvelope,
 }: {
   project: Project;
   update: Update;
@@ -115,6 +119,9 @@ export function ClipPanel({
   onPanCrop: (clipId: string) => void;
   /** The clip the Position and crop view is open on: shown here, whatever is selected. */
   showing?: string | null;
+  /** The envelope showing on the timeline, and showing one (the Opacity over time row). */
+  envelope?: EnvelopeKind | null;
+  onEnvelope?: (env: EnvelopeKind | null) => void;
 }) {
   const open = showing ? findClip(project, showing) : undefined;
   const clip = open?.track.kind === 'video' ? open.clip : pictureOf(project, selected);
@@ -141,6 +148,7 @@ export function ClipPanel({
             Open Position and crop (Ctrl+Shift+C)
           </button>
           <LayerFields project={project} update={update} clip={clip} disabled={locked} />
+          {onEnvelope && <EnvelopeRows clip={clip} kind="video" showing={envelope} onShow={onEnvelope} />}
           <button type="button" className="pp-button" disabled={locked} data-testid="layer-reset" onClick={() => update((p) => resetLayer(p, [clip.id]))}>
             Put back to fill the frame
           </button>
