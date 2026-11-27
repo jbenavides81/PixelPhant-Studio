@@ -6,6 +6,8 @@ import type { Project } from '../../../shared/project';
 import { clipEnd, clipOn, clipsOn, fps as projectFps, laneClips, layersAt, mediaOf, sourceSeconds, timelineEnd, type Clip, type Track } from '../../../shared/timeline';
 import { tracksOf } from '../../../shared/tracks';
 import { drawLayers, trackLayer, type Layer, type TrackPicture } from './draw';
+import { hasTitles, titleFontsReady } from './titles';
+import { isRolling } from '../../../shared/titles';
 import { MixGraph } from './mixGraph';
 import { audioContext, previewOutput } from './player';
 import { openInput, readWhole, type OpenedInput } from './source';
@@ -269,7 +271,9 @@ export class TimelinePlayer {
   private lookAt(track: Track, frame: number): number {
     const here = clipsOn(track, frame);
     if (here.length === 0) return 1;
-    if (here.length === 1) return layerAlpha(track, here[0], frame);
+    // Rolling credits move every frame.
+    const rolling = here.some((c) => c.title && isRolling(c.title)) ? frame * 100_000 : 0;
+    if (here.length === 1) return layerAlpha(track, here[0], frame) + rolling;
     return layerAlpha(track, here[0], frame) * 7 + layerAlpha(track, here[1], frame) * 13 + (frame - here[1].at) * 1000;
   }
 
@@ -291,7 +295,7 @@ export class TimelinePlayer {
   }
 
   private usable(project: Project, clip: Clip | undefined): Media | null {
-    if (!clip || !this.ready.has(clip.media)) return null;
+    if (!clip?.media || !this.ready.has(clip.media)) return null;
     return mediaOf(project, clip) ?? null;
   }
 
@@ -307,7 +311,7 @@ export class TimelinePlayer {
   private soundAt(project: Project, frame: number): string | null {
     for (const t of tracksOf(project, 'audio')) {
       const c = clipOn(t, frame);
-      if (c) return c.media;
+      if (c?.media) return c.media;
     }
     return null;
   }
@@ -338,6 +342,8 @@ export class TimelinePlayer {
   }
 
   private async showFrame(frame: number, gen: number, project: Project, preview = false) {
+    // Titles need their fonts (loaded once, from the app's own files).
+    if (hasTitles(project.tracks.flatMap((t) => t.clips))) await titleFontsReady();
     const tracks = this.shownTracks(project);
     const entries = await Promise.all(tracks.map((t) => this.entriesAt(project, t, frame)));
     const close = () => entries.flat().forEach((e) => e.sample?.close());
@@ -616,6 +622,7 @@ export class TimelinePlayer {
   }
 
   private async playForward(gen: number, project: Project, from: number, clock: () => number, begin: (go: boolean) => void) {
+    if (hasTitles(project.tracks.flatMap((t) => t.clips))) await titleFontsReady();
     const f = this.state.fps;
     const end = this.state.end;
     const live = () => gen === this.generation && !this.disposed;

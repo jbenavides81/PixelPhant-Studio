@@ -73,7 +73,7 @@ test('files that are not good projects get a plain message and are never changed
   const damaged = path.join(dir, 'damaged.pphant');
   writeFileSync(damaged, '{"format":"pixelphant-project","version":1,"settings":{"width":1921}}');
   const newer = path.join(dir, 'newer.pphant');
-  writeFileSync(newer, '{"format":"pixelphant-project","version":7}');
+  writeFileSync(newer, '{"format":"pixelphant-project","version":99}');
   const notJson = path.join(dir, 'not-json.pphant');
   writeFileSync(notJson, 'hello');
   const video = path.join(dir, 'a-1080p30.mp4');

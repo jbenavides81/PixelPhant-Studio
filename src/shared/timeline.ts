@@ -46,6 +46,26 @@ export function mediaFrames(p: Project, m: Media): number {
   return Math.max(1, Math.floor(m.duration * fps(p) + 1e-6));
 }
 
+/** Whether a clip is a still picture or a title: no first or last frame, so it stretches as far as there's room. */
+export function isStill(p: Project, c: Clip): boolean {
+  return !!c.title || mediaOf(p, c)?.kind === 'image';
+}
+
+/**
+ * Puts a new clip (made by `make`, given its id and where it lands) `length` frames long on a
+ * track at `frame` (or the nearest clip edge there). Later clips move along to make room, as for
+ * media. Nothing goes on a locked track.
+ */
+export function placeClip(p: Project, trackId: string, frame: number, length: number, make: (id: string, at: number) => Clip): { project: Project; clipId: string | null; at: number } {
+  const track = p.tracks.find((t) => t.id === trackId);
+  const onto = new Set([trackId]);
+  const at = landingFrame(p, frame, new Set(), onto);
+  if (!track || track.lock) return { project: p, clipId: null, at };
+  const next = makeRoom(p, at, length, new Set(), onto);
+  const clip = make(idMaker(next)(), at);
+  return { project: { ...next, tracks: next.tracks.map((t) => (t.id === trackId ? { ...t, clips: sorted([...t.clips, clip]) } : t)) }, clipId: clip.id, at };
+}
+
 /** How long a media file is when first placed. */
 export function placedFrames(p: Project, m: Media): number {
   return m.kind === 'image' ? Math.max(1, Math.round(STILL_SECONDS * fps(p))) : mediaFrames(p, m);
@@ -447,8 +467,8 @@ export function trimRange(p: Project, id: string, edge: Edge, options: TrimOptio
   for (const cid of options.only ? [id] : withLinked(p, [id])) {
     const { track, clip: c } = findClip(p, cid)!;
     const m = mediaOf(p, c);
-    const still = m?.kind === 'image';
-    const total = m ? mediaFrames(p, m) : c.out;
+    const still = isStill(p, c);
+    const total = m ? mediaFrames(p, m) : still ? Math.round(STILL_MAX_SECONDS * fps(p)) : c.out;
     const offset = (edge === 'start' ? c.at : clipEnd(c)) - (edge === 'start' ? clip.at : clipEnd(clip));
     const room = edgeRoom(track, c, edge, options.ignore);
     if (edge === 'start') {
@@ -511,8 +531,8 @@ export function trimClip(p: Project, id: string, edge: Edge, frame: number, opti
 function moveEdge(p: Project, c: Clip, edge: Edge, delta: number): Clip {
   // Envelope points keep their places on the timeline, cut to the clip's new length.
   if (edge === 'end') return withRefit(fitFades({ ...c, out: c.out + delta }), 0, clipLength(c) + delta);
-  const still = mediaOf(p, c)?.kind === 'image';
-  // A picture has no "first frame": stretching its start just makes it longer.
+  const still = isStill(p, c);
+  // A picture (or a title) has no "first frame": stretching its start just makes it longer.
   return withRefit(fitFades(still ? { ...c, at: c.at + delta, out: c.out - delta } : { ...c, at: c.at + delta, in: c.in + delta }), delta, clipLength(c) - delta);
 }
 

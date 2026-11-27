@@ -335,7 +335,22 @@ Added 2026-11-26, from [docs/Plan_PanCrop.md](Plan_PanCrop.md), approved by the 
 - Overlap rules hold after every edit. Without Ctrl, a drop still never covers anything.
 - Whole-app tests, by mouse and keyboard: Ctrl-dragging, a crossfade's length and menu, Ctrl+T, the Transitions tab, undo.
 
-### Stops 2e to 2i
+### Stop 2e: titles (Muse)
+
+**The Titles tab:** Plain, Heading, Lower third and Credits (rolling up the screen), to drag onto a video track or add at the playhead. **Ctrl+Shift+T** adds a Plain title at the playhead, over everything (on a new video track above, if the highest one is busy there).
+- A title is a clip with no media file, 5 seconds long at first. It moves, trims, splits, fades and crossfades like any clip.
+- **The Clip tab:** its text (several lines), style, font (Inter or Inter Display), weight (all nine), size, colour, an outline, a box behind it (colour and how solid), alignment and where it sits. A new title opens here, ready to type.
+- **In the preview:** drag it to move it, a corner to resize its letters, the arrow keys to nudge it. A safe-areas button shows the action-safe and title-safe guides.
+
+**The project file:** format version 7. Older projects open unchanged.
+
+**Required checks:**
+- A title's text appears at the same place and size in the preview and in the export.
+- Text with Ω, accents and emoji draws correctly.
+- Titles survive saving and reopening exactly.
+- Whole-app tests, by mouse and keyboard: the Titles tab, Ctrl+Shift+T, typing, the look, dragging in the preview, undo.
+
+### Stops 2f to 2i
 
 Their checks are in [docs/Plan_Phase2.md](Plan_Phase2.md), section 5, and are copied here as each stop starts.
 

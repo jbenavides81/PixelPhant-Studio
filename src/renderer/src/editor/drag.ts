@@ -1,5 +1,6 @@
 // Drag and drop between the app's own panels, and from Windows' File Explorer.
 import { DIRECTIONS, TRANSITIONS, type Direction, type TransitionKind } from '../../../shared/transitions';
+import { TITLE_STYLES, type TitleStyle } from '../../../shared/titles';
 const api = window.pixelphant;
 
 /** The app's own drag type: a JSON list of file paths (from the Explorer tab). */
@@ -12,7 +13,26 @@ export const MEDIA_TYPE = 'application/x-pixelphant-media';
  * What the app itself is dragging right now. A drop target can't read a drag's data until the
  * drop, but the timeline wants to show where the clips will land while you drag.
  */
-export let dragging: { mediaIds?: string[]; paths?: string[]; transition?: DraggedTransition } | null = null;
+export let dragging: { mediaIds?: string[]; paths?: string[]; transition?: DraggedTransition; title?: TitleStyle } | null = null;
+
+/** A title style dragged from the Titles tab (stop 2e). */
+export const TITLE_TYPE = 'application/x-pixelphant-title';
+
+export function setDraggedTitle(event: React.DragEvent, style: TitleStyle): void {
+  event.dataTransfer.setData(TITLE_TYPE, style);
+  event.dataTransfer.effectAllowed = 'copy';
+  dragging = { title: style };
+}
+
+export function carriesTitle(event: React.DragEvent): boolean {
+  return [...event.dataTransfer.types].includes(TITLE_TYPE);
+}
+
+/** The title style a drop carries, checked. */
+export function droppedTitle(event: React.DragEvent): TitleStyle | null {
+  const s = event.dataTransfer.getData(TITLE_TYPE);
+  return TITLE_STYLES.some((t) => t.id === s) ? (s as TitleStyle) : null;
+}
 
 /** A transition dragged from the Transitions tab (stop 2d). */
 export interface DraggedTransition {

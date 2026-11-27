@@ -86,6 +86,8 @@ export function Preview({
   const player = useRef<Player | null>(null);
   const timeline = useRef<TimelinePlayer | null>(null);
   const [scrub, setScrub] = useState<number | null>(null);
+  // Safe-area guides over the timeline's picture (stop 2e): where some screens might cut text off.
+  const [safe, setSafe] = useState(false);
   const reportTl = useRef(onTimelineState);
   reportTl.current = onTimelineState;
   // The slider moves at once; the setting is saved when it stops moving.
@@ -224,6 +226,7 @@ export function Preview({
         data-dropped={t?.dropped ?? 0}
       >
         <canvas ref={timelineCanvas} className="pp-preview-canvas" data-testid="timeline-canvas" />
+        {safe && t?.ready && <SafeAreas canvas={timelineCanvas} />}
         {mode === 'timeline' && !playing && t?.ready && <LayerHandles project={project} clip={picture} frame={t.frame} canvas={timelineCanvas} update={update} />}
         {!t?.ready && <p className="pp-preview-empty pp-muted">Put clips on the timeline to see them here.</p>}
       </div>
@@ -292,6 +295,19 @@ export function Preview({
         <span className="pp-muted pp-timecode">/ {total}</span>
         {playing && Math.abs(rate) !== 1 && <span className="pp-tag">{rate > 0 ? `${rate}×` : `${-rate}× backwards`}</span>}
         {playing && rate === -1 && <span className="pp-tag">Backwards</span>}
+        {onTimeline && (
+          <button
+            type="button"
+            className="pp-icon-button"
+            aria-pressed={safe}
+            aria-label="Safe areas: show where some screens might cut the picture or text off"
+            title="Safe areas: keep important things inside the outer line, and text inside the inner one"
+            data-testid="safe-areas"
+            onClick={() => setSafe((v) => !v)}
+          >
+            <Icon name="safe" size={18} />
+          </button>
+        )}
         <span className="pp-volume" data-testid="preview-volume" data-volume={level} data-muted={muted ? 'true' : 'false'} data-gain={previewGain(level, muted).toFixed(4)}>
           <button
             type="button"
@@ -323,5 +339,30 @@ export function Preview({
         </span>
       </div>
     </section>
+  );
+}
+
+/**
+ * The safe areas over the timeline's picture: the outer line (90% of the frame) is what nearly every
+ * screen shows, the inner one (80%) is where text is safe. Guides only: never in the export.
+ */
+function SafeAreas({ canvas }: { canvas: React.RefObject<HTMLCanvasElement | null> }) {
+  const [box, setBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  useEffect(() => {
+    const c = canvas.current;
+    if (!c) return;
+    const measure = () => setBox({ left: c.offsetLeft, top: c.offsetTop, width: c.offsetWidth, height: c.offsetHeight });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(c);
+    return () => ro.disconnect();
+  }, [canvas]);
+  if (!box) return null;
+  const at = (k: number) => ({ left: box.left + (box.width * (1 - k)) / 2, top: box.top + (box.height * (1 - k)) / 2, width: box.width * k, height: box.height * k });
+  return (
+    <>
+      <div className="pp-safe-area" data-testid="safe-action" style={at(0.9)} />
+      <div className="pp-safe-area" data-testid="safe-title" style={at(0.8)} />
+    </>
   );
 }

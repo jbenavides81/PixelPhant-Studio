@@ -763,3 +763,9 @@ input[type='text'].pp-tl-rename { min-height: 1.6rem; width: 100%; min-width: 0;
 .pp-transition-actions { display: inline-flex; align-items: center; gap: 0.4rem; margin-left: auto; }
 /* While a clip is dragged over another without Ctrl: how to make a crossfade instead. */
 .pp-drag-hint { position: absolute; left: 50%; transform: translateX(-50%); top: 3.2rem; z-index: 20; display: flex; align-items: center; gap: 0.5rem; max-width: min(36rem, calc(100% - 2rem)); padding: 0.4rem 0.7rem; border: 2px solid var(--pp-focus); border-radius: 6px; background: var(--pp-surface); color: var(--pp-text); pointer-events: none; }
+/* Safe-area guides over the timeline's picture (stop 2e). */
+.pp-safe-area { position: absolute; box-sizing: border-box; border: 1px dashed var(--pp-focus); pointer-events: none; z-index: 2; }
+/* Titles (stop 2e): the text box in the Clip tab. */
+.pp-title-text { width: 100%; box-sizing: border-box; margin: 0 0 0.5rem; padding: 0.4rem 0.5rem; border: 1px solid var(--pp-border-strong); border-radius: 6px; background: var(--pp-bg); color: var(--pp-text); font: inherit; resize: vertical; }
+.pp-title-aligns { display: inline-flex; gap: 0.25rem; }
+.pp-title-aligns .pp-button[aria-checked='true'] { border-color: var(--pp-focus); outline: 2px solid var(--pp-focus); outline-offset: -1px; }

@@ -53,7 +53,7 @@ export function ExportDialog({
   const missing = useMemo(() => {
     const names = new Set<string>();
     for (const c of allClips(project)) {
-      if (ready.has(c.media)) continue;
+      if (!c.media || ready.has(c.media)) continue;
       const m = project.media.find((x) => x.id === c.media);
       names.add(m ? fileName(m.path) : 'a file that was removed');
     }

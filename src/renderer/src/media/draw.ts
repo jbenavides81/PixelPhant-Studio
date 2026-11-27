@@ -3,6 +3,7 @@ import { FRAME_BLACK, FRAME_WHITE } from '../../../shared/frame';
 import { BLEND_MODES, blendOf, clipAlpha, isFitted, layerAlpha, placement, type BlendMode } from '../../../shared/layers';
 import { clipEnd, clipsOn, type Clip, type Track } from '../../../shared/timeline';
 import { transitionOf, transitionProgress, type Direction, type TransitionKind } from '../../../shared/transitions';
+import { titlePicture } from './titles';
 
 // How a timeline picture is drawn, shared by the preview (timelinePlayer.ts) and the export
 // (exporter.ts), so the file looks exactly like the preview.
@@ -43,6 +44,8 @@ export interface Picture {
   alpha: number;
   /** The clip, for its position, size and crop (none: fitted, as large as fits, in the middle). */
   clip?: Clip | null;
+  /** The timeline frame, for a title that moves (credits roll). */
+  frame?: number;
 }
 
 /** During a crossfade: the later picture, the transition, how far through it is, and the track's opacity. */
@@ -116,8 +119,19 @@ export function drawLayers(g: Context2D, cw: number, ch: number, layers: readonl
 
 /** One picture, where its clip puts it, as solid as `alpha`, laid on with `op`, moved by (dx, dy) canvas pixels. */
 function drawOne(g: Context2D, l: Picture, cw: number, ch: number, W: number, H: number, alpha: number, op: GlobalCompositeOperation, dx = 0, dy = 0): void {
+  if (alpha <= 0) return;
+  if (l.clip?.title) {
+    // A title: its picture the size of the frame on this canvas (titles.ts), laid on like any picture.
+    const [fx, fy, fw, fh] = frameRect(cw, ch, W, H);
+    g.globalAlpha = Math.min(1, alpha);
+    g.globalCompositeOperation = op;
+    g.drawImage(titlePicture(l.clip, l.frame ?? l.clip.at, fw, fh, W, H), fx + dx, fy + dy);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+    return;
+  }
   const src = l.sample ?? l.still;
-  if (alpha <= 0 || !src) return;
+  if (!src) return;
   const w = l.sample ? l.sample.displayWidth : l.still!.width;
   const h = l.sample ? l.sample.displayHeight : l.still!.height;
   const { s, d } = layerRect(l, w, h, cw, ch, W, H);
@@ -256,7 +270,7 @@ export function trackLayer(track: Track, frame: number, pictures: readonly Track
   const blend = blendOf(track);
   if (here.length === 1) {
     const p = pic(here[0]);
-    return { sample: p.sample, still: p.still, alpha: layerAlpha(track, p.clip, frame), clip: p.clip, blend };
+    return { sample: p.sample, still: p.still, alpha: layerAlpha(track, p.clip, frame), clip: p.clip, blend, frame };
   }
   const [a, b] = [pic(here[0]), pic(here[1])];
   const x = { start: b.clip.at, frames: clipEnd(a.clip) - b.clip.at };
@@ -267,8 +281,9 @@ export function trackLayer(track: Track, frame: number, pictures: readonly Track
     alpha: clipAlpha(a.clip, frame),
     clip: a.clip,
     blend,
+    frame,
     transition: {
-      next: { sample: b.sample, still: b.still, alpha: clipAlpha(b.clip, frame), clip: b.clip },
+      next: { sample: b.sample, still: b.still, alpha: clipAlpha(b.clip, frame), clip: b.clip, frame },
       kind: tr.kind,
       dir: tr.dir,
       t: transitionProgress(x, frame),

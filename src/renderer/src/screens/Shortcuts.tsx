@@ -93,6 +93,15 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
     ],
   },
   {
+    group: 'Titles',
+    keys: [
+      ['Ctrl+Shift+T', 'Add a Plain title at the playhead, over everything; its text box opens in the Clip tab, ready to type'],
+      ['Drag from the Titles tab onto a video track', 'Plain, Heading, Lower third or Credits (they roll up the screen)'],
+      ['Select a title, then drag it in the preview', 'Move it; drag a corner to make the letters bigger or smaller. The arrow keys move it a pixel (Shift: 10)'],
+      ['The safe-areas button under the preview', 'Show where some screens might cut the picture off (outer line) or text (inner line)'],
+    ],
+  },
+  {
     group: 'Project',
     keys: [
       ['Ctrl+Z', 'Undo'],

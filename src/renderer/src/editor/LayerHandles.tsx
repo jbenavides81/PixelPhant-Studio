@@ -4,6 +4,8 @@ import { clampSize, layerOf, placement, setLayer, snapPlacement, type Placement 
 import type { Project } from '../../../shared/project';
 import { clipEnd, findClip, type Clip } from '../../../shared/timeline';
 import type { Update } from '../App';
+import { setTitle, titleName, TITLE_SIZE_MAX, TITLE_SIZE_MIN } from '../../../shared/titles';
+import { titleRect } from '../media/titles';
 
 // The selected picture's outline in the preview (stop 2b): drag inside it to move the picture,
 // drag a corner to resize it (keeping its shape). It snaps to the frame's edges and middle. When
@@ -59,15 +61,18 @@ export function LayerHandles({
   const H = project.settings.height;
   const found = clip ? findClip(project, clip.id) : undefined;
   const m = clip ? project.media.find((x) => x.id === clip.media) : undefined;
-  const shown = !!(clip && found && found.track.kind === 'video' && !found.track.hidden && !found.track.lock && m?.video && clip.at <= frame && frame < clipEnd(clip));
+  const title = clip?.title;
+  const shown = !!(clip && found && found.track.kind === 'video' && !found.track.hidden && !found.track.lock && (m?.video || title) && clip.at <= frame && frame < clipEnd(clip));
   useEffect(() => {
     if (!shown) drag.current = null;
   }, [shown]);
-  if (!shown || !box || !clip || !m?.video || box.width === 0) return null;
+  if (!shown || !box || !clip || box.width === 0) return null;
 
   const scale = box.width / W;
-  const pl = placement(clip, m.video.width, m.video.height, W, H);
-  const name = fileName(m.path);
+  // A title (stop 2e): its text block, where it is at this frame (titles.ts, as it's drawn).
+  const tr = title ? titleRect(clip, frame, H) : null;
+  const pl: Placement = tr ? { sx: 0, sy: 0, sw: tr.w, sh: tr.h, dx: tr.x, dy: tr.y, dw: tr.w, dh: tr.h } : placement(clip, m!.video!.width, m!.video!.height, W, H);
+  const name = title ? `Title ${titleName(title)}` : fileName(m!.path);
 
   const begin = (e: React.PointerEvent, kind: Drag['kind']) => {
     if (e.button !== 0) return;
@@ -86,11 +91,13 @@ export function LayerHandles({
     const dy = (e.clientY - d.startY) / scale;
     const reach = SNAP_PX / scale;
     const now = layerOf(d.clip, W, H);
+    const t0 = d.clip.title;
     if (d.kind === 'move') {
       const moved = { ...d.pl, dx: d.pl.dx + dx, dy: d.pl.dy + dy };
       const s = e.shiftKey ? { dx: 0, dy: 0 } : snapPlacement(moved, W, H, reach);
       setSnap({ x: s.dx !== 0, y: s.dy !== 0 });
-      update((p) => setLayer(p, [d.clip.id], { x: now.x + dx + s.dx, y: now.y + dy + s.dy }), undefined, { history: false });
+      if (t0) update((p) => setTitle(p, [d.clip.id], { x: t0.x + dx + s.dx, y: t0.y + dy + s.dy }), undefined, { history: false });
+      else update((p) => setLayer(p, [d.clip.id], { x: now.x + dx + s.dx, y: now.y + dy + s.dy }), undefined, { history: false });
       return;
     }
     // A corner: the opposite corner stays where it is, and the picture keeps its shape.
@@ -101,6 +108,14 @@ export function LayerHandles({
     const wantW = Math.abs((east ? d.pl.dx + d.pl.dw + dx : d.pl.dx + dx) - fixedX);
     const wantH = Math.abs((south ? d.pl.dy + d.pl.dh + dy : d.pl.dy + dy) - fixedY);
     const factor = Math.max(wantW / d.pl.dw, wantH / d.pl.dh);
+    if (t0) {
+      // A title's corner: its letters bigger or smaller, the opposite corner staying put.
+      const size = Math.min(TITLE_SIZE_MAX, Math.max(TITLE_SIZE_MIN, Math.round(t0.size * factor)));
+      const f = size / t0.size;
+      setSnap({ x: false, y: false });
+      update((p) => setTitle(p, [d.clip.id], { size, x: fixedX + (t0.x - fixedX) * f, y: fixedY + (t0.y - fixedY) * f }), undefined, { history: false });
+      return;
+    }
     const size = clampSize(now.size * factor);
     const f = size / now.size;
     // The picture's middle moves so the fixed corner stays put.
@@ -124,7 +139,8 @@ export function LayerHandles({
     // The picture moves; the preview's own arrow keys (frame steps) don't run.
     e.preventDefault();
     e.stopPropagation();
-    update((p) => setLayer(p, [clip.id], (c) => ({ x: layerOf(c, W, H).x + by[0], y: layerOf(c, W, H).y + by[1] })));
+    if (title) update((p) => setTitle(p, [clip.id], (t) => ({ x: t.x + by[0], y: t.y + by[1] })));
+    else update((p) => setLayer(p, [clip.id], (c) => ({ x: layerOf(c, W, H).x + by[0], y: layerOf(c, W, H).y + by[1] })));
   };
 
   const corners: Corner[] = ['nw', 'ne', 'sw', 'se'];

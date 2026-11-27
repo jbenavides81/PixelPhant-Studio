@@ -332,7 +332,7 @@ describe('project format 6', () => {
     const p = setTransition(addTransition(three(), 'c3', 'push', 'right').project, ['c4'], { curve: 'straight' });
     const text = serializeProject(p);
     expect(JSON.parse(text).version).toBe(PROJECT_VERSION);
-    expect(PROJECT_VERSION).toBe(6);
+    expect(PROJECT_VERSION).toBeGreaterThanOrEqual(6);
     const r = parseProject(text);
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.project.tracks).toEqual(p.tracks);

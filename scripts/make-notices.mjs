@@ -13,7 +13,7 @@ export const SHIPPED = [
   { name: 'scheduler', what: 'Used by React' },
   { name: 'zod', what: 'Checking project and settings files' },
   { name: 'mediabunny', what: 'Reading and writing video files (MP4, MOV, WebM and others). Shipped unchanged; its source is at https://github.com/Vanilagy/mediabunny' },
-  { name: 'inter-ui', what: 'The Inter font' },
+  { name: 'inter-ui', what: 'The Inter and Inter Display fonts (the app, and titles)' },
 ];
 
 function licenceText(dir) {

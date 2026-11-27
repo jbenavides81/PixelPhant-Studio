@@ -526,7 +526,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 ## inter-ui 4.1.1
 
-The Inter font. Licence: OFL-1.1.
+The Inter and Inter Display fonts (the app, and titles). Licence: OFL-1.1.
 
 Copyright (c) 2016-2018 The Inter Project Authors (me@rsms.me)
 

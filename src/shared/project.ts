@@ -5,15 +5,16 @@ import { z } from 'zod';
 // (pictures) and pan (sound); version 4 picture layers: each picture clip's position, size, crop and
 // opacity, and each picture track's opacity and blend mode; version 5 envelopes, points over time for
 // a clip's volume, pan or opacity (docs/Plan_Phase2.md); version 6 crossfades: two clips on a track
-// may overlap, and the later one says how it takes over. It's JSON: a list of edits that points at
+// may overlap, and the later one says how it takes over; version 7 titles: a clip on a video track
+// with a title (its text and look) instead of a media file. It's JSON: a list of edits that points at
 // media files on disk. The app never changes those media files. Older projects open unchanged,
-// with everything new at its default, and are saved as version 6.
+// with everything new at its default, and are saved as version 7.
 //
 // Times on the timeline (`in`, `out`, `at`) are whole frames at the project's frame rate, never
 // seconds, so they can't drift. Frame rates are fractions: 29.97 is 30000/1001.
 
 export const PROJECT_FORMAT = 'pixelphant-project';
-export const PROJECT_VERSION = 6;
+export const PROJECT_VERSION = 7;
 /** The most tracks of each kind (pictures, sound). */
 export const MAX_TRACKS = 10;
 export const PROJECT_EXTENSION = 'pphant';
@@ -73,6 +74,31 @@ const envelope = (min: number, max: number) =>
     .min(1)
     .max(1000)
     .refine((pts) => pts.every((p, i) => i === 0 || p.f > pts[i - 1].f), { message: "an envelope's points must be in order, one to a frame" });
+const colour = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+const place = z.number().int().min(-100_000).max(100_000);
+/**
+ * A title (stop 2e, docs/Plan_Phase2.md section 2.5): its text and look. x and y are where it sits in
+ * the frame, in project pixels: the middle of the text block up and down, and its left edge, middle
+ * or right edge across, by its alignment. Size is the text's height in project pixels.
+ */
+const titleSchema = z
+  .object({
+    style: z.enum(['plain', 'heading', 'lower-third', 'credits']),
+    text: z.string().max(10_000),
+    font: z.enum(['inter', 'inter-display']),
+    weight: z.number().int().min(100).max(900).multipleOf(100),
+    size: z.number().int().min(8).max(1000),
+    colour,
+    align: z.enum(['left', 'centre', 'right']),
+    x: place,
+    y: place,
+    /** A line around each letter. Missing means none. */
+    outline: z.object({ colour, width: z.number().int().min(1).max(100) }).strict().optional(),
+    /** A box behind the text. Missing means none. */
+    box: z.object({ colour, opacity: percent }).strict().optional(),
+  })
+  .strict();
+
 const fade = z
   .object({ frames: z.number().int().min(1).max(2 ** 31 - 1), shape: z.enum(['smooth', 'linear', 'fast', 'slow']) })
   .strict();
@@ -80,7 +106,10 @@ const fade = z
 const clipSchema = z
   .object({
     id,
-    media: id,
+    /** The media file it shows; a title has none. */
+    media: id.optional(),
+    /** A title clip: its text and look, instead of a media file (stop 2e). */
+    title: titleSchema.optional(),
     in: frame,
     out: frame,
     at: frame,
@@ -113,6 +142,7 @@ const clipSchema = z
       .optional(),
   })
   .strict()
+  .refine((c) => !!c.media !== !!c.title, { message: 'a clip has a media file or a title, not both or neither' })
   .refine((c) => c.out > c.in, { message: 'a clip must end after it starts' })
   .refine((c) => (c.fadeIn?.frames ?? 0) + (c.fadeOut?.frames ?? 0) <= c.out - c.in, { message: "a clip's fades are longer than the clip" });
 
@@ -144,7 +174,7 @@ export const projectSchema = z
   .object({
     format: z.literal(PROJECT_FORMAT),
     // Older versions are read as the current one: they just have nothing new set.
-    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(PROJECT_VERSION)]).transform((): typeof PROJECT_VERSION => PROJECT_VERSION),
+    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(PROJECT_VERSION)]).transform((): typeof PROJECT_VERSION => PROJECT_VERSION),
     settings: settingsSchema,
     media: z.array(mediaSchema),
     tracks: z.array(trackSchema),
@@ -267,7 +297,9 @@ function crossCheck(p: Project): string[] {
     for (const c of t.clips) {
       if (clipIds.has(c.id)) problems.push(`clip ${c.id} is listed twice`);
       clipIds.set(c.id, t.id);
-      if (!mediaIds.has(c.media)) problems.push(`clip ${c.id} uses media ${c.media}, which isn't in the project`);
+      if (c.media !== undefined && !mediaIds.has(c.media)) problems.push(`clip ${c.id} uses media ${c.media}, which isn't in the project`);
+      if (c.title && t.kind !== 'video') problems.push(`clip ${c.id} is a title on a sound track`);
+      if (c.title && (c.position || c.size !== undefined || c.crop || c.linkedTo)) problems.push(`clip ${c.id} is a title, but has a picture's position, size, crop or link`);
       if (t.kind === 'audio' && (c.position || c.size !== undefined || c.crop || c.opacity !== undefined || c.envelopes?.opacity)) problems.push(`clip ${c.id} is sound, but has picture settings`);
       if (t.kind === 'video' && (c.envelopes?.volume || c.envelopes?.pan)) problems.push(`clip ${c.id} is a picture, but has sound envelopes`);
       if (t.kind === 'audio' && (c.transition?.kind || c.transition?.dir)) problems.push(`clip ${c.id} is sound, but has a picture transition`);

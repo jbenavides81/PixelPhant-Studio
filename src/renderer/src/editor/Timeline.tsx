@@ -94,7 +94,8 @@ import type { Update } from '../App';
 import { Icon, type IconName } from '../components/Icon';
 import { measurePeak } from '../media/measure';
 import { rulerLabel, rulerSteps } from '../../../shared/ruler';
-import { carriesFiles, carriesMedia, carriesTransition, dragging, droppedMedia, droppedPaths, droppedTransition } from './drag';
+import { insertTitle, titleName, TITLE_STYLES, type TitleStyle } from '../../../shared/titles';
+import { carriesFiles, carriesMedia, carriesTitle, carriesTransition, dragging, droppedMedia, droppedPaths, droppedTitle, droppedTransition } from './drag';
 import type { MediaView } from './useProjectMedia';
 
 // The timeline (Conduit): up to 10 picture tracks and 10 sound tracks (docs/Plan_Phase2.md). The
@@ -234,6 +235,8 @@ export function Timeline({
   onEnvelope,
   envelopeHintSeen = true,
   onEnvelopeHintSeen,
+  onTitleAdded,
+  selectRequest = null,
   grow = false,
 }: {
   visible: boolean;
@@ -267,6 +270,10 @@ export function Timeline({
   /** Whether the first-time note on adding envelope points has been seen, and saying it has. */
   envelopeHintSeen?: boolean;
   onEnvelopeHintSeen?: () => void;
+  /** A title was added (stop 2e): the Clip tab opens on it, ready to type. */
+  onTitleAdded?: (clipId: string) => void;
+  /** Clips to select, from outside the timeline (a title added from the Titles tab). */
+  selectRequest?: { ids: string[]; n: number } | null;
 }) {
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
   const [snapping, setSnapping] = useState(true);
@@ -311,6 +318,9 @@ export function Timeline({
   useEffect(() => {
     reportSelection.current?.(liveKey ? liveKey.split('|') : []);
   }, [liveKey]);
+  useEffect(() => {
+    if (selectRequest) setSelected(new Set(selectRequest.ids));
+  }, [selectRequest]);
   const shownSelection = useMemo(() => new Set([...withLinked(project, live)].filter((id) => !isLocked(project, id))), [project, live]);
 
   // ---- geometry ----
@@ -581,7 +591,7 @@ export function Timeline({
     async (ids: string[]) => {
       const targets = soundClips(project, ids).map((id) => findClip(project, id)!.clip);
       if (targets.length === 0) return onMessage('Select a sound clip (or a video with its sound) to normalize.');
-      const usable = targets.filter((c) => views[c.media]?.state === 'ready');
+      const usable = targets.filter((c) => (c.media ? views[c.media] : undefined)?.state === 'ready');
       if (usable.length < targets.length) return onMessage("A clip's file is offline, so it can't be measured.");
       onMessage('Measuring the loudest point…');
       const levels = new Map<string, number>();
@@ -732,6 +742,18 @@ export function Timeline({
     if (next && next !== project) edit(() => next!);
   };
 
+  // ---- titles (stop 2e) ----
+
+  /** Adds a title at a frame (the highest video track, or `number`), selects it, and opens it to type into. */
+  const addTitle = (style: TitleStyle, frame: number, number?: number) => {
+    const r = insertTitle(project, style, frame, number);
+    if (!r.clipId) return onMessage('That video track is locked, so a title can’t go on it.');
+    edit(() => r.project);
+    setSelected(new Set([r.clipId]));
+    onTitleAdded?.(r.clipId);
+    onMessage(`Added a ${TITLE_STYLES.find((t) => t.id === style)!.label} title. Type its text in the Clip tab.`);
+  };
+
   // ---- crossfades and transitions (stop 2d) ----
 
   const xfadeText = (x: Crossfade) => `${x.frames} frames (${lengthText(x.frames, f)})`;
@@ -820,6 +842,10 @@ export function Timeline({
     else if (e.ctrlKey && !e.altKey && !e.shiftKey && (k === 't' || k === 'T')) {
       onActivate();
       transitionAtPlayhead();
+    } else if (e.ctrlKey && !e.altKey && e.shiftKey && (k === 't' || k === 'T')) {
+      // A Plain title at the playhead, on the highest video track (stop 2e).
+      onActivate();
+      addTitle('plain', playhead);
     }
     else if (e.ctrlKey && e.shiftKey && !e.altKey && (k === 'c' || k === 'C')) {
       // Position and crop: the selected picture (a video's sound counts for its picture).
@@ -1119,7 +1145,45 @@ export function Timeline({
     onMessage(findClip(project, target.id)!.track.kind === 'audio' ? `Sound crossfade, ${r.frames} frames long.` : `${name}, ${r.frames} frames long.`);
   };
 
+  /** The video track under the pointer, for a title. */
+  const titleRow = (clientY: number) => {
+    const y = clientY - content.current!.getBoundingClientRect().top;
+    const row = rows.find((r) => y >= r.top && y < r.top + r.height);
+    return row?.track.kind === 'video' ? row : undefined;
+  };
+
+  const onTitleDrag = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const row = titleRow(e.clientY);
+    if (!row || row.track.lock) {
+      e.dataTransfer.dropEffect = 'none';
+      setDrop(null);
+      return;
+    }
+    e.dataTransfer.dropEffect = 'copy';
+    const length = Math.round(5 * f);
+    let frame = Math.round(frameAt(e.clientX));
+    const s = snapTo([frame, frame + length], new Set());
+    if (s) frame += s[1];
+    setDrop({ frame: landingFrame(project, frame, new Set(), new Set([row.track.id])), length, snap: s ? s[0] : null, track: row.number, kinds: ['video'] });
+  };
+
+  const onTitleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const mark = drop;
+    setDrop(null);
+    onActivate();
+    const style = droppedTitle(e);
+    const row = titleRow(e.clientY);
+    if (!style) return;
+    if (!row) return onMessage('Drop a title on a video track.');
+    addTitle(style, mark?.frame ?? Math.round(frameAt(e.clientX)), row.number);
+  };
+
   const onDragOver = (e: React.DragEvent) => {
+    if (carriesTitle(e)) return onTitleDrag(e);
     if (carriesTransition(e)) return onTransitionDrag(e);
     if (!carriesMedia(e) && !carriesFiles(e)) return;
     e.preventDefault();
@@ -1143,6 +1207,7 @@ export function Timeline({
   };
 
   const onDrop = (e: React.DragEvent) => {
+    if (carriesTitle(e)) return onTitleDrop(e);
     if (carriesTransition(e)) return onTransitionDrop(e);
     if (!carriesMedia(e) && !carriesFiles(e)) return;
     e.preventDefault();
@@ -1365,7 +1430,7 @@ export function Timeline({
                       clip={c}
                       kind={t.kind}
                       project={shown}
-                      view={views[c.media]}
+                      view={c.media ? views[c.media] : undefined}
                       zoom={zoom}
                       selected={shownSelection.has(c.id)}
                       onPointerDown={(e) => onClipDown(e, c)}
@@ -1386,7 +1451,7 @@ export function Timeline({
                             ? trimDrag
                             : null
                       }
-                      onPanCrop={t.kind === 'video' && onPanCrop ? () => onPanCrop(c.id) : undefined}
+                      onPanCrop={t.kind === 'video' && onPanCrop && !c.title ? () => onPanCrop(c.id) : undefined}
                       onMenu={(x, y) => {
                         onActivate();
                         if (!shownSelection.has(c.id)) setSelected(new Set([c.id]));
@@ -1474,7 +1539,7 @@ export function Timeline({
                 onRemoveFades={() => edit((p) => setFade(setFade(p, live.size ? live : [menu.id], 'in', 0), live.size ? live : [menu.id], 'out', 0))}
                 onResetLevel={() => edit((p) => setClipGain(p, live.size ? live : [menu.id], 0))}
                 onNormalize={() => void normalize(live.size ? [...live] : [menu.id])}
-                onPanCrop={onPanCrop ? () => onPanCrop(menu.id) : undefined}
+                onPanCrop={onPanCrop && !findClip(project, menu.id)?.clip.title ? () => onPanCrop(menu.id) : undefined}
                 onClearEnvelope={(env) => edit((p) => clearEnvelope(p, menu.id, env))}
                 showing={envelope}
                 onShowEnvelope={(env) => showEnvelope(envelope === env ? null : env)}
@@ -1743,7 +1808,8 @@ function ClipBox({
   onShowEnvelope: (env: EnvelopeKind) => void;
 }) {
   const m = project.media.find((x) => x.id === clip.media);
-  const name = m ? fileName(m.path) : 'Missing';
+  // A title is named by its first line of text (stop 2e).
+  const name = clip.title ? titleName(clip.title) : m ? fileName(m.path) : 'Missing';
   const f = projectFps(project);
   const offline = view && view.state !== 'ready' && view.state !== 'checking';
   const width = Math.max(2, (clip.out - clip.in) * zoom);
@@ -1775,6 +1841,7 @@ function ClipBox({
       role="button"
       tabIndex={0}
       data-kind={kind}
+      data-title={clip.title ? clip.title.style : undefined}
       data-testid="clip"
       data-id={clip.id}
       data-media={clip.media}
@@ -1796,7 +1863,7 @@ function ClipBox({
         .map(([k, pts]) => `${k}:${pts?.length ?? 0}`)
         .join(' ')}
       aria-pressed={selected}
-      aria-label={`${name}, ${kind === 'video' ? 'picture' : 'sound'}, from ${timecode(clip.at / f, f)} to ${timecode(clipEnd(clip) / f, f)}${kind === 'audio' && gain !== 0 ? `, level ${dbText(gain)}` : ''}${fadeWords ? `, ${fadeWords}` : ''}${clip.linkedTo ? ', linked' : ''}${offline ? ', offline' : ''}`}
+      aria-label={`${name}, ${clip.title ? 'title' : kind === 'video' ? 'picture' : 'sound'}, from ${timecode(clip.at / f, f)} to ${timecode(clipEnd(clip) / f, f)}${kind === 'audio' && gain !== 0 ? `, level ${dbText(gain)}` : ''}${fadeWords ? `, ${fadeWords}` : ''}${clip.linkedTo ? ', linked' : ''}${offline ? ', offline' : ''}`}
       style={{ left: clip.at * zoom, width }}
       onPointerDown={onPointerDown}
       onKeyDown={(e) => {
@@ -1830,6 +1897,7 @@ function ClipBox({
         {offline ? 'Offline: ' : ''}
         {name}
       </span>
+      {clip.title && width > 40 && <Icon name="title" size={14} />}
       {clip.linkedTo && width > 40 && <Icon name="link" size={14} />}
       {(clip.fadeIn || clip.fadeOut) && <FadeShade width={width} clip={clip} zoom={zoom} />}
       {offStart > 0 && <span className="pp-split-mark" data-edge="start" data-testid="split-mark" title={splitText(project, clip, 'start', kind)} />}

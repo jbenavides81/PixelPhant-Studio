@@ -18,6 +18,7 @@ import type { Project } from '../../../shared/project';
 import { clipEnd, fps as projectFps, laneClips, mediaOf, sourceSeconds, type Clip, type Track } from '../../../shared/timeline';
 import { tracksOf } from '../../../shared/tracks';
 import { drawLayers, trackLayer, type Layer, type TrackPicture } from './draw';
+import { hasTitles, titleFontsReady } from './titles';
 import { MixGraph } from './mixGraph';
 import { openInput, readWhole, type OpenedInput } from './source';
 
@@ -74,7 +75,7 @@ class Sources {
   constructor(private readonly ready: Set<string>) {}
 
   usable(project: Project, clip: Clip | undefined): Media | null {
-    if (!clip || !this.ready.has(clip.media)) return null;
+    if (!clip?.media || !this.ready.has(clip.media)) return null;
     return mediaOf(project, clip) ?? null;
   }
 
@@ -320,6 +321,8 @@ export async function runExport(r: ExportRequest): Promise<ExportOutcome> {
   const sound = new Sound(project, sources, s.sampleRate);
   let output: Output | null = null;
   try {
+    // Titles need their fonts (loaded once, from the app's own files).
+    if (hasTitles(project.tracks.flatMap((t) => t.clips))) await titleFontsReady();
     if (!(await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: s.sampleRate, bitrate: s.audioBitrate }))) {
       throw new Error("This PC can't make AAC sound.");
     }

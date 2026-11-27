@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 1.5.0:** the cut editor, now with several tracks, picture layers, envelopes and transitions. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place pictures anywhere in the frame, set levels, pan and fades, crossfade between clips, and export an MP4. Phase 2 adds picture layers, transitions, titles and more, one step at a time; see [docs/Plan_Phase2.md](docs/Plan_Phase2.md) and [docs/Roadmap.md](docs/Roadmap.md).
+**Version 1.6.0:** the cut editor, now with several tracks, picture layers, envelopes, transitions and titles. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place pictures anywhere in the frame, set levels, pan and fades, crossfade between clips, add titles, and export an MP4. Phase 2 adds picture layers, transitions, titles and more, one step at a time; see [docs/Plan_Phase2.md](docs/Plan_Phase2.md) and [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -91,6 +91,16 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **On the timeline** a crossfade is a box with a cross over the overlap. Drag either end to make it longer or shorter, or Tab to it and press **Left** or **Right** (Shift: 10 frames); **Delete** removes it. Right-click it (or press the Menu key) for its transition, which way it goes, its length, and Remove.
 - At most two clips overlap at once, and never one inside the other. Nothing is split inside a crossfade.
 - The preview and the export draw the transitions with the same code, so they match to the frame.
+
+### Titles
+
+- **The Titles tab** has four styles: **Plain**, **Heading** (large, bold, centred), **Lower third** (a name with a smaller line below it, near the bottom left, on a box) and **Credits** (lines that roll up the screen). Drag one onto a video track, or use **Add at playhead**. **Ctrl+Shift+T** adds a Plain title at the playhead.
+- A title added at the playhead goes over everything: on the highest video track if it's free there, or on a new video track above it, so it never pushes your video along.
+- **Type its text** in the Clip tab, which opens on a new title ready to type. Several lines are fine, and so are letters like Ω and é, and emoji.
+- **Its look**, in the Clip tab: the font (Inter or Inter Display) and weight (Thin to Black), size, colour, a line around the letters, a box behind the text (its colour and how solid), lining the lines up left, centre or right, and where it sits. Or drag it in the preview, and drag a corner to make the letters bigger or smaller.
+- A title is a clip like any other: move it, trim or stretch it, split it, fade it, give it an opacity envelope, crossfade into it, or change its track's blend mode.
+- **Safe areas:** the button under the preview shows two guides: keep important things inside the outer one, and text inside the inner one, so no screen cuts them off. They're never in the export.
+- The preview and the export draw titles with the same code and the same fonts, which ship with the app.
 
 ### Picture and sound apart
 
@@ -189,8 +199,8 @@ PixelPhantΩ Studio is an Electron app (React and TypeScript).
 
 - **Video** is decoded and encoded by WebCodecs, which is built into Electron and uses your graphics card where it can. [Mediabunny](https://github.com/Vanilagy/mediabunny) reads and writes the video files.
 - **No FFmpeg.** There's no separate FFmpeg program; the reasons and the measurements are in [docs/Phase0_Plan.md](docs/Phase0_Plan.md).
-- **Projects** are readable JSON, format version 6 (older projects still open; a project saved by a newer version says so plainly in an older one). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
-- **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, levels, pan and fades in `src/shared/mix.ts`, envelopes in `src/shared/envelopes.ts`, and crossfades and transitions in `src/shared/transitions.ts`. Each is tested on its own, along with its undo.
+- **Projects** are readable JSON, format version 7 (older projects still open; a project saved by a newer version says so plainly in an older one). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
+- **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, levels, pan and fades in `src/shared/mix.ts`, envelopes in `src/shared/envelopes.ts`, crossfades and transitions in `src/shared/transitions.ts`, and titles in `src/shared/titles.ts` (drawn by `src/renderer/src/media/titles.ts`). Each is tested on its own, along with its undo.
 - **Sound** is mixed by Chromium's built-in sound engine (the Web Audio API): each clip's level and fades, then its track's fader and pan, then the master. Every sound track plays at once.
 - **Pictures** from every video track that isn't hidden are decoded at once and drawn from Video 1 up (`src/renderer/src/media/draw.ts`), by the same code in the preview and the export, each with its position, size, crop, opacity and blend mode (`src/shared/layers.ts`). Blend modes are the canvas's own, drawn on the graphics card.
 - **The export** uses the same mixing code, rendered offline, and draws each picture with the same code as the preview. WebCodecs encodes the video, and Mediabunny writes the MP4 in pieces that the app saves to disk.

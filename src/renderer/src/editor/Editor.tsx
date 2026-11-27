@@ -20,11 +20,13 @@ import { useTimelineHeight } from './Splitter';
 import { Timeline, type TimelineControls } from './Timeline';
 import { useProjectMedia, type ImportReport } from './useProjectMedia';
 import { TransitionsPanel } from './TransitionsPanel';
+import { TitlesPanel } from './TitlesPanel';
+import { insertTitle } from '../../../shared/titles';
 import { transitionNearPlayhead } from '../../../shared/transitions';
 
 const api = window.pixelphant;
 
-type Tab = 'media' | 'explorer' | 'mixer' | 'clip' | 'transitions';
+type Tab = 'media' | 'explorer' | 'mixer' | 'clip' | 'transitions' | 'titles';
 
 export interface EditorMessage {
   text: string;
@@ -253,6 +255,14 @@ export function Editor({
   }, [handle]);
 
   // Using the timeline shows it in the preview, unless the Position and crop view is open: it stays.
+  // A new title (stop 2e): the Clip tab opens on it, with its text box ready to type into.
+  const [focusTitle, setFocusTitle] = useState(0);
+  const [selectRequest, setSelectRequest] = useState<{ ids: string[]; n: number } | null>(null);
+  const titleAdded = useCallback(() => {
+    setTab('clip');
+    // After the selection reaches the Clip tab.
+    requestAnimationFrame(() => setFocusTitle((n) => n + 1));
+  }, []);
   const activateTimeline = useCallback(() => setMode((m) => (m === 'pancrop' ? m : 'timeline')), []);
 
   /** Opens the Position and crop view for a picture clip (the playhead goes onto it), or closes it. */
@@ -265,6 +275,8 @@ export function Editor({
       }
       const f = findClip(project, clipId);
       if (!f || f.track.kind !== 'video') return;
+      // A title has no picture of its own to crop: it's moved and sized in the preview and the Clip tab.
+      if (f.clip.title) return onMessage({ text: 'A title has no Position and crop view: drag it in the preview, or set where it sits in the Clip tab.' });
       if (f.track.lock) return onMessage({ text: `${trackName(project, f.track)} is locked. Unlock it to change its clips.` });
       setPanCrop(clipId);
       setMode('pancrop');
@@ -444,6 +456,10 @@ export function Editor({
               <Icon name="transition" size={18} />
               Transitions
             </button>
+            <button type="button" role="tab" id="tab-titles" aria-selected={tab === 'titles'} aria-controls="panel-titles" className="pp-tab" onClick={() => setTab('titles')} data-testid="tab-titles">
+              <Icon name="title" size={18} />
+              Titles
+            </button>
           </div>
           <div role="tabpanel" id="panel-media" aria-labelledby="tab-media" hidden={tab !== 'media'} className="pp-tabpanel">
             <MediaPanel
@@ -466,7 +482,20 @@ export function Editor({
             <Mixer project={project} update={update} handle={handle} visible={visible && tab === 'mixer'} selected={selectedClips} envelope={envelope} onEnvelope={setEnvelope} />
           </div>
           <div role="tabpanel" id="panel-clip" aria-labelledby="tab-clip" hidden={tab !== 'clip'} className="pp-tabpanel">
-            <ClipPanel project={project} update={update} selected={selectedClips} trackId={layerTrack} onPanCrop={openPanCrop} showing={mode === 'pancrop' ? panCrop : null} envelope={envelope} onEnvelope={setEnvelope} />
+            <ClipPanel project={project} update={update} selected={selectedClips} trackId={layerTrack} onPanCrop={openPanCrop} showing={mode === 'pancrop' ? panCrop : null} envelope={envelope} onEnvelope={setEnvelope} focusTitle={focusTitle} />
+          </div>
+          <div role="tabpanel" id="panel-titles" aria-labelledby="tab-titles" hidden={tab !== 'titles'} className="pp-tabpanel">
+            <TitlesPanel
+              onAdd={(style) => {
+                activateTimeline();
+                const r = insertTitle(project, style, controls.frame);
+                if (!r.clipId) return onMessage({ text: 'The highest video track is locked, so a title can’t go on it.' });
+                update(() => r.project);
+                setSelectRequest((x) => ({ ids: [r.clipId!], n: (x?.n ?? 0) + 1 }));
+                titleAdded();
+                onMessage({ text: 'Added a title. Type its text in the Clip tab.' });
+              }}
+            />
           </div>
           <div role="tabpanel" id="panel-transitions" aria-labelledby="tab-transitions" hidden={tab !== 'transitions'} className="pp-tabpanel">
             <TransitionsPanel
@@ -527,6 +556,8 @@ export function Editor({
         onEnvelope={setEnvelope}
         envelopeHintSeen={envelopeHintSeen}
         onEnvelopeHintSeen={onEnvelopeHintSeen}
+        onTitleAdded={titleAdded}
+        selectRequest={selectRequest}
         onTrackLayer={(id) => {
           setLayerTrack(id);
           setTab('clip');

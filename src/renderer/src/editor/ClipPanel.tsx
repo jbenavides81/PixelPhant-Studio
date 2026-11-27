@@ -6,6 +6,8 @@ import { findClip, type Clip, type Track } from '../../../shared/timeline';
 import { trackName } from '../../../shared/tracks';
 import type { Update } from '../App';
 import { Icon } from '../components/Icon';
+import { TitleFields } from './TitleFields';
+import { titleName } from '../../../shared/titles';
 import { SlideNumber } from './SlideNumber';
 import { EnvelopeRows } from './EnvelopeRows';
 import type { EnvelopeKind } from '../../../shared/envelopes';
@@ -110,6 +112,7 @@ export function ClipPanel({
   showing,
   envelope = null,
   onEnvelope,
+  focusTitle = 0,
 }: {
   project: Project;
   update: Update;
@@ -122,6 +125,8 @@ export function ClipPanel({
   /** The envelope showing on the timeline, and showing one (the Opacity over time row). */
   envelope?: EnvelopeKind | null;
   onEnvelope?: (env: EnvelopeKind | null) => void;
+  /** Changes when a new title is added: its text box takes the keyboard. */
+  focusTitle?: number;
 }) {
   const open = showing ? findClip(project, showing) : undefined;
   const clip = open?.track.kind === 'video' ? open.clip : pictureOf(project, selected);
@@ -134,7 +139,20 @@ export function ClipPanel({
 
   return (
     <div className="pp-clip-panel" data-testid="clip-panel">
-      {clip ? (
+      {clip?.title ? (
+        <section className="pp-section" aria-label="Title">
+          <h2 className="pp-strong pp-clip-panel-title" data-testid="clip-panel-name">
+            Title: {titleName(clip.title)}
+          </h2>
+          <p className="pp-muted pp-clip-panel-note">
+            On {trackName(project, found!.track)}. Type the text below. In the preview, drag the title to move it, or a corner to make it bigger or smaller.
+            {locked ? ' This track is locked, so nothing here can be changed.' : ''}
+          </p>
+          <TitleFields project={project} update={update} clip={clip} disabled={locked} focusText={focusTitle} />
+          <LayerFields project={project} update={update} clip={clip} disabled={locked} parts={['opacity']} />
+          {onEnvelope && <EnvelopeRows clip={clip} kind="video" showing={envelope} onShow={onEnvelope} />}
+        </section>
+      ) : clip ? (
         <section className="pp-section" aria-label="Picture">
           <h2 className="pp-strong pp-clip-panel-title" data-testid="clip-panel-name">
             {m ? fileName(m.path) : 'Clip'}
@@ -155,7 +173,7 @@ export function ClipPanel({
         </section>
       ) : (
         <p className="pp-muted" data-testid="clip-panel-empty">
-          Select one video or picture clip on the timeline to set where it sits in the frame, its size, crop and opacity.
+          Select one video, picture or title clip on the timeline to set where it sits in the frame, its size, crop and opacity, or a title's text and look.
         </p>
       )}
       {track && (
