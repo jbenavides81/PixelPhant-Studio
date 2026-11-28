@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AppInfo, ExportSuggestion, GpuInfo, SaveProjectRequest, SettingsChange } from '../shared/api';
-import { exportFileName, withMp4 } from '../shared/exportPlan';
+import { exportFileName, withExtension } from '../shared/exportPlan';
 import { applyChange } from '../shared/settings';
 import { presetFor } from '../shared/themes';
 import { Cache } from './cache';
@@ -79,23 +79,27 @@ function askReplace(target: string): Promise<boolean> {
 }
 
 /** Where an export goes unless the owner chooses: the export folder in the settings, else the project's folder, else Videos. */
-function suggestExport(projectPath: unknown, name: unknown): ExportSuggestion {
+/** The kind of file an export is: MP4, or WebM (stop 2h). */
+const extensionArg = (ext: unknown): 'mp4' | 'webm' => (ext === 'webm' ? 'webm' : 'mp4');
+
+function suggestExport(projectPath: unknown, name: unknown, ext?: unknown): ExportSuggestion {
   const setting = store.get().exportFolder;
   const folder =
     setting && existsSync(setting) ? setting : typeof projectPath === 'string' && path.isAbsolute(projectPath) && existsSync(path.dirname(projectPath)) ? path.dirname(projectPath) : app.getPath('videos');
-  const target = path.join(folder, exportFileName(typeof name === 'string' ? name : 'Untitled project'));
+  const target = path.join(folder, exportFileName(typeof name === 'string' ? name : 'Untitled project', extensionArg(ext)));
   exportFiles.approve(target, false);
   return { path: target, exists: existsSync(target) };
 }
 
-async function chooseExport(win: BrowserWindow, current: unknown): Promise<ExportSuggestion | null> {
+async function chooseExport(win: BrowserWindow, current: unknown, ext?: unknown): Promise<ExportSuggestion | null> {
+  const extension = extensionArg(ext);
   const result = await dialog.showSaveDialog(win, {
     title: 'Export the video',
     defaultPath: typeof current === 'string' && path.isAbsolute(current) ? current : undefined,
-    filters: [{ name: 'MP4 video', extensions: ['mp4'] }],
+    filters: [extension === 'webm' ? { name: 'WebM video', extensions: ['webm'] } : { name: 'MP4 video', extensions: ['mp4'] }],
   });
   if (result.canceled || !result.filePath) return null;
-  const target = withMp4(result.filePath);
+  const target = withExtension(result.filePath, extension);
   // Windows' Save dialog itself asks before choosing a file that exists: Microsoft's docs for
   // FOS_OVERWRITEPROMPT call it "a default value for the Save dialog" (the manual test checks it
   // too). A name that gained ".mp4" here wasn't asked about, so the app asks before replacing it.
@@ -221,8 +225,15 @@ function registerHandlers(): void {
     const settings = store.get();
     if (settings.rememberRecent && typeof folder === 'string' && folder.length < 4096) store.set({ ...settings, explorerFolder: folder });
   });
-  ipcMain.handle('export:suggest', (_e, projectPath: unknown, name: unknown) => suggestExport(projectPath, name));
-  ipcMain.handle('export:choose', (_e, current: unknown) => chooseExport(win(), current));
+  ipcMain.handle('export:suggest', (_e, projectPath: unknown, name: unknown, ext: unknown) => suggestExport(projectPath, name, ext));
+  ipcMain.handle('export:choose', (_e, current: unknown, ext: unknown) => chooseExport(win(), current, ext));
+  // Another format: the same chosen name with its extension (it asks before replacing a file of that name).
+  ipcMain.handle('export:retarget', (_e, current: unknown, ext: unknown): ExportSuggestion | null => {
+    if (typeof current !== 'string' || !path.isAbsolute(current) || !exportFiles.isApproved(current)) return null;
+    const target = withExtension(current, extensionArg(ext));
+    exportFiles.approve(target, false);
+    return { path: target, exists: existsSync(target) };
+  });
   ipcMain.handle('export:begin', (_e, target: unknown, mediaPaths: unknown) => exportFiles.begin(target, mediaPaths));
   ipcMain.handle('export:write', (_e, job: unknown, position: unknown, bytes: unknown) => exportFiles.write(job, position, bytes));
   ipcMain.handle('export:finish', (_e, job: unknown) => exportFiles.finish(job));

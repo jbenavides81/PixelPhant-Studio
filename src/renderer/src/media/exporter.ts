@@ -6,6 +6,7 @@ import {
   CanvasSource,
   Mp4OutputFormat,
   Output,
+  WebMOutputFormat,
   StreamTarget,
   VideoSampleSink,
   type StreamTargetChunk,
@@ -25,9 +26,9 @@ import { openInput, readWhole, type OpenedInput } from './source';
 // The export (Resonance; Phase 0 plan, section 11). Every output frame shows the source frames
 // the preview shows there (the closest ones), every picture track laid over the ones below by the
 // same code (draw.ts), and the sound is the same mix of every sound track (mixGraph.ts), rendered
-// offline. WebCodecs encodes H.264 (or HEVC) and AAC, on the
-// graphics card where it can, and Mediabunny writes the MP4 in pieces, which the main process
-// saves to "<name>.mp4.partial" until the export succeeds.
+// offline. WebCodecs encodes H.264 (or HEVC) and AAC, or VP9 or AV1 and Opus for WebM (stop 2h),
+// on the graphics card where it can, and Mediabunny writes the file in pieces, which the main
+// process saves to "<name>.mp4.partial" (or .webm) until the export succeeds.
 
 const api = window.pixelphant;
 type Media = Project['media'][number];
@@ -54,8 +55,9 @@ export class ExportCancelled extends Error {}
 export async function encoderFor(s: ExportSettings, forceSoftware: boolean): Promise<'hardware' | 'software' | null> {
   const opts = { width: s.width, height: s.height, bitrate: s.videoBitrate, frameRate: s.frameRate.num / s.frameRate.den };
   if (!forceSoftware && (await canEncodeVideo(s.codec, { ...opts, hardwareAcceleration: 'prefer-hardware' }))) return 'hardware';
-  // HEVC only on the graphics card (Phase 0 plan, E2).
-  if (s.codec === 'avc' && (await canEncodeVideo(s.codec, { ...opts, hardwareAcceleration: 'prefer-software' }))) return 'software';
+  // HEVC only on the graphics card (Phase 0 plan, E2). VP9 and AV1 on the processor where the card
+  // doesn't offer them, as on the build PC (docs/Plan_Phase2.md section 3).
+  if (s.codec !== 'hevc' && (await canEncodeVideo(s.codec, { ...opts, hardwareAcceleration: 'prefer-software' }))) return 'software';
   return null;
 }
 
@@ -320,11 +322,12 @@ export async function runExport(r: ExportRequest): Promise<ExportOutcome> {
   try {
     // Titles need their fonts (loaded once, from the app's own files).
     if (hasTitles(project.tracks.flatMap((t) => t.clips))) await titleFontsReady();
-    if (!(await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: s.sampleRate, bitrate: s.audioBitrate }))) {
-      throw new Error("This PC can't make AAC sound.");
+    if (!(await canEncodeAudio(s.audioCodec, { numberOfChannels: 2, sampleRate: s.sampleRate, bitrate: s.audioBitrate }))) {
+      throw new Error(`This PC can't make ${s.audioCodec === 'opus' ? 'Opus' : 'AAC'} sound.`);
     }
     const writable = new WritableStream<StreamTargetChunk>({ write: (chunk) => api.writeExport(job, chunk.position, chunk.data) });
-    output = new Output({ format: new Mp4OutputFormat(), target: new StreamTarget(writable, { chunked: true }) });
+    // MP4, or WebM (stop 2h): Mediabunny writes both.
+    output = new Output({ format: s.container === 'webm' ? new WebMOutputFormat() : new Mp4OutputFormat(), target: new StreamTarget(writable, { chunked: true }) });
     const canvas = new OffscreenCanvas(s.width, s.height);
     const g = canvas.getContext('2d', { alpha: false })!;
     const video = new CanvasSource(canvas, {
@@ -334,7 +337,7 @@ export async function runExport(r: ExportRequest): Promise<ExportOutcome> {
       latencyMode: 'quality',
       hardwareAcceleration: r.encoder === 'hardware' ? 'prefer-hardware' : 'prefer-software',
     });
-    const audio = new AudioBufferSource({ codec: 'aac', bitrate: s.audioBitrate });
+    const audio = new AudioBufferSource({ codec: s.audioCodec, bitrate: s.audioBitrate });
     output.addVideoTrack(video, { frameRate: s.frameRate.num / s.frameRate.den });
     output.addAudioTrack(audio);
     await output.start();

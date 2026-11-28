@@ -128,9 +128,11 @@ export interface PixelPhantApi {
 
   // ---- export (Resonance) ----
   /** The default place for an export: `<project name>.mp4` in the export folder. */
-  suggestExport(projectPath: string | null, name: string): Promise<ExportSuggestion>;
+  suggestExport(projectPath: string | null, name: string, ext?: 'mp4' | 'webm'): Promise<ExportSuggestion>;
+  /** The chosen export path with another format's extension (stop 2h). Null if that path wasn't chosen. */
+  retargetExport(current: string, ext: 'mp4' | 'webm'): Promise<ExportSuggestion | null>;
   /** Change…: Windows' Save dialog. Null: cancelled. */
-  chooseExport(current: string): Promise<ExportSuggestion | null>;
+  chooseExport(current: string, ext?: 'mp4' | 'webm'): Promise<ExportSuggestion | null>;
   /** Starts writing `<target>.partial`, asking first if `target` exists. Never a file the project uses. */
   beginExport(target: string, mediaPaths: string[]): Promise<ExportBeginResult>;
   writeExport(job: number, position: number, bytes: Uint8Array): Promise<void>;

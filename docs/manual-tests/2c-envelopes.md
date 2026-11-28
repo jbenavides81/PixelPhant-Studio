@@ -4,6 +4,42 @@ About 28 minutes, in trial mode. You'll draw volume, pan and opacity envelopes, 
 
 Each step says what to do, then **what you should see**. If something doesn't match, note the step number and what you saw.
 
+## What you agreed to for this stop
+
+From [the Phase 2 plan](../Plan_Phase2.md) (section 2.3), approved with "go" on 2026-11-24, and [the envelope curves plan](../Plan_EnvelopeCurves.md), approved with "go" on 2026-11-26 at your request during this stop:
+
+- **Envelopes:** a line across a clip with points, for volume and pan on sound, and opacity on pictures (section 2.3).
+- **Double-click the line to add a point, drag a point to move it, Delete removes it** (section 2.3).
+- **Keyboard:** Tab goes from point to point, the arrow keys move it, Insert adds a point at the playhead (section 2.3).
+- **Points move, trim and split with their clips** (section 2.3).
+- **The clip's level and fades still work, on top of the envelope** (section 2.3).
+- **Curves between points:** Straight, Smooth, Fast, Slow, and Hold (stays level, then jumps) (curves plan, questions 1 and 2).
+- **A split or trim through a curved section keeps the shape on both halves,** with the value at the cut exact (curves plan, question 3).
+- **Envelopes easier to find:** the clip menu's Show the … envelope, the Clip tab's Opacity over time, the Mixer's Volume and Pan over time, a first-time note, and a small mark on clips with an envelope that isn't showing, even with envelopes off (curves plan, question 4).
+- **The E key goes through No envelopes, Volume, Pan and Opacity** (my decision).
+- **No icon or "Envelopes" label on the choice above the timeline,** so the buttons fit on one row; it gets a coloured border while an envelope shows (my decision, in the report).
+- **Adding a point inside a curved section gives both halves the same shape** (my decision).
+
+## Checklist
+
+Tick these off as you go; the step numbers are below.
+
+- [ ] The envelope choice, its border and the first-time note (step 3)
+- [ ] Double-clicking adds points; the note goes (step 4)
+- [ ] Dragging a point shows its value, and the sound follows (step 5)
+- [ ] Undo and redo (step 6)
+- [ ] The arrow keys, Delete and Insert on points (steps 7 and 8)
+- [ ] A pan envelope moves the sound from left to right (steps 9 to 11)
+- [ ] An opacity envelope fades the picture in (steps 12 and 13)
+- [ ] Points move and split with their clips (steps 14 and 15)
+- [ ] Removing an envelope from the clip menu (step 16)
+- [ ] Envelopes survive saving and reopening (step 17)
+- [ ] The export follows the envelopes (step 18)
+- [ ] Curved sections, Hold, and the C key (steps 20 to 23)
+- [ ] A split through a curve keeps it, with no jump (step 24)
+- [ ] The export follows the curves (step 25)
+- [ ] The envelope mark, the clip menu's Show entries, the Clip tab and Mixer rows (steps 26 to 29)
+
 ## Setup
 
 In a terminal in the `PixelPhant-Studio` folder:

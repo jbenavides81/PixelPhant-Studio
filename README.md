@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 1.8.0:** the cut editor, now with several tracks, picture layers, envelopes, transitions, titles, speed changes and preview copies. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place pictures anywhere in the frame, set levels, pan and fades, crossfade between clips, add titles, change a clip's speed, and export an MP4. Phase 2 adds picture layers, transitions, titles and more, one step at a time; see [docs/Plan_Phase2.md](docs/Plan_Phase2.md) and [docs/Roadmap.md](docs/Roadmap.md).
+**Version 1.9.0:** the cut editor, now with several tracks, picture layers, envelopes, transitions, titles, speed changes, preview copies and WebM exports. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place pictures anywhere in the frame, set levels, pan and fades, crossfade between clips, add titles, change a clip's speed, and export an MP4 or a WebM. Phase 2 adds picture layers, transitions, titles and more, one step at a time; see [docs/Plan_Phase2.md](docs/Plan_Phase2.md) and [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -140,17 +140,21 @@ An open-source, offline video editor for Windows. A BC6 app.
 
 ### Export
 
-- **File > Export** (Ctrl+E), or the **Export…** button, makes an MP4 file with H.264 video and AAC sound.
+- **File > Export** (Ctrl+E), or the **Export…** button, makes a video file. **Kind of file:**
+  - **MP4** with H.264 video and AAC sound, the default: it plays everywhere;
+  - **WebM** with **VP9** video and Opus sound: plays in web browsers, and is free of patent fees;
+  - **WebM** with **AV1** video and Opus sound: smaller files than VP9 at the same quality, but slower to make.
+  - The file's name follows: `.mp4` or `.webm`. On the build PC, VP9 and AV1 are made on the processor, because its graphics card doesn't offer them to the app.
 - **Presets:**
   - the project's own size and frame rate;
   - 1080p at 30 or 60 frames a second;
   - 4K at 30.
-  - Where the graphics card can make HEVC, a smaller 4K HEVC file is offered too.
+  - Where the graphics card can make HEVC, a smaller 4K HEVC file is offered too (MP4 only).
 - The file looks and sounds like the preview: the same frames, fades and mix.
 - A progress bar shows the time left, and **Cancel** stops it.
-- The file is written as `<name>.mp4.partial` until it's finished, so a cancelled or failed export leaves nothing behind.
+- The file is written as `<name>.mp4.partial` (or `.webm.partial`) until it's finished, so a cancelled or failed export leaves nothing behind.
 - A file that's already there is replaced only after asking, and a file the project uses is never replaced.
-- On the build PC, 10 minutes of 1080p30 exports in about 2 minutes, and 4K at about 1.5 times real time.
+- On the build PC, 10 minutes of 1080p30 exports as MP4 in about 2 minutes, and 4K at about 1.5 times real time. 30 seconds of 1080p30 takes about 6 seconds as VP9 and about 9 seconds as AV1.
 
 ### Autosave and recovery
 
@@ -175,7 +179,7 @@ Other graphics cards, and PCs without one, work too.
 
 ## Installing
 
-1. Run `PixelPhant-Studio-Setup-1.8.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+1. Run `PixelPhant-Studio-Setup-1.9.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
 2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
 3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
 4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.

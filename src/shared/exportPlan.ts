@@ -1,14 +1,32 @@
 // Export (Resonance, stop 1e; Phase 0 plan, section 11): the presets, and how a project's
-// timeline becomes the frames and sound of an MP4 file. Pure functions, shared by the export
-// and its tests.
+// timeline becomes the frames and sound of a file. Pure functions, shared by the export and its
+// tests. Stop 2h (docs/Plan_Phase2.md section 2.8) adds WebM, with VP9 or AV1 video and Opus
+// sound, at the same sizes; MP4 (H.264 and AAC) stays the default, as it plays everywhere.
 import type { FrameRate, Project } from './project';
 import { frameRateText } from './project';
 import { timelineEnd } from './timeline';
 
-export type ExportCodec = 'avc' | 'hevc';
+export type ExportCodec = 'avc' | 'hevc' | 'vp9' | 'av1';
 export type ExportPresetId = 'match' | '1080p30' | '1080p60' | '4k30' | '4k30-hevc';
+export type ExportFormat = 'mp4' | 'webm-vp9' | 'webm-av1';
+export type ExportContainer = 'mp4' | 'webm';
+
+/** The kinds of file, in the order they're offered. MP4 is the default. */
+export const EXPORT_FORMATS: readonly { id: ExportFormat; label: string; help: string; container: ExportContainer }[] = [
+  { id: 'mp4', label: 'MP4: H.264 video and AAC sound', help: 'plays everywhere', container: 'mp4' },
+  { id: 'webm-vp9', label: 'WebM: VP9 video and Opus sound', help: 'plays in web browsers, and is free of patent fees', container: 'webm' },
+  { id: 'webm-av1', label: 'WebM: AV1 video and Opus sound', help: 'smaller files than VP9 at the same quality, but slower to make', container: 'webm' },
+];
+
+/** How much of H.264's bitrate each codec needs for about the same quality. */
+const BITRATE_SHARE: Record<ExportCodec, number> = { avc: 1, hevc: 1, vp9: 0.7, av1: 0.5 };
+/** Opus sounds as good as AAC at a lower bitrate. */
+export const OPUS_BITRATE = 160_000;
 
 export interface ExportSettings {
+  format: ExportFormat;
+  container: ExportContainer;
+  audioCodec: 'aac' | 'opus';
   preset: ExportPresetId;
   width: number;
   height: number;
@@ -53,16 +71,39 @@ export function bitrateFor(width: number, height: number, frameRate: FrameRate):
   return Math.round(Math.min(100_000_000, Math.max(2_000_000, bits)) / 100_000) * 100_000;
 }
 
-export function exportSettings(project: Project, preset: ExportPresetId): ExportSettings {
-  const fixed = FIXED_PRESETS.find((p) => p.id === preset);
-  const base = { audioBitrate: AUDIO_BITRATE, sampleRate: SAMPLE_RATE };
-  if (fixed) return { ...base, preset, width: fixed.width, height: fixed.height, frameRate: { ...fixed.frameRate }, codec: fixed.codec, videoBitrate: fixed.videoBitrate };
+/** The presets offered with a format: HEVC only goes in MP4. */
+export function presetsFor(format: ExportFormat): ExportPresetId[] {
+  return ['match', ...FIXED_PRESETS.map((p) => p.id).filter((id) => format === 'mp4' || id !== '4k30-hevc')];
+}
+
+export function exportSettings(project: Project, preset: ExportPresetId, format: ExportFormat = 'mp4'): ExportSettings {
+  const webm = format !== 'mp4';
+  // HEVC is MP4 only: in WebM, the 4K preset.
+  const id = webm && preset === '4k30-hevc' ? '4k30' : preset;
+  const codec: ExportCodec | null = format === 'webm-vp9' ? 'vp9' : format === 'webm-av1' ? 'av1' : null;
+  const base = {
+    format,
+    container: (webm ? 'webm' : 'mp4') as ExportContainer,
+    audioCodec: (webm ? 'opus' : 'aac') as 'aac' | 'opus',
+    audioBitrate: webm ? OPUS_BITRATE : AUDIO_BITRATE,
+    sampleRate: SAMPLE_RATE,
+  };
+  const fixed = FIXED_PRESETS.find((p) => p.id === id);
+  const share = (c: ExportCodec, bits: number) => Math.round((bits * BITRATE_SHARE[c]) / 100_000) * 100_000;
+  if (fixed) {
+    const c = codec ?? fixed.codec;
+    return { ...base, preset: id, width: fixed.width, height: fixed.height, frameRate: { ...fixed.frameRate }, codec: c, videoBitrate: share(c, fixed.videoBitrate) };
+  }
   const s = project.settings;
-  // H.264 needs an even width and height.
+  // H.264 needs an even width and height (and so do the others, in practice).
   const width = s.width - (s.width % 2);
   const height = s.height - (s.height % 2);
-  return { ...base, preset: 'match', width, height, frameRate: { ...s.frameRate }, codec: 'avc', videoBitrate: bitrateFor(width, height, s.frameRate) };
+  const c = codec ?? 'avc';
+  return { ...base, preset: 'match', width, height, frameRate: { ...s.frameRate }, codec: c, videoBitrate: share(c, bitrateFor(width, height, s.frameRate)) };
 }
+
+/** A format's file extension, without the dot. */
+export const extensionOf = (format: ExportFormat) => (format === 'mp4' ? 'mp4' : 'webm');
 
 /** "Same as the project (1920 × 1080, 30 frames a second)". */
 export function matchLabel(project: Project): string {
@@ -102,24 +143,37 @@ const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
  * A file name Windows accepts, from a project's name: characters Windows doesn't allow become
  * "-", and trailing dots and spaces go. Everything else stays, including spaces, Ω and & ( ) ;.
  */
-export function exportFileName(projectName: string): string {
+export function exportFileName(projectName: string, extension: 'mp4' | 'webm' = 'mp4'): string {
   let base = projectName
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-')
     .replace(/[. ]+$/, '')
     .trim();
   if (!base || RESERVED.test(base)) base = base ? `${base} video` : 'Untitled project';
-  return `${base.slice(0, 200)}.mp4`;
+  return `${base.slice(0, 200)}.${extension}`;
 }
 
 /** Adds .mp4 if a chosen name doesn't end with it. */
 export function withMp4(filePath: string): string {
-  return /\.mp4$/i.test(filePath) ? filePath : `${filePath}.mp4`;
+  return withExtension(filePath, 'mp4');
+}
+
+/** A chosen name with the format's extension: added if it has none of ours, swapped if it has the other one. */
+export function withExtension(filePath: string, extension: 'mp4' | 'webm'): string {
+  if (filePath.toLowerCase().endsWith(`.${extension}`)) return filePath;
+  const swapped = filePath.replace(/\.(mp4|webm)$/i, `.${extension}`);
+  return swapped !== filePath ? swapped : `${filePath}.${extension}`;
+}
+
+/** Seconds left, from the speed so far. Null until there's enough to tell. */
+export function timeLeftSeconds(done: number, total: number, elapsedMs: number): number | null {
+  if (done < 10 || elapsedMs < 1500 || done >= total) return null;
+  return ((total - done) * elapsedMs) / done / 1000;
 }
 
 /** "About 2 minutes left", from the speed so far. Null until there's enough to tell. */
 export function timeLeftText(done: number, total: number, elapsedMs: number): string | null {
-  if (done < 10 || elapsedMs < 1500 || done >= total) return null;
-  const seconds = ((total - done) * elapsedMs) / done / 1000;
+  const seconds = timeLeftSeconds(done, total, elapsedMs);
+  if (seconds === null) return null;
   if (seconds < 10) return 'A few seconds left';
   if (seconds < 50) return `About ${Math.ceil(seconds / 10) * 10} seconds left`;
   const minutes = Math.max(1, Math.round(seconds / 60));

@@ -4,6 +4,37 @@ About 20 minutes, in trial mode. You'll put one picture over another, move and r
 
 Each step says what to do, then **what you should see**. If something doesn't match, note the step number and what you saw.
 
+## What you agreed to for this stop
+
+From [the Phase 2 plan](../Plan_Phase2.md) (section 2.2), approved with "go" on 2026-11-24:
+
+- **A Clip tab** next to Project media, Explorer and Mixer, showing the selected clip's settings (section 2.2).
+- **Position and size,** as numbers in the Clip tab, or by dragging the picture in the preview, with handles on its corners to resize it (section 2.2).
+- **The picture snaps to the frame's edges and centre** (section 2.2).
+- **Crop:** each edge cut in by a number of pixels (section 2.2).
+- **Opacity** for the whole clip, from 0 to 100% (section 2.2).
+- **Each picture track has an opacity and a blend mode:** Normal, Add, Multiply or Screen (section 2.2).
+- **Keyboard:** in the preview, the arrow keys move a selected picture 1 pixel (Shift: 10); the Clip tab's fields take typed numbers (section 2.2).
+- **The corner handles keep the picture's shape** (my decision, confirmed later in the Position and crop plan, question 4).
+- **Shift while dragging in the preview turns snapping off** (my decision).
+
+## Checklist
+
+Tick these off as you go; the step numbers are below.
+
+- [ ] The upper track's picture covers the one below (step 3)
+- [ ] The Clip tab shows the picture's position, size, crop and opacity, and the preview its outline (step 4)
+- [ ] Typed size and position put the picture exactly where they say (steps 5 and 6)
+- [ ] Undo and redo, a step at a time (step 7)
+- [ ] Crop and opacity (steps 8 and 9)
+- [ ] Dragging the outline snaps to the middle and edges; Shift stops it (step 10)
+- [ ] A corner resizes, keeping the shape, as one undo step (steps 11 and 12)
+- [ ] The arrow keys move the picture, not the playhead (step 13)
+- [ ] Put back to fill the frame (step 14)
+- [ ] Each blend mode and the track's opacity (steps 15 to 17)
+- [ ] Layers survive saving and reopening (step 18)
+- [ ] The export looks like the preview (step 19)
+
 ## Setup
 
 In a terminal in the `PixelPhant-Studio` folder:

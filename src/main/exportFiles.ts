@@ -1,6 +1,6 @@
 // Writing export files (Phase 0 plan, section 11; build prompt, section 5). The window encodes
 // the video and sends it here in pieces, each with its place in the file. They go to
-// "<name>.mp4.partial" next to the destination, which becomes "<name>.mp4" only when the
+// "<name>.mp4.partial" (or .webm, stop 2h) next to the destination, which becomes "<name>.mp4" only when the
 // export succeeds, and is deleted if it fails or is cancelled. Nothing here reads or changes a
 // media file, and no file name ever goes through a shell.
 import { closeSync, existsSync, openSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
@@ -34,13 +34,18 @@ export class ExportFiles {
     this.approved.set(this.key(target), replaceAgreed);
   }
 
+  /** Whether a path was chosen (or suggested) for an export. */
+  isApproved(target: string): boolean {
+    return this.approved.has(this.key(target));
+  }
+
   get running(): number {
     return this.jobs.size;
   }
 
   /** Opens "<target>.partial" for writing, after asking if `target` already exists. */
   async begin(target: unknown, mediaPaths: unknown): Promise<BeginResult> {
-    if (typeof target !== 'string' || !path.isAbsolute(target) || !/\.mp4$/i.test(target) || !this.approved.has(this.key(target))) {
+    if (typeof target !== 'string' || !path.isAbsolute(target) || !/\.(mp4|webm)$/i.test(target) || !this.approved.has(this.key(target))) {
       return { ok: false, reason: 'failed', message: "The export couldn't start: that isn't a place chosen for it." };
     }
     const uses = Array.isArray(mediaPaths) ? mediaPaths.filter((p): p is string => typeof p === 'string') : [];

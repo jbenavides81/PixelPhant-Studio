@@ -1,6 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ExportSuggestion } from '../../../shared/api';
-import { durationText, exportSettings, FIXED_PRESETS, matchLabel, outputFrames, timeLeftText, type ExportPresetId } from '../../../shared/exportPlan';
+import {
+  durationText,
+  EXPORT_FORMATS,
+  exportSettings,
+  extensionOf,
+  FIXED_PRESETS,
+  matchLabel,
+  outputFrames,
+  presetsFor,
+  timeLeftSeconds,
+  timeLeftText,
+  type ExportFormat,
+  type ExportPresetId,
+} from '../../../shared/exportPlan';
 import { fileName } from '../../../shared/media';
 import type { Project } from '../../../shared/project';
 import { allClips } from '../../../shared/timeline';
@@ -9,13 +22,14 @@ import { encoderFor, runExport, type ExportOutcome, type ExportProgress } from '
 
 const api = window.pixelphant;
 
-type Encoders = Partial<Record<ExportPresetId, 'hardware' | 'software' | null>>;
+/** Whether each format and preset can be made, and where: by `${format} ${preset}`. */
+type Encoders = Partial<Record<string, 'hardware' | 'software' | null>>;
 
 type Phase = { step: 'setup' } | { step: 'running'; progress: ExportProgress | null } | { step: 'done'; outcome: Extract<ExportOutcome, { ok: true }> } | { step: 'failed'; message: string };
 
-const PRESET_IDS: ExportPresetId[] = ['match', ...FIXED_PRESETS.map((p) => p.id)];
+const encoderKey = (format: ExportFormat, preset: ExportPresetId) => `${format} ${preset}`;
 
-/** File > Export (Ctrl+E): the size and frame rate, where the file goes, then progress and Cancel. */
+/** File > Export (Ctrl+E): the kind of file, its size and frame rate, where it goes, then progress and Cancel. */
 export function ExportDialog({
   project,
   projectPath,
@@ -32,6 +46,8 @@ export function ExportDialog({
   onClose: () => void;
 }) {
   const [preset, setPreset] = useState<ExportPresetId>('match');
+  // MP4 by default: it plays everywhere (stop 2h).
+  const [format, setFormat] = useState<ExportFormat>('mp4');
   const [target, setTarget] = useState<ExportSuggestion | null>(null);
   const [encoders, setEncoders] = useState<Encoders | null>(null);
   const [phase, setPhase] = useState<Phase>({ step: 'setup' });
@@ -43,7 +59,7 @@ export function ExportDialog({
     void api.suggestExport(projectPath, name).then(setTarget);
     void (async () => {
       const found: Encoders = {};
-      for (const id of PRESET_IDS) found[id] = await encoderFor(exportSettings(project, id), forceSoftware);
+      for (const f of EXPORT_FORMATS) for (const id of presetsFor(f.id)) found[encoderKey(f.id, id)] = await encoderFor(exportSettings(project, id, f.id), forceSoftware);
       setEncoders(found);
     })();
     // Once, when the dialog opens.
@@ -60,14 +76,24 @@ export function ExportDialog({
     return [...names];
   }, [project, ready]);
 
-  const settings = exportSettings(project, preset);
-  const encoder = encoders?.[preset];
+  const settings = exportSettings(project, preset, format);
+  const encoder = encoders?.[encoderKey(format, settings.preset)];
   const frames = outputFrames(project, settings.frameRate);
   const running = phase.step === 'running';
 
   const change = async () => {
-    const chosen = await api.chooseExport(target?.path ?? '');
+    const chosen = await api.chooseExport(target?.path ?? '', extensionOf(format));
     if (chosen) setTarget(chosen);
+  };
+
+  /** Another kind of file: the same name, with its extension (.mp4 or .webm). */
+  const chooseFormat = async (next: ExportFormat) => {
+    setFormat(next);
+    // HEVC is MP4 only: in WebM, 4K is the same size.
+    if (next !== 'mp4' && preset === '4k30-hevc') setPreset('4k30');
+    if (!target || extensionOf(next) === extensionOf(format)) return;
+    const moved = await api.retargetExport(target.path, extensionOf(next));
+    if (moved) setTarget(moved);
   };
 
   const start = async () => {
@@ -109,21 +135,34 @@ export function ExportDialog({
   useEffect(() => () => abort.current?.abort(), []);
 
   const label = (id: ExportPresetId) => (id === 'match' ? matchLabel(project) : FIXED_PRESETS.find((p) => p.id === id)!.label);
-  const offered = PRESET_IDS.filter((id) => (id === '4k30-hevc' ? encoders?.[id] === 'hardware' : true));
+  const offered = presetsFor(format).filter((id) => (id === '4k30-hevc' ? encoders?.[encoderKey(format, id)] === 'hardware' : true));
+  const can = (id: ExportPresetId) => encoders === null || !!encoders[encoderKey(format, id)];
 
   return (
     <Dialog title="Export the video" onCancel={cancel} testId="export-dialog" wide>
       {phase.step === 'setup' && (
         <>
-          <p className="pp-muted">An MP4 file with H.264 video and AAC sound, as the timeline plays it. Your media files aren't changed.</p>
+          <p className="pp-muted">A video file of the timeline, as it plays. Your media files aren't changed.</p>
+          <fieldset className="pp-section">
+            <legend className="pp-strong">Kind of file</legend>
+            <div className="pp-stack">
+              {EXPORT_FORMATS.map((f) => (
+                <label key={f.id} className="pp-choice">
+                  <input type="radio" name="export-format" value={f.id} checked={format === f.id} data-testid={`export-format-${f.id}`} onChange={() => void chooseFormat(f.id)} />
+                  {f.label}
+                  <span className="pp-muted">({f.help})</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
           <fieldset className="pp-section">
             <legend className="pp-strong">Size and frame rate</legend>
             <div className="pp-stack">
               {offered.map((id) => (
                 <label key={id} className="pp-choice">
-                  <input type="radio" name="export-preset" value={id} checked={preset === id} onChange={() => setPreset(id)} disabled={encoders !== null && !encoders[id]} />
+                  <input type="radio" name="export-preset" value={id} checked={settings.preset === id} onChange={() => setPreset(id)} disabled={!can(id)} />
                   {label(id)}
-                  {encoders !== null && !encoders[id] && <span className="pp-muted">(this PC can't make this one)</span>}
+                  {!can(id) && <span className="pp-muted">(this PC can't make this one)</span>}
                 </label>
               ))}
             </div>
@@ -194,7 +233,11 @@ export function ExportDialog({
           >
             <div className="pp-progress-done" style={{ width: `${((phase.progress?.frame ?? 0) / Math.max(1, frames)) * 100}%` }} />
           </div>
-          <p className="pp-muted" data-testid="export-time-left">
+          <p
+            className="pp-muted"
+            data-testid="export-time-left"
+            data-seconds={phase.progress ? (timeLeftSeconds(phase.progress.frame, phase.progress.total, phase.progress.elapsedMs)?.toFixed(1) ?? '') : ''}
+          >
             {(phase.progress && timeLeftText(phase.progress.frame, phase.progress.total, phase.progress.elapsedMs)) ?? 'Working out the time left…'}
           </p>
           <p className="pp-muted pp-ellipsis" title={target?.path}>

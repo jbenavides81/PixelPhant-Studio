@@ -4,6 +4,36 @@ About 25 minutes, in trial mode. You'll add tracks, move clips between them, sta
 
 Each step says what to do, then **what you should see**. If something doesn't match, note the step number and what you saw.
 
+## What you agreed to for this stop
+
+From [the Phase 2 plan](../Plan_Phase2.md) (section 2.1 and its questions), approved with "go" on 2026-11-24:
+
+- **Up to 10 picture tracks and 10 sound tracks:** add, remove, rename and reorder them (question 2).
+- **Each track's name, with Lock;** picture tracks also have Show or hide, and sound tracks Mute and Solo (section 2.1).
+- **Pictures higher in the list are drawn over the ones below** (section 2.1).
+- **A video's sound goes to the sound track with the same number:** a video on picture track 2 puts its sound on sound track 2, which is added if needed (question 3).
+- **Dropping still never covers anything:** later clips move along, by the same amount on every track, locked tracks included, so nothing drifts out of sync (section 2.1).
+- **The Mixer has a strip for every sound track,** each with pan, using the −3 dB pan law already approved in the mixing plan (section 2.1).
+- **Keyboard:** Alt+Up and Alt+Down move clips between tracks; the track menu (Menu key or Shift+F10) adds, removes, renames and reorders; Alt+Up and Alt+Down on a track's name move the track (section 2.1).
+- **The timeline scrolls up and down** when the tracks don't fit (section 2.1).
+
+## Checklist
+
+Tick these off as you go; the step numbers are below.
+
+- [ ] Adding, renaming and undoing a rename (steps 2 and 3)
+- [ ] The tracks scroll when they don't fit, with the ruler staying at the top (step 4)
+- [ ] A video's sound goes with it to the track with the same number (steps 5 and 6)
+- [ ] Alt+Up and Alt+Down move clips between tracks (step 7)
+- [ ] The top track is drawn over the ones below; hiding a track shows what's under it (steps 9 and 10)
+- [ ] Moving a track down and back up, from its menu and with Alt+Up (step 11)
+- [ ] A fade-in on an upper track fades over the picture below, not from black (step 12)
+- [ ] A locked track's clips can't be changed (steps 13 and 14)
+- [ ] The Mixer has a strip, pan, mute and solo for each sound track (steps 16 to 18)
+- [ ] Removing a track can be undone (step 19)
+- [ ] Tracks survive saving and reopening (step 20)
+- [ ] The export looks and sounds like the preview (step 21)
+
 ## Setup
 
 In a terminal in the `PixelPhant-Studio` folder:

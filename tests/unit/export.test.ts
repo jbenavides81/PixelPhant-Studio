@@ -14,6 +14,11 @@ import {
   timeLeftText,
   timelineFrameFor,
   withMp4,
+  withExtension,
+  presetsFor,
+  extensionOf,
+  timeLeftSeconds,
+  EXPORT_FORMATS,
 } from '../../src/shared/exportPlan';
 import { newProject, PROJECT_PRESETS, type Project } from '../../src/shared/project';
 
@@ -52,6 +57,44 @@ describe('export presets', () => {
     const p = projectOf(10);
     const s = exportSettings({ ...p, settings: { ...p.settings, width: 1281, height: 721 } }, 'match');
     expect([s.width, s.height]).toEqual([1280, 720]);
+  });
+});
+
+describe('WebM (stop 2h)', () => {
+  const p = () => newProject(PROJECT_PRESETS[0]);
+
+  it('three kinds of file, MP4 first; WebM with VP9 or AV1 video and Opus sound', () => {
+    expect(EXPORT_FORMATS.map((f) => f.id)).toEqual(['mp4', 'webm-vp9', 'webm-av1']);
+    const mp4 = exportSettings(p(), '1080p30');
+    expect([mp4.container, mp4.codec, mp4.audioCodec, mp4.videoBitrate]).toEqual(['mp4', 'avc', 'aac', 16_000_000]);
+    const vp9 = exportSettings(p(), '1080p30', 'webm-vp9');
+    expect([vp9.container, vp9.codec, vp9.audioCodec, vp9.videoBitrate, vp9.audioBitrate, vp9.sampleRate]).toEqual(['webm', 'vp9', 'opus', 11_200_000, 160_000, 48_000]);
+    const av1 = exportSettings(p(), 'match', 'webm-av1');
+    expect([av1.codec, av1.width, av1.height, av1.videoBitrate]).toEqual(['av1', 1920, 1080, 8_000_000]);
+  });
+
+  it('the same sizes as MP4; HEVC only in MP4 (in WebM, 4K is the same size)', () => {
+    expect(presetsFor('mp4')).toEqual(['match', '1080p30', '1080p60', '4k30', '4k30-hevc']);
+    expect(presetsFor('webm-vp9')).toEqual(['match', '1080p30', '1080p60', '4k30']);
+    const s = exportSettings(p(), '4k30-hevc', 'webm-av1');
+    expect([s.preset, s.codec, s.width]).toEqual(['4k30', 'av1', 3840]);
+  });
+
+  it('file names end in .webm, and a chosen name gets the right extension', () => {
+    expect(exportFileName('Holiday', 'webm')).toBe('Holiday.webm');
+    expect(extensionOf('webm-vp9')).toBe('webm');
+    expect(extensionOf('mp4')).toBe('mp4');
+    expect(withExtension('D:/Videos/Holiday', 'webm')).toBe('D:/Videos/Holiday.webm');
+    expect(withExtension('D:/Videos/Holiday.mp4', 'webm')).toBe('D:/Videos/Holiday.webm');
+    expect(withExtension('D:/Videos/Holiday.WEBM', 'webm')).toBe('D:/Videos/Holiday.WEBM');
+    expect(withExtension('D:/Videos/Holiday.webm', 'mp4')).toBe('D:/Videos/Holiday.mp4');
+    expect(withExtension('D:/Videos/x.mp4.txt', 'mp4')).toBe('D:/Videos/x.mp4.txt.mp4');
+  });
+
+  it('the time left, in seconds, from the speed so far', () => {
+    expect(timeLeftSeconds(5, 100, 5000)).toBeNull();
+    expect(timeLeftSeconds(50, 100, 10_000)).toBe(10);
+    expect(timeLeftSeconds(100, 100, 10_000)).toBeNull();
   });
 });
 
@@ -204,6 +247,12 @@ describe('writing the file (main process)', () => {
       reason: 'failed',
       message: "The project uses that file, so it can't be replaced. Choose another name.",
     });
+    // A WebM file can be written too (stop 2h).
+    const webm = path.join(dir, 'clip.webm');
+    files.approve(webm, true);
+    const w = await files.begin(webm, []);
+    expect(w.ok).toBe(true);
+    if (w.ok) files.cancel(w.job);
     const text = path.join(dir, 'notes.txt');
     files.approve(text, true);
     expect((await files.begin(text, [])).ok).toBe(false);

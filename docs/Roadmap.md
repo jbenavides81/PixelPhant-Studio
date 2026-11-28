@@ -378,9 +378,20 @@ Added 2026-11-26, from [docs/Plan_PanCrop.md](Plan_PanCrop.md), approved by the 
 - Clearing the cache removes copies, and they're made again.
 - Scrubbing 4K with a copy is at least as fast as 1080p is now.
 
-### Stops 2h and 2i
+### Stop 2h: more export formats
 
-Their checks are in [docs/Plan_Phase2.md](Plan_Phase2.md), section 5, and are copied here as each stop starts.
+**The Export dialog's Kind of file:** MP4 with H.264 and AAC (the default, it plays everywhere), WebM with VP9 and Opus, or WebM with AV1 and Opus.
+- The same sizes as MP4: the project's own, 1080p30, 1080p60 and 4K30 (HEVC stays MP4-only). Bitrates for the same quality: VP9 at 70% of H.264's, AV1 at 50%; Opus at 160 kbit/s.
+- On the graphics card where the PC offers it; on the processor otherwise (the build PC: VP9 and AV1 on the processor). Mediabunny, already shipped, writes the WebM.
+- The file's name follows the kind (`.mp4` or `.webm`), in the dialog and Windows' Save dialog.
+
+**Required checks:**
+- WebM files are read back: the right codecs, duration, frame count and frame rate; frames match the timeline; sound in sync.
+- Export times are measured for VP9 and AV1, and the time left is right.
+
+### Stop 2i
+
+Its checks are in [docs/Plan_Phase2.md](Plan_Phase2.md), section 5, and are copied here as each stop starts.
 
 **Not in Phase 2:** ProRes (it waits for its own plan), a command line (Phase 4), and sound effects such as EQ (step E of the mixing plan, its own plan later).
 
