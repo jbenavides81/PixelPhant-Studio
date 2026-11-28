@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 1.9.0:** the cut editor, now with several tracks, picture layers, envelopes, transitions, titles, speed changes, preview copies and WebM exports. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place pictures anywhere in the frame, set levels, pan and fades, crossfade between clips, add titles, change a clip's speed, and export an MP4 or a WebM. Phase 2 adds picture layers, transitions, titles and more, one step at a time; see [docs/Plan_Phase2.md](docs/Plan_Phase2.md) and [docs/Roadmap.md](docs/Roadmap.md).
+**Version 2.0.0:** a layered video editor. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, and export an MP4 or a WebM. 4K footage gets small preview copies, so it edits smoothly. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -179,7 +179,7 @@ Other graphics cards, and PCs without one, work too.
 
 ## Installing
 
-1. Run `PixelPhant-Studio-Setup-1.9.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+1. Run `PixelPhant-Studio-Setup-2.0.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
 2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
 3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
 4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.
@@ -223,7 +223,8 @@ PixelPhantΩ Studio is an Electron app (React and TypeScript).
 - **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, levels, pan and fades in `src/shared/mix.ts`, envelopes in `src/shared/envelopes.ts`, crossfades and transitions in `src/shared/transitions.ts`, titles in `src/shared/titles.ts` (drawn by `src/renderer/src/media/titles.ts`), and speed in `src/shared/speed.ts` (the sound is stretched by `src/shared/stretch.ts`, keeping its pitch). Each is tested on its own, along with its undo.
 - **Sound** is mixed by Chromium's built-in sound engine (the Web Audio API): each clip's level and fades, then its track's fader and pan, then the master. Every sound track plays at once.
 - **Pictures** from every video track that isn't hidden are decoded at once and drawn from Video 1 up (`src/renderer/src/media/draw.ts`), by the same code in the preview and the export, each with its position, size, crop, opacity and blend mode (`src/shared/layers.ts`). Blend modes are the canvas's own, drawn on the graphics card.
-- **The export** uses the same mixing code, rendered offline, and draws each picture with the same code as the preview. WebCodecs encodes the video, and Mediabunny writes the MP4 in pieces that the app saves to disk.
+- **The export** uses the same mixing code, rendered offline, and draws each picture with the same code as the preview. WebCodecs encodes the video (H.264, HEVC, VP9 or AV1) and the sound (AAC or Opus), and Mediabunny writes the MP4 or WebM in pieces that the app saves to disk.
+- **Preview copies** are made by Mediabunny too, from your file into the cache (`src/renderer/src/media/copies.ts`). Making them waits while the preview plays, so it never makes playback stutter.
 - **Media files are only ever read.** The app's main process opens them read-only and hands the window only the pieces it asks for, so a 20 GB file is never loaded whole.
 
 ## Running it from source
@@ -274,7 +275,7 @@ This makes `release/PixelPhant-Studio-Setup-<version>.exe`. The file name has no
 The BC6 way: a plan first, then small stops, each tested and reviewed before it's committed.
 
 - Start with [docs/PixelPhant_Claude_Code_Prompt.md](docs/PixelPhant_Claude_Code_Prompt.md), [docs/PixelPhant_Video_Master_Outline.md](docs/PixelPhant_Video_Master_Outline.md) and [docs/Roadmap.md](docs/Roadmap.md).
-- Manual test scripts are in [docs/manual-tests](docs/manual-tests). [v1-full.md](docs/manual-tests/v1-full.md) covers all of version 1.0 on the installed app.
+- Manual test scripts are in [docs/manual-tests](docs/manual-tests). [v2-full.md](docs/manual-tests/v2-full.md) covers all of version 2.0 on the installed app, and [v1-full.md](docs/manual-tests/v1-full.md) version 1.0.
 
 ## Licence
 

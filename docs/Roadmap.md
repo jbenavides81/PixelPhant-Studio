@@ -389,9 +389,18 @@ Added 2026-11-26, from [docs/Plan_PanCrop.md](Plan_PanCrop.md), approved by the 
 - WebM files are read back: the right codecs, duration, frame count and frame rate; frames match the timeline; sound in sync.
 - Export times are measured for VP9 and AV1, and the time left is right.
 
-### Stop 2i
+### Stop 2i: 2.0 release
 
-Its checks are in [docs/Plan_Phase2.md](Plan_Phase2.md), section 5, and are copied here as each stop starts.
+**Release:**
+- The full README.
+- A manual test covering all of Phase 2 (`docs/manual-tests/v2-full.md`), on the installed app.
+- The installer, built and tested.
+- Version 2.0.0.
+
+**Required checks:**
+- The whole suite passes on the installed app's files (the packaged app).
+- A fresh install, trial mode and an uninstall all work, and the uninstall leaves the owner's projects alone.
+- THIRD-PARTY-NOTICES.md lists everything shipped.
 
 **Not in Phase 2:** ProRes (it waits for its own plan), a command line (Phase 4), and sound effects such as EQ (step E of the mixing plan, its own plan later).
 
