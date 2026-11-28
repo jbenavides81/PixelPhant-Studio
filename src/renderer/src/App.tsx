@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { copies } from './media/copies';
 import type { AppInfo, MenuCommand, OpenProjectResult, RecentProject, RecoveryItem } from '../../shared/api';
 import { DEFAULT_PRESET, newProject, PROJECT_EXTENSION, PROJECT_PRESETS, projectName, type Project } from '../../shared/project';
 import { BIG_EDIT_CHANGES } from '../../shared/recovery';
@@ -479,6 +480,9 @@ export function App() {
             onTimelineHeight={(h) => void changeSettings({ timelineHeight: h })}
             envelopeHintSeen={settings.envelopeHintSeen}
             onEnvelopeHintSeen={() => void changeSettings({ envelopeHintSeen: true })}
+            previewCopies={settings.previewCopies}
+            previewQuality={settings.previewQuality}
+            onPreviewQuality={(q) => void changeSettings({ previewQuality: q })}
             importRequests={importRequests}
             exportRequests={exportRequests}
             exportSoftware={info.exportSoftware}
@@ -495,8 +499,10 @@ export function App() {
             onClearCache={async () => {
               await api.cacheClear();
               forgetAll();
+              // Preview copies went too: the preview goes back to the original files until they're made again.
+              copies.reset();
               setCacheGeneration((n) => n + 1);
-              setMessage({ text: 'The cache is cleared. Thumbnails and waveforms are made again when they are next needed.' });
+              setMessage({ text: 'The cache is cleared. Thumbnails, waveforms and preview copies are made again when they are next needed.' });
             }}
           />
         )}

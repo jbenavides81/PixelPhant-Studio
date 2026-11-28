@@ -1,4 +1,5 @@
 import { AudioBufferSink, VideoSampleSink, type InputAudioTrack, type InputVideoTrack, type VideoSample } from 'mediabunny';
+import { copies } from './copies';
 import { MAX_IMAGE_BYTES, type MediaKind } from '../../../shared/media';
 import { frameTiming } from './probe';
 import { openInput, readWhole, type OpenedInput } from './source';
@@ -92,6 +93,8 @@ export class Player {
   }
 
   private set(patch: Partial<PlayerState>) {
+    // Preview copies wait while this plays (copies.ts).
+    if (patch.rate !== undefined) copies.setPlaying('file', patch.rate !== 0);
     this.state = { ...this.state, ...patch };
     this.onState(this.state);
   }
@@ -168,6 +171,7 @@ export class Player {
 
   async unload(): Promise<void> {
     this.stop();
+    copies.setPlaying('file', false);
     this.generation++;
     this.steps = 0;
     this.seekWanted = null;
@@ -241,6 +245,8 @@ export class Player {
   /** Jumps to a time in seconds from the start. Fast repeated calls (scrubbing) skip to the latest. */
   seek(seconds: number): void {
     if (!this.state.ready || this.state.kind === 'image') return;
+    // Preview copies being made wait a moment (copies.ts).
+    copies.touch();
     const wasPlaying = this.state.rate;
     this.halt();
     this.steps = 0;
@@ -254,6 +260,7 @@ export class Player {
    */
   stepFrame(direction: 1 | -1): void {
     if (!this.state.ready || this.state.kind === 'image') return;
+    copies.touch();
     this.halt();
     this.steps += direction;
     this.runSeeks(0);

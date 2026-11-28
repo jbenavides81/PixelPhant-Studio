@@ -49,6 +49,11 @@ const api: PixelPhantApi = {
   cachePut: (key: string, bytes: Uint8Array) => ipcRenderer.invoke('cache:put', key, bytes),
   cacheUsage: () => ipcRenderer.invoke('cache:usage'),
   cacheClear: () => ipcRenderer.invoke('cache:clear'),
+  copyPath: (key: string) => ipcRenderer.invoke('copy:path', key),
+  copyBegin: (key: string) => ipcRenderer.invoke('copy:begin', key),
+  copyWrite: (job: number, position: number, bytes: Uint8Array) => ipcRenderer.invoke('copy:write', job, position, bytes),
+  copyFinish: (job: number) => ipcRenderer.invoke('copy:finish', job),
+  copyCancel: (job: number) => ipcRenderer.invoke('copy:cancel', job),
 };
 
 contextBridge.exposeInMainWorld('pixelphant', api);

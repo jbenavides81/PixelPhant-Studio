@@ -6,6 +6,7 @@ import { Icon } from '../components/Icon';
 import { codecName } from '../media/probe';
 import { carriesFiles, droppedPaths, setDraggedMedia } from './drag';
 import type { MediaView } from './useProjectMedia';
+import { copies, type CopyState } from '../media/copies';
 
 export function MediaPanel({
   project,
@@ -111,6 +112,7 @@ function MediaRow({
 }) {
   const state = view?.state ?? 'checking';
   const name = fileName(item.path);
+  const copy = useCopyState(item);
   const details: string[] = [];
   if (item.duration !== null) details.push(durationText(item.duration));
   if (item.video) details.push(`${item.video.width} × ${item.video.height}`);
@@ -147,6 +149,17 @@ Drag onto the timeline, or select and press Insert.`}
               This file has changed since it was added
             </span>
           )}
+          {state === 'ready' && copy.state !== 'none' && (
+            <span className={copy.state === 'failed' ? 'pp-warning' : 'pp-muted'} data-testid="media-copy" data-copy={copy.state}>
+              {copy.state === 'waiting'
+                ? 'Preview copy: waiting to be made'
+                : copy.state === 'making'
+                  ? `Making a preview copy… ${copy.progress}%`
+                  : copy.state === 'ready'
+                    ? 'Preview copy ready'
+                    : `No preview copy: ${copy.message}`}
+            </span>
+          )}
         </span>
       </button>
       <span className="pp-media-actions">
@@ -166,8 +179,29 @@ Drag onto the timeline, or select and press Insert.`}
           <Icon name="remove" size={18} />
         </button>
       </span>
+      {state === 'ready' && item.kind === 'video' && (copy.state === 'none' || copy.state === 'failed') && (
+        // On its own line, so the file's name and details keep their room.
+        <span className="pp-media-extra">
+          <button
+            type="button"
+            className="pp-button pp-small"
+            data-testid="make-copy"
+            title="A smaller copy for the preview only, so scrubbing is quick. Your file is only read, and the export always uses it, not the copy."
+            onClick={() => void copies.ensure(item, true)}
+          >
+            Make preview copy
+          </button>
+        </span>
+      )}
     </li>
   );
+}
+
+/** A file's preview copy, as it is now (stop 2g), kept up to date. */
+function useCopyState(item: MediaItem): CopyState {
+  const [, setTick] = useState(0);
+  useEffect(() => copies.subscribe(() => setTick((n) => n + 1)), []);
+  return copies.stateOf(item);
 }
 
 /** A small waveform, drawn in the theme's text colour. */

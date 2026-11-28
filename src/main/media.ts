@@ -100,6 +100,16 @@ export async function closeMedia(handle: unknown): Promise<void> {
   await h.file.close().catch(() => undefined);
 }
 
+/** Closes every file the window has open inside a folder (the cache, before it's cleared). */
+export async function closeMediaUnder(dir: string): Promise<void> {
+  const root = path.resolve(dir).toLowerCase() + path.sep;
+  for (const [handle, h] of [...handles]) {
+    if (!path.resolve(h.path).toLowerCase().startsWith(root)) continue;
+    handles.delete(handle);
+    await h.file.close().catch(() => undefined);
+  }
+}
+
 /** How many files the window has open now (for tests: none should be left open). */
 export function openCount(): number {
   return handles.size;

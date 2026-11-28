@@ -20,6 +20,8 @@ import { useTimelineHeight } from './Splitter';
 import { Timeline, type TimelineControls } from './Timeline';
 import { useProjectMedia, type ImportReport } from './useProjectMedia';
 import { TransitionsPanel } from './TransitionsPanel';
+import { copies, wantsCopy } from '../media/copies';
+import type { PreviewQuality } from '../../../shared/settings';
 import { TitlesPanel } from './TitlesPanel';
 import { insertTitle } from '../../../shared/titles';
 import { transitionNearPlayhead } from '../../../shared/transitions';
@@ -47,6 +49,9 @@ export function Editor({
   timelineHeight,
   onTimelineHeight,
   envelopeHintSeen,
+  previewCopies = true,
+  previewQuality = 'full',
+  onPreviewQuality,
   onEnvelopeHintSeen,
   importRequests,
   exportRequests,
@@ -75,6 +80,11 @@ export function Editor({
   onTimelineHeight: (height: number) => void;
   /** Whether the first-time note on envelope points has been seen (a setting), and saying it has. */
   envelopeHintSeen: boolean;
+  /** Make preview copies of footage bigger than 1080p by themselves (stop 2g, Settings). */
+  previewCopies?: boolean;
+  /** How sharp the timeline's preview is drawn (stop 2g). Never the export. */
+  previewQuality?: PreviewQuality;
+  onPreviewQuality?: (q: PreviewQuality) => void;
   onEnvelopeHintSeen: () => void;
   /** Bumped by File > Import media. */
   importRequests: number;
@@ -130,6 +140,11 @@ export function Editor({
     .sort()
     .join('|');
   const readyMedia = useMemo(() => new Set(readyKey ? readyKey.split('|') : []), [readyKey]);
+  // Preview copies (stop 2g): copies made before are found for every video, and footage bigger than
+  // 1080p gets one made in the background, unless that's turned off in Settings.
+  useEffect(() => {
+    for (const m of project.media) if (readyMedia.has(m.id)) void copies.ensure(m, previewCopies && wantsCopy(m));
+  }, [project.media, readyMedia, previewCopies, cacheGeneration]);
 
   const report = useCallback(
     (r: ImportReport) => {
@@ -521,6 +536,8 @@ export function Editor({
           volume={previewVolume}
           muted={previewMuted}
           onVolume={onPreviewVolume}
+          quality={previewQuality}
+          onQuality={onPreviewQuality}
           picture={picture}
           update={update}
           panCrop={panCrop}

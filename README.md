@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 1.7.0:** the cut editor, now with several tracks, picture layers, envelopes, transitions, titles and speed changes. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place pictures anywhere in the frame, set levels, pan and fades, crossfade between clips, add titles, change a clip's speed, and export an MP4. Phase 2 adds picture layers, transitions, titles and more, one step at a time; see [docs/Plan_Phase2.md](docs/Plan_Phase2.md) and [docs/Roadmap.md](docs/Roadmap.md).
+**Version 1.8.0:** the cut editor, now with several tracks, picture layers, envelopes, transitions, titles, speed changes and preview copies. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place pictures anywhere in the frame, set levels, pan and fades, crossfade between clips, add titles, change a clip's speed, and export an MP4. Phase 2 adds picture layers, transitions, titles and more, one step at a time; see [docs/Plan_Phase2.md](docs/Plan_Phase2.md) and [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -129,6 +129,14 @@ An open-source, offline video editor for Windows. A BC6 app.
   - Home and End go to the start and the end.
 - A timecode shows where you are. The timeline plays from clip to clip with no gap.
 - A volume slider and a mute button change only what you hear while editing, never the project or the export.
+- **Preview quality** (Full, Half or Quarter, next to the timecode): lower draws the timeline's picture smaller, which is smoother on a slower PC. It never changes the export.
+
+### Preview copies
+
+- Footage bigger than 1080p, such as 4K, gets a **preview copy** by itself: a smaller copy (at most 1920 × 1080) with a keyframe every 10 frames, so scrubbing is quick. Project media shows it being made, then **Preview copy ready**.
+- **Only the preview uses copies.** The export always uses your own files.
+- Any video can have one: **Make preview copy** in Project media. Making them by themselves can be turned off in Settings.
+- Copies are kept in the cache, and count towards its size limit. **Clear cache** deletes them; they're made again when needed. A project never depends on them, and your footage is only ever read.
 
 ### Export
 
@@ -167,7 +175,7 @@ Other graphics cards, and PCs without one, work too.
 
 ## Installing
 
-1. Run `PixelPhant-Studio-Setup-1.7.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+1. Run `PixelPhant-Studio-Setup-1.8.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
 2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
 3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
 4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.
@@ -188,11 +196,11 @@ Open Windows **Settings > Apps > Installed apps**, find **PixelPhantΩ Studio**,
 | The app | `%LOCALAPPDATA%\Programs\PixelPhant Studio` (or the folder you chose) |
 | Settings | `%APPDATA%\PixelPhant Studio\settings.json` |
 | Recovery copies | `%APPDATA%\PixelPhant Studio\Recovery` |
-| Thumbnails and waveforms | `%APPDATA%\PixelPhant Studio\Cache` (5 GB by default; **Clear cache** in Settings) |
+| Thumbnails, waveforms and preview copies | `%APPDATA%\PixelPhant Studio\Cache` (5 GB by default; **Clear cache** in Settings) |
 | Trial mode's data | `%APPDATA%\PixelPhant Studio Trial` |
 | Projects and exports | Wherever you save them |
 
-A project never depends on the cache: clearing it only means thumbnails and waveforms are made again.
+A project never depends on the cache: clearing it only means thumbnails, waveforms and preview copies are made again.
 
 ## If something goes wrong
 

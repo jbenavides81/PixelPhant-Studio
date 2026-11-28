@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { PREVIEW_QUALITIES, type PreviewQuality } from '../../../shared/settings';
 import { timecode, type MediaKind } from '../../../shared/media';
 import type { Project } from '../../../shared/project';
 import { Icon } from '../components/Icon';
@@ -53,6 +54,8 @@ export function Preview({
   volume,
   muted,
   onVolume,
+  quality = 'full',
+  onQuality,
   picture,
   update,
   panCrop,
@@ -71,6 +74,9 @@ export function Preview({
   volume: number;
   muted: boolean;
   onVolume: (change: { previewVolume?: number; previewMuted?: boolean }) => void;
+  /** How sharp the timeline's picture is drawn (stop 2g), from Settings. Never changes the export. */
+  quality?: PreviewQuality;
+  onQuality?: (q: PreviewQuality) => void;
   /** The selected picture clip: its outline is shown on the timeline's picture, to move and resize it. */
   picture: Clip | null;
   update: Update;
@@ -88,6 +94,12 @@ export function Preview({
   const [scrub, setScrub] = useState<number | null>(null);
   // Safe-area guides over the timeline's picture (stop 2e): where some screens might cut text off.
   const [safe, setSafe] = useState(false);
+  // The preview's quality (stop 2g): how big the timeline's picture is drawn.
+  const qualityRef = useRef(quality);
+  qualityRef.current = quality;
+  useEffect(() => {
+    timeline.current?.setQuality(PREVIEW_QUALITIES.find((q) => q.id === quality)?.scale ?? 1);
+  }, [quality]);
   const reportTl = useRef(onTimelineState);
   reportTl.current = onTimelineState;
   // The slider moves at once; the setting is saved when it stops moving.
@@ -115,6 +127,7 @@ export function Preview({
       setTl(s);
       reportTl.current(s);
     });
+    timeline.current.setQuality(PREVIEW_QUALITIES.find((q) => q.id === qualityRef.current)?.scale ?? 1);
     handle.player = player.current;
     handle.timeline = timeline.current;
     return () => {
@@ -295,6 +308,22 @@ export function Preview({
         <span className="pp-muted pp-timecode">/ {total}</span>
         {playing && Math.abs(rate) !== 1 && <span className="pp-tag">{rate > 0 ? `${rate}×` : `${-rate}× backwards`}</span>}
         {playing && rate === -1 && <span className="pp-tag">Backwards</span>}
+        {onTimeline && (
+          <select
+            className="pp-quality"
+            value={quality}
+            aria-label="Preview quality: lower is smoother on a slower PC. It never changes the export."
+            title="Preview quality: lower is smoother on a slower PC. It never changes the export."
+            data-testid="preview-quality"
+            onChange={(e) => onQuality?.(e.target.value as PreviewQuality)}
+          >
+            {PREVIEW_QUALITIES.map((q) => (
+              <option key={q.id} value={q.id}>
+                {q.label}
+              </option>
+            ))}
+          </select>
+        )}
         {onTimeline && (
           <button
             type="button"

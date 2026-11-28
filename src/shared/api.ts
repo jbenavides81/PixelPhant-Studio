@@ -146,4 +146,11 @@ export interface PixelPhantApi {
   cachePut(key: string, bytes: Uint8Array): Promise<boolean>;
   cacheUsage(): Promise<{ bytes: number; items: number }>;
   cacheClear(): Promise<void>;
+  // ---- preview copies in the cache (stop 2g) ----
+  /** Where a finished preview copy is, or null. */
+  copyPath(key: string): Promise<string | null>;
+  copyBegin(key: string): Promise<number | null>;
+  copyWrite(job: number, position: number, bytes: Uint8Array): Promise<boolean>;
+  copyFinish(job: number): Promise<string | null>;
+  copyCancel(job: number): Promise<void>;
 }

@@ -29,7 +29,18 @@ export interface Settings {
   timelineHeight: number;
   /** True once the first-time note on adding envelope points has been seen. */
   envelopeHintSeen: boolean;
+  /** Make preview copies of footage bigger than 1080p by themselves (stop 2g). */
+  previewCopies: boolean;
+  /** How sharp the timeline's preview is drawn: smaller is smoother on slower PCs. Never the export. */
+  previewQuality: PreviewQuality;
 }
+
+export type PreviewQuality = 'full' | 'half' | 'quarter';
+export const PREVIEW_QUALITIES: readonly { id: PreviewQuality; label: string; scale: number }[] = [
+  { id: 'full', label: 'Full', scale: 1 },
+  { id: 'half', label: 'Half', scale: 0.5 },
+  { id: 'quarter', label: 'Quarter', scale: 0.25 },
+];
 
 export const DEFAULT_SETTINGS: Settings = {
   version: 1,
@@ -45,6 +56,8 @@ export const DEFAULT_SETTINGS: Settings = {
   previewMuted: false,
   timelineHeight: 0,
   envelopeHintSeen: false,
+  previewCopies: true,
+  previewQuality: 'full',
 };
 
 const THEME_IDS = [...PRESETS.map((p) => p.id), 'system'] as unknown as [ThemeId, ...ThemeId[]];
@@ -63,6 +76,8 @@ const FIELDS = {
   previewMuted: z.boolean(),
   timelineHeight: z.number().int().min(0).max(MAX_TIMELINE_HEIGHT),
   envelopeHintSeen: z.boolean(),
+  previewCopies: z.boolean(),
+  previewQuality: z.enum(['full', 'half', 'quarter']),
 } as const;
 
 type Field = keyof typeof FIELDS;
@@ -109,7 +124,7 @@ export function removeRecent(list: readonly string[], path: string): string[] {
 }
 
 export type SettingsChange = Partial<
-  Pick<Settings, 'theme' | 'textSize' | 'rememberRecent' | 'autosaveMinutes' | 'cacheLimitGb' | 'previewVolume' | 'previewMuted' | 'timelineHeight' | 'envelopeHintSeen'>
+  Pick<Settings, 'theme' | 'textSize' | 'rememberRecent' | 'autosaveMinutes' | 'cacheLimitGb' | 'previewVolume' | 'previewMuted' | 'timelineHeight' | 'envelopeHintSeen' | 'previewCopies' | 'previewQuality'>
 >;
 
 /** How loud the preview is, as a gain. The slider follows a square curve, so it feels even to the ear. */
@@ -121,7 +136,7 @@ export function previewGain(volume: number, muted: boolean): number {
 
 /** Applies a change from the Settings screen or the preview's volume. Turning recent projects off also clears the list, and the Explorer tab's last folder. */
 export function applyChange(current: Settings, change: SettingsChange): Settings {
-  const allowed = ['theme', 'textSize', 'rememberRecent', 'autosaveMinutes', 'cacheLimitGb', 'previewVolume', 'previewMuted', 'timelineHeight', 'envelopeHintSeen'] as const;
+  const allowed = ['theme', 'textSize', 'rememberRecent', 'autosaveMinutes', 'cacheLimitGb', 'previewVolume', 'previewMuted', 'timelineHeight', 'envelopeHintSeen', 'previewCopies', 'previewQuality'] as const;
   const picked = Object.fromEntries(allowed.filter((k) => change[k] !== undefined).map((k) => [k, change[k]]));
   return validateSettings({ ...current, ...picked }).settings;
 }

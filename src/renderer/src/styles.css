@@ -491,7 +491,7 @@ summary { cursor: pointer; }
 .pp-drop-hint { margin: 1rem; padding: 1.5rem; border: 2px dashed var(--pp-border-strong); border-radius: 8px; text-align: center; color: var(--pp-text); }
 .pp-drop-hint p { margin: 0.5rem 0 0; }
 .pp-media-list { list-style: none; margin: 0; padding: 0 0.5rem 0.5rem; overflow-y: auto; display: flex; flex-direction: column; gap: 0.35rem; }
-.pp-media-row { display: flex; align-items: center; gap: 0.25rem; border: 1px solid var(--pp-border); border-radius: 6px; background: var(--pp-bg); }
+.pp-media-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; border: 1px solid var(--pp-border); border-radius: 6px; background: var(--pp-bg); }
 .pp-media-row[data-selected='true'] { border-color: var(--pp-focus); }
 .pp-media-row[data-state='offline'], .pp-media-row[data-state='changed'] { border-color: var(--pp-warning); }
 .pp-media-main {
@@ -771,3 +771,7 @@ input[type='text'].pp-tl-rename { min-height: 1.6rem; width: 100%; min-width: 0;
 .pp-title-aligns .pp-button[aria-checked='true'] { border-color: var(--pp-focus); outline: 2px solid var(--pp-focus); outline-offset: -1px; }
 /* A clip's speed, when it isn't 100% (stop 2f). */
 .pp-clip-speed { position: relative; flex: none; padding: 0 0.3rem; border: 1px solid var(--pp-focus); border-radius: 3px; color: var(--pp-text); font-variant-numeric: tabular-nums; pointer-events: none; }
+/* The preview quality choice under the preview (stop 2g). */
+.pp-quality { min-height: 2rem; }
+/* Make preview copy, on its own line under a file in Project media (stop 2g). */
+.pp-media-extra { flex-basis: 100%; padding: 0 0.5rem 0.45rem; }

@@ -8,6 +8,7 @@ import { tracksOf } from '../../../shared/tracks';
 import { drawLayers, trackLayer, type Layer, type TrackPicture } from './draw';
 import { hasTitles, titleFontsReady } from './titles';
 import { clipSound } from './clipSound';
+import { copies } from './copies';
 import { isRolling } from '../../../shared/titles';
 import { MixGraph } from './mixGraph';
 import { audioContext, previewOutput } from './player';
@@ -48,9 +49,14 @@ export interface TimelineState {
 interface Source {
   key: string;
   opened: OpenedInput;
+  /** The preview copy the picture comes from, when there's one (stop 2g); the sound is always the original's. */
+  copy: OpenedInput | null;
   video: VideoSampleSink | null;
   audio: AudioBufferSink | null;
+  /** The file's first timestamp: timeline times are counted from it (for the sound, and the original's picture). */
   first: number;
+  /** The same moment in the picture's file: in a copy, the time the original's frames have there. */
+  vfirst: number;
   /** The source's frame rate, for finding the closest frame. */
   sourceFps: number | null;
   leases: number;
@@ -64,7 +70,8 @@ class SourcePool {
   private closed = false;
   private static readonly KEEP = 8;
 
-  private key = (m: Media) => `${m.id}|${m.path}`;
+  // A copy that's become ready opens afresh: the picture comes from it from then on.
+  private key = (m: Media) => `${m.id}|${m.path}|${copies.readyPath(m) ?? ''}`;
 
   /** Opens (or reuses) a file. Call release() when done with it. */
   async acquire(m: Media): Promise<Source | null> {
@@ -91,16 +98,26 @@ class SourcePool {
     try {
       const opened = await openInput(m.path);
       if (this.closed) return void (await opened.close()), null;
-      const v = await opened.input.getPrimaryVideoTrack();
+      // The picture from the preview copy, if there's one (never for the export: exporter.ts).
+      const copyPath = m.kind === 'video' ? copies.readyPath(m) : null;
+      const copy = copyPath ? await openInput(copyPath).catch(() => null) : null;
+      const ov = await opened.input.getPrimaryVideoTrack();
+      const cv = copy ? await copy.input.getPrimaryVideoTrack() : null;
+      const v = cv ?? ov;
       let a = await opened.input.getPrimaryAudioTrack();
       if (a && !(await a.canDecode())) a = null;
       const rate = m.video?.frameRate;
+      const first = await opened.input.getFirstTimestamp();
+      // A copy's frames have the original's times, counted from wherever its first frame is.
+      const vfirst = cv && ov ? first - (await ov.getFirstTimestamp()) + (await cv.getFirstTimestamp()) : first;
       return {
         key,
         opened,
+        copy: cv ? copy : (await copy?.close(), null),
         video: v && m.kind === 'video' ? new VideoSampleSink(v, { hardwareAcceleration: 'prefer-hardware' }) : null,
         audio: a ? new AudioBufferSink(a) : null,
-        first: await opened.input.getFirstTimestamp(),
+        first,
+        vfirst,
         sourceFps: rate ? rate.num / rate.den : null,
         leases: 0,
         used: performance.now(),
@@ -126,8 +143,12 @@ class SourcePool {
     return p;
   }
 
-  /** Closes the least recently used files beyond the few kept open. */
+  /** The files the project uses now (keepOnly): one no longer wanted closes as soon as nothing plays from it. */
+  private wanted: Set<string> | null = null;
+
+  /** Closes files no longer wanted once let go of, and the least recently used beyond the few kept open. */
   private async trim() {
+    if (this.wanted) for (const s of (await Promise.all(this.sources.values())).filter((x): x is Source => !!x)) if (s.leases === 0 && !this.wanted.has(s.key)) await this.close(s.key);
     const all = (await Promise.all(this.sources.values())).filter((s): s is Source => !!s);
     if (all.length <= SourcePool.KEEP) return;
     const idle = all.filter((s) => s.leases === 0).sort((a, b) => a.used - b.used);
@@ -139,12 +160,21 @@ class SourcePool {
     this.sources.delete(key);
     const s = await p;
     await s?.opened.close();
+    await s?.copy?.close();
   }
 
   /** Closes the files no longer in the project (or now at another path). */
   async keepOnly(project: Project) {
     const keys = new Set(project.media.map(this.key));
-    for (const key of [...this.sources.keys()]) if (!keys.has(key)) await this.close(key);
+    this.wanted = keys;
+    for (const key of [...this.sources.keys()]) {
+      if (keys.has(key)) continue;
+      // A file being played from stays open until it's let go of (a preview copy that's just become
+      // ready takes over at the next play or jump, never in the middle): trim() closes it then.
+      const s = await this.sources.get(key);
+      if (s && s.leases > 0) continue;
+      await this.close(key);
+    }
     for (const [key, p] of [...this.stills]) {
       if (keys.has(key)) continue;
       this.stills.delete(key);
@@ -194,12 +224,49 @@ export class TimelinePlayer {
   private previewFrom: number | null = null;
   private disposed = false;
   private mix: MixGraph | null = null;
+  /** The preview's quality (stop 2g): how big the picture is drawn, as part of its usual size. Never the export. */
+  private quality = 1;
+  /** Which media have a preview copy ready, so a new one shows straight away. */
+  private copyKey = '';
+  private unsubscribe: () => void;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly onState: (s: TimelineState) => void,
   ) {
     this.g = canvas.getContext('2d', { desynchronized: true })!;
+    this.unsubscribe = copies.subscribe(() => this.copiesChanged());
+  }
+
+  /** A preview copy became ready (or went, with Clear cache): the paused picture is drawn again from it. */
+  private copiesChanged() {
+    if (!this.project) return;
+    const key = this.project.media.map((m) => copies.readyPath(m) ?? '').join('|');
+    if (key === this.copyKey) return;
+    this.copyKey = key;
+    void this.pool.keepOnly(this.project);
+    if (this.state.rate === 0 && this.state.ready) this.seekFrame(this.state.frame);
+  }
+
+  /** Full (1), Half (0.5) or Quarter (0.25): smaller is smoother on a slower PC. */
+  setQuality(scale: number): void {
+    if (scale === this.quality) return;
+    this.quality = scale;
+    if (this.project) {
+      this.resize(this.project);
+      if (this.state.rate === 0) this.seekFrame(this.state.frame);
+    }
+  }
+
+  private resize(project: Project) {
+    const s = project.settings;
+    const scale = Math.min(1, 1920 / s.width) * this.quality;
+    const w = Math.max(2, Math.round(s.width * scale));
+    const h = Math.max(2, Math.round(s.height * scale));
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+    }
   }
 
   get current(): TimelineState {
@@ -221,6 +288,8 @@ export class TimelinePlayer {
 
   private set(patch: Partial<TimelineState>) {
     this.state = { ...this.state, ...patch };
+    // Preview copies wait while the timeline plays (copies.ts).
+    if (patch.rate !== undefined) copies.setPlaying('timeline', patch.rate !== 0);
     this.onState(this.state);
   }
 
@@ -238,14 +307,8 @@ export class TimelinePlayer {
     this.mix?.apply(project);
     this.ready = ready;
     this.readyKey = key;
-    const s = project.settings;
-    const scale = Math.min(1, 1920 / s.width);
-    const w = Math.round(s.width * scale);
-    const h = Math.round(s.height * scale);
-    if (this.canvas.width !== w || this.canvas.height !== h) {
-      this.canvas.width = w;
-      this.canvas.height = h;
-    }
+    this.copyKey = project.media.map((m) => copies.readyPath(m) ?? '').join('|');
+    this.resize(project);
     void this.pool.keepOnly(project);
     const end = timelineEnd(project);
     const frame = Math.min(this.previewFrom ?? this.state.frame, Math.max(0, end - 1));
@@ -258,6 +321,9 @@ export class TimelinePlayer {
 
   async dispose(): Promise<void> {
     this.disposed = true;
+    this.unsubscribe();
+    // Closed while playing: preview copies carry on being made.
+    copies.setPlaying('timeline', false);
     this.stop();
     this.generation++;
     await this.pool.closeAll();
@@ -333,7 +399,7 @@ export class TimelinePlayer {
     }
     const src = await this.pool.acquire(m);
     try {
-      if (src?.video) entry.sample = await src.video.getSample(src.first + sourceSeconds(project, clip, frame, src.sourceFps));
+      if (src?.video) entry.sample = await src.video.getSample(src.vfirst + sourceSeconds(project, clip, frame, src.sourceFps));
     } catch {
       // A damaged part of a file shows as black.
     } finally {
@@ -364,6 +430,7 @@ export class TimelinePlayer {
    */
   seekFrame(frame: number): void {
     if (!this.project) return;
+    copies.touch();
     const resume = this.state.rate;
     this.halt();
     this.previewFrom = null;
@@ -551,10 +618,10 @@ export class TimelinePlayer {
       src = await this.pool.acquire(m);
       if (!src?.video) return;
       const half = src.sourceFps ? 0.5 / src.sourceFps : 0;
-      const from = src.first + sourceSeconds(project, clip, seg.start, src.sourceFps) - (src.sourceFps ? 1 / src.sourceFps : 0.05);
+      const from = src.vfirst + sourceSeconds(project, clip, seg.start, src.sourceFps) - (src.sourceFps ? 1 / src.sourceFps : 0.05);
       // At another speed (stop 2f), the clip's frames are that much further through its file.
-      const to = src.first + ((clip.in + (seg.end - clip.at)) * speedOf(clip)) / f + half;
-      it = src.video.samples(Math.max(src.first, from), to);
+      const to = src.vfirst + ((clip.in + (seg.end - clip.at)) * speedOf(clip)) / f + half;
+      it = src.video.samples(Math.max(src.vfirst, from), to);
     })();
     // The first timeline frame at which a source sample is the closest one.
     const frameOf = (ts: number, first: number, half: number) => Math.max(seg.start, Math.ceil(clip.at - clip.in + ((ts - first - half) * f) / speedOf(clip) - 1e-6));
@@ -580,7 +647,7 @@ export class TimelinePlayer {
           break;
         }
         const half = s.sourceFps ? 0.5 / s.sourceFps : 0;
-        const at = frameOf(r.value.timestamp, s.first, half);
+        const at = frameOf(r.value.timestamp, s.vfirst, half);
         if (at >= seg.end) {
           r.value.close();
           finished = true;

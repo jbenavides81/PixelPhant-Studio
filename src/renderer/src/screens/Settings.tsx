@@ -97,7 +97,7 @@ export function Settings({
           </select>
         </label>
         <label className="pp-field">
-          <span>Keep thumbnails and waveforms up to</span>
+          <span>Keep thumbnails, waveforms and preview copies up to</span>
           <select value={settings.cacheLimitGb} onChange={(e) => onChange({ cacheLimitGb: Number(e.target.value) as SettingsType['cacheLimitGb'] })} data-testid="cache-limit">
             {CACHE_LIMIT_GB.map((g) => (
               <option key={g} value={g}>
@@ -106,10 +106,18 @@ export function Settings({
             ))}
           </select>
         </label>
+        <label className="pp-check">
+          <input type="checkbox" checked={settings.previewCopies} data-testid="preview-copies" onChange={(e) => onChange({ previewCopies: e.target.checked })} />
+          Make preview copies of footage bigger than 1080p by themselves
+        </label>
+        <p className="pp-muted">
+          A preview copy is a smaller copy of a video, kept in the cache, so scrubbing 4K is quick. Only the preview uses it: the export always uses your own files. Any video can have one: choose Make
+          preview copy in Project media.
+        </p>
         <p className="pp-muted">Recovery copies are kept apart from your project files and never replace them.</p>
         <div className="pp-row">
           <span data-testid="cache-usage">
-            {usage === null ? 'Working out the cache size…' : usage.items === 0 ? 'The cache is empty.' : `The cache holds ${usage.items} thumbnails and waveforms (${sizeText(usage.bytes)}).`}
+            {usage === null ? 'Working out the cache size…' : usage.items === 0 ? 'The cache is empty.' : `The cache holds ${usage.items === 1 ? '1 item' : `${usage.items} items`}: thumbnails, waveforms and preview copies (${sizeText(usage.bytes)}).`}
           </span>
           <button
             type="button"
@@ -120,7 +128,7 @@ export function Settings({
             Clear cache
           </button>
         </div>
-        <p className="pp-muted">Clearing the cache never changes a project or your media. Thumbnails and waveforms are simply made again.</p>
+        <p className="pp-muted">Clearing the cache never changes a project or your media. Thumbnails, waveforms and preview copies are simply made again.</p>
       </fieldset>
     </div>
   );

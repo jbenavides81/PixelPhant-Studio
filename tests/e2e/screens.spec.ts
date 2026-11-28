@@ -754,3 +754,54 @@ test('screenshots of speed in every theme', async ({}, info) => {
   await answerDialogs(app, { messageResponse: 0 });
   await app.close();
 });
+
+// Preview copies (stop 2g): "Preview copy ready" and Make preview copy in Project media, the preview
+// quality choice, and the Settings switch, in every theme (test-results/screens/copies-sheet.png).
+test('screenshots of preview copies in every theme', async ({}, info) => {
+  test.setTimeout(300_000);
+  mkdirSync(SCREENS, { recursive: true });
+  const { app, win } = await launch(info.project.name);
+  await win.setViewportSize({ width: 1280, height: 800 });
+  await newProject(win);
+  await importFiles(app, win, [path.join(FIXTURES, 'd-4k30.mp4'), path.join(FIXTURES, 'a-1080p30.mp4')]);
+  const d = win.getByTestId('media-list').locator('[data-name="d-4k30.mp4"]');
+  await expect(d.getByTestId('media-copy')).toHaveAttribute('data-copy', 'ready', { timeout: 60_000 });
+  const tl = win.getByTestId('timeline');
+  await d.locator('.pp-media-main').dragTo(tl, { targetPosition: { x: 1, y: 60 } });
+  await win.getByTestId('preview-quality').selectOption('half');
+  const dismiss = win.getByTestId('message').getByRole('button', { name: 'Dismiss the message' });
+  if (await dismiss.isVisible()) await dismiss.click();
+  const shots: Buffer[] = [];
+  const themes = THEME_CHOICES.map((t) => t.id).filter((t) => t !== 'system');
+  for (const theme of themes) {
+    await setTheme(win, theme);
+    await goTo(win, 'Project');
+    shots.push(await win.screenshot());
+    await goTo(win, 'Settings');
+    await win.getByTestId('preview-copies').scrollIntoViewIfNeeded();
+    shots.push(await win.screenshot());
+    for (const [i, name] of ['copies-media', 'copies-settings'].entries()) writeFileSync(path.join(SCREENS, `${theme}-${name}.png`), shots[shots.length - 2 + i]);
+  }
+  const sheet = await win.evaluate(
+    async ({ images, columns }) => {
+      const W = 640;
+      const H = 400;
+      const c = document.createElement('canvas');
+      c.width = W * columns;
+      c.height = H * Math.ceil(images.length / columns);
+      const g = c.getContext('2d')!;
+      for (const [i, src] of images.entries()) {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        g.drawImage(img, (i % columns) * W, Math.floor(i / columns) * H, W, H);
+      }
+      return c.toDataURL('image/png');
+    },
+    { images: shots.map((s) => `data:image/png;base64,${s.toString('base64')}`), columns: 4 },
+  );
+  writeFileSync(path.join(SCREENS, 'copies-sheet.png'), Buffer.from(sheet.split(',')[1], 'base64'));
+  expect(shots.length).toBe(themes.length * 2);
+  await answerDialogs(app, { messageResponse: 0 });
+  await app.close();
+});

@@ -10,7 +10,7 @@ import { applyChange } from '../shared/settings';
 import { presetFor } from '../shared/themes';
 import { Cache } from './cache';
 import { ExportFiles } from './exportFiles';
-import { chooseMedia, chooseOne, closeMedia, facts, fingerprint, listFolder, openCount, openMedia, places, readMedia } from './media';
+import { chooseMedia, chooseOne, closeMedia, closeMediaUnder, facts, fingerprint, listFolder, openCount, openMedia, places, readMedia } from './media';
 import { buildMenu } from './menu';
 import { APP_ORIGIN, blockNetwork, registerAppScheme, serveApp } from './network';
 import { isTestWindow, placeAndShow } from './placement';
@@ -233,7 +233,16 @@ function registerHandlers(): void {
   ipcMain.handle('cache:get', (_e, key: unknown) => cache.get(key));
   ipcMain.handle('cache:put', (_e, key: unknown, bytes: unknown) => cache.put(key, bytes));
   ipcMain.handle('cache:usage', () => cache.usage());
-  ipcMain.handle('cache:clear', () => cache.clear());
+  ipcMain.handle('cache:clear', async () => {
+    // Preview copies the window has open are let go of first, so Windows lets them be deleted.
+    await closeMediaUnder(cache.dir);
+    cache.clear();
+  });
+  ipcMain.handle('copy:path', (_e, key: unknown) => cache.copyPath(key));
+  ipcMain.handle('copy:begin', (_e, key: unknown) => cache.copyBegin(key));
+  ipcMain.handle('copy:write', (_e, job: unknown, position: unknown, bytes: unknown) => cache.copyWrite(job, position, bytes));
+  ipcMain.handle('copy:finish', (_e, job: unknown) => cache.copyFinish(job));
+  ipcMain.handle('copy:cancel', (_e, job: unknown) => cache.copyCancel(job));
   // For the whole-app tests: how many media files are open now.
   (globalThis as Record<string, unknown>).__pixelphantOpenFiles = openCount;
 }

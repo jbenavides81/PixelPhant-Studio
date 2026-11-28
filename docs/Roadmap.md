@@ -365,7 +365,20 @@ Added 2026-11-26, from [docs/Plan_PanCrop.md](Plan_PanCrop.md), approved by the 
 - A 1 kHz tone at 50% with pitch-keeping is still 1 kHz.
 - Whole-app tests, by mouse and keyboard: the Clip tab's speed, Ctrl+Alt stretching, the pitch box, undo.
 
-### Stops 2g to 2i
+### Stop 2g: preview copies (Digital Ghosts)
+
+**Preview copies:** smaller copies of a video (at most 1920 × 1080, a keyframe every 10 frames), made in the background with Mediabunny's converter (already shipped), used only by the preview.
+- Made by themselves for footage bigger than 1080p (a Settings switch turns that off); **Make preview copy** in Project media makes one for any video. Project media shows the progress, then **Preview copy ready**.
+- Kept in the cache folder, written in pieces, counted in the cache limit. **Clear cache** deletes them (closing any the preview has open first), and they're made again.
+- **The export always uses the original files.** The footage is only read.
+- **Preview quality** under the preview: Full, Half or Quarter, kept in Settings. It never changes the export.
+
+**Required checks:**
+- A copy is made, used by the preview, and never by the export (the export's frames come from the original).
+- Clearing the cache removes copies, and they're made again.
+- Scrubbing 4K with a copy is at least as fast as 1080p is now.
+
+### Stops 2h and 2i
 
 Their checks are in [docs/Plan_Phase2.md](Plan_Phase2.md), section 5, and are copied here as each stop starts.
 
