@@ -814,8 +814,9 @@ test('screenshots of colour in every theme', async ({}, info) => {
   const { app, win } = await launch(info.project.name);
   await win.setViewportSize({ width: 1280, height: 800 });
   await newProject(win);
-  await importFiles(app, win, [path.join(FIXTURES, 'a-1080p30.mp4')]);
+  await importFiles(app, win, [path.join(FIXTURES, 'a-1080p30.mp4'), path.join(FIXTURES, 'n-warm.cube'), path.join(FIXTURES, 'o-curve-1d.cube')]);
   await expect(win.getByTestId('media-list').locator('[data-state="ready"]')).toHaveCount(1, { timeout: 30_000 });
+  await expect(win.getByTestId('lut-list').locator('[data-state="ready"]')).toHaveCount(2, { timeout: 30_000 });
   const tl = win.getByTestId('timeline');
   await win.getByTestId('media-list').locator('.pp-media-main').first().dragTo(tl, { targetPosition: { x: 1, y: 60 } });
   await win.getByLabel('Position').fill('30');
@@ -824,6 +825,10 @@ test('screenshots of colour in every theme', async ({}, info) => {
   await win.getByTestId('colour-look-black-and-white').click();
   await win.getByTestId('colour-midtones-amount').fill('40');
   await win.getByTestId('colour-midtones-amount').press('Tab');
+  // A LUT (stop 3b), at 70%.
+  await win.getByTestId('colour-lut').selectOption({ label: 'n-warm.cube' });
+  await win.getByTestId('colour-lut-strength').fill('70');
+  await win.getByTestId('colour-lut-strength').press('Tab');
   await win.getByTestId('compare').click();
   const shots: Buffer[] = [];
   const themes = THEME_CHOICES.map((t) => t.id).filter((t) => t !== 'system');
@@ -835,7 +840,11 @@ test('screenshots of colour in every theme', async ({}, info) => {
     shots.push(await win.screenshot());
     await win.getByTestId('colour-midtones-wheel').evaluate((el) => el.scrollIntoView({ block: 'center' }));
     shots.push(await win.screenshot());
-    for (const [i, name] of ['colour', 'colour-wheels'].entries()) writeFileSync(path.join(SCREENS, `${theme}-${name}.png`), shots[shots.length - 2 + i]);
+    await win.getByTestId('colour-lut').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    shots.push(await win.screenshot());
+    await win.getByRole('tab', { name: /Project media/ }).click();
+    shots.push(await win.screenshot());
+    for (const [i, name] of ['colour', 'colour-wheels', 'colour-lut', 'media-luts'].entries()) writeFileSync(path.join(SCREENS, `${theme}-${name}.png`), shots[shots.length - 4 + i]);
   }
   const sheet = await win.evaluate(
     async ({ images, columns }) => {
@@ -856,7 +865,7 @@ test('screenshots of colour in every theme', async ({}, info) => {
     { images: shots.map((s) => `data:image/png;base64,${s.toString('base64')}`), columns: 4 },
   );
   writeFileSync(path.join(SCREENS, 'colour-sheet.png'), Buffer.from(sheet.split(',')[1], 'base64'));
-  expect(shots.length).toBe(themes.length * 2);
+  expect(shots.length).toBe(themes.length * 4);
   await answerDialogs(app, { messageResponse: 0 });
   await app.close();
 });

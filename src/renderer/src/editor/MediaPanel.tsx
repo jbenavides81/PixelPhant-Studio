@@ -4,6 +4,7 @@ import { frameRateText, type Project } from '../../../shared/project';
 import { isUsed, type MediaItem } from '../../../shared/projectMedia';
 import { Icon } from '../components/Icon';
 import { codecName } from '../media/probe';
+import { lutText } from '../../../shared/lut';
 import { carriesFiles, droppedPaths, setDraggedMedia } from './drag';
 import type { MediaView } from './useProjectMedia';
 import { copies, type CopyState } from '../media/copies';
@@ -70,24 +71,54 @@ export function MediaPanel({
       {project.media.length === 0 ? (
         <div className="pp-drop-hint" data-testid="media-empty">
           <Icon name="import" size={40} />
-          <p>Drag videos, sound and pictures here, from Windows' File Explorer or the Explorer tab.</p>
+          <p>Drag videos, sound, pictures and LUTs here, from Windows' File Explorer or the Explorer tab.</p>
           <p className="pp-muted">Or use Import media (Ctrl+I). Your files are never changed or copied.</p>
         </div>
       ) : (
-        <ul className="pp-media-list" aria-label="Project media" data-testid="media-list">
-          {project.media.map((item) => (
-            <MediaRow
-              key={item.id}
-              item={item}
-              view={views[item.id]}
-              selected={item.id === selectedId}
-              used={isUsed(project, item.id)}
-              onSelect={() => onSelect(item)}
-              onRemove={() => onRemove(item)}
-              onFind={() => onFind(item)}
-            />
-          ))}
-        </ul>
+        <>
+          {project.media.some((m) => m.kind !== 'lut') && (
+            <ul className="pp-media-list" aria-label="Project media" data-testid="media-list">
+              {project.media
+                .filter((m) => m.kind !== 'lut')
+                .map((item) => (
+                  <MediaRow
+                    key={item.id}
+                    item={item}
+                    view={views[item.id]}
+                    selected={item.id === selectedId}
+                    used={isUsed(project, item.id)}
+                    onSelect={() => onSelect(item)}
+                    onRemove={() => onRemove(item)}
+                    onFind={() => onFind(item)}
+                  />
+                ))}
+            </ul>
+          )}
+          {project.media.some((m) => m.kind === 'lut') && (
+            // LUTs under their own heading (stop 3b, docs/Plan_Phase3.md section 2.2).
+            <section className="pp-media-luts" aria-labelledby="pp-luts-heading">
+              <h3 id="pp-luts-heading" className="pp-media-heading">
+                LUTs
+              </h3>
+              <ul className="pp-media-list" aria-label="LUTs" data-testid="lut-list">
+                {project.media
+                  .filter((m) => m.kind === 'lut')
+                  .map((item) => (
+                    <MediaRow
+                      key={item.id}
+                      item={item}
+                      view={views[item.id]}
+                      selected={item.id === selectedId}
+                      used={isUsed(project, item.id)}
+                      onSelect={() => onSelect(item)}
+                      onRemove={() => onRemove(item)}
+                      onFind={() => onFind(item)}
+                    />
+                  ))}
+              </ul>
+            </section>
+          )}
+        </>
       )}
     </div>
   );
@@ -119,16 +150,22 @@ function MediaRow({
   if (item.kind === 'video' && item.video) details.push(`${frameRateText(item.video.frameRate)} fps${item.video.variableRate ? ' (varies)' : ''}`);
   if (item.kind !== 'image' && item.video) details.push(codecName(item.video.codec));
   if (item.kind === 'audio' && item.audio) details.push(codecName(item.audio.codec));
+  if (item.lut) details.push(lutText(item.lut.dimension, item.lut.size));
   details.push(sizeText(item.size));
   return (
-    <li className="pp-media-row" data-state={state} data-selected={selected ? 'true' : undefined} data-testid="media-row" data-name={name}>
+    <li className="pp-media-row" data-state={state} data-selected={selected ? 'true' : undefined} data-testid="media-row" data-name={name} data-id={item.id}>
       <button
         type="button"
         className="pp-media-main"
         onClick={onSelect}
         aria-pressed={selected}
-        title={`${item.path}
-Drag onto the timeline, or select and press Insert.`}
+        title={
+          item.kind === 'lut'
+            ? `${item.path}
+Drag onto a picture clip, or onto a video track for all of it.`
+            : `${item.path}
+Drag onto the timeline, or select and press Insert.`
+        }
         disabled={state !== 'ready'}
         draggable={state === 'ready'}
         onDragStart={(e) => setDraggedMedia(e, [item.id])}
@@ -173,7 +210,13 @@ Drag onto the timeline, or select and press Insert.`}
           type="button"
           className="pp-icon-button"
           aria-label={`Remove ${name} from the project`}
-          title={used ? 'Remove from the project, and its clips from the timeline (asks first; the file itself is not touched)' : 'Remove from the project (the file itself is not touched)'}
+          title={
+            item.kind === 'lut' && used
+              ? 'Remove from the project, and take it off the clips and tracks it is on (the file itself is not touched)'
+              : used
+                ? 'Remove from the project, and its clips from the timeline (asks first; the file itself is not touched)'
+                : 'Remove from the project (the file itself is not touched)'
+          }
           onClick={onRemove}
         >
           <Icon name="remove" size={18} />

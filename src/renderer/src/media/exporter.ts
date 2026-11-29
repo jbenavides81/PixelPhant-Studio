@@ -22,6 +22,8 @@ import { hasTitles, titleFontsReady } from './titles';
 import { clipSound, type PlacedSound } from './clipSound';
 import { MixGraph } from './mixGraph';
 import { openInput, readWhole, type OpenedInput } from './source';
+import { luts } from './luts';
+import { lutsUsed } from '../../../shared/projectMedia';
 
 // The export (Resonance; Phase 0 plan, section 11). Every output frame shows the source frames
 // the preview shows there (the closest ones), every picture track laid over the ones below by the
@@ -322,6 +324,9 @@ export async function runExport(r: ExportRequest): Promise<ExportOutcome> {
   try {
     // Titles need their fonts (loaded once, from the app's own files).
     if (hasTitles(project.tracks.flatMap((t) => t.clips))) await titleFontsReady();
+    // LUTs (stop 3b): every one used is read before the first frame, so none is left out.
+    const lutProblem = await luts.whenRead(project, lutsUsed(project, { shownOnly: true }));
+    if (lutProblem) throw new Error(lutProblem);
     if (!(await canEncodeAudio(s.audioCodec, { numberOfChannels: 2, sampleRate: s.sampleRate, bitrate: s.audioBitrate }))) {
       throw new Error(`This PC can't make ${s.audioCodec === 'opus' ? 'Opus' : 'AAC'} sound.`);
     }

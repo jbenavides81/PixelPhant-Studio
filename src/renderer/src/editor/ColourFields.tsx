@@ -17,6 +17,8 @@ import type { Update } from '../App';
 import { useOneStep } from './ClipPanel';
 import { SlideNumber } from './SlideNumber';
 import { colourClipboard } from './colourClipboard';
+import { fileName } from '../../../shared/media';
+import type { MediaView } from './useProjectMedia';
 
 // The Colour part of the Clip tab (stop 3a, docs/Plan_Phase3.md section 2.1): ready-made looks,
 // exposure, contrast, saturation, temperature and tint, and the Shadows, Midtones and Highlights
@@ -34,6 +36,7 @@ export function ColourFields({
   title,
   onCopy,
   onPaste,
+  views,
 }: {
   project: Project;
   update: Update;
@@ -47,16 +50,22 @@ export function ColourFields({
   title: string;
   onCopy?: () => void;
   onPaste?: () => void;
+  /** Whether each file is there now, to say when a LUT is offline. */
+  views?: Record<string, MediaView>;
 }) {
   const step = useOneStep(project, update);
   const held = useSyncExternalStore(colourClipboard.subscribe, colourClipboard.get);
   const neutral = isNeutral(colour);
+  const lutItems = project.media.filter((m) => m.kind === 'lut');
+  const lut = colour?.lut;
+  const lutState = lut ? (views?.[lut.media]?.state ?? 'checking') : null;
   return (
     <fieldset className="pp-fields pp-colour" disabled={disabled} data-testid={testId} data-neutral={neutral ? 'true' : 'false'}>
       <legend className="pp-strong">{title}</legend>
       <div className="pp-colour-looks" role="group" aria-label="Ready-made looks">
         {LOOKS.map((l) => (
-          <button key={l.id} type="button" className="pp-button" data-testid={`${testId}-look-${l.id}`} onClick={() => update((p) => set(p, l.colour, true))}>
+          // A look sets the numbers and wheels; a LUT stays as it is.
+          <button key={l.id} type="button" className="pp-button" data-testid={`${testId}-look-${l.id}`} onClick={() => update((p) => set(p, { ...l.colour, lut: colour?.lut ?? null }, true))}>
             {l.label}
           </button>
         ))}
@@ -80,6 +89,53 @@ export function ColourFields({
       {WHEELS.map((w) => (
         <WheelFields key={w.id} name={w.id} label={w.label} colour={colour} testId={`${testId}-${w.id}`} disabled={disabled} step={step} set={set} />
       ))}
+      <div className="pp-colour-lut" role="group" aria-label="LUT">
+        <label className="pp-field">
+          <span>LUT</span>
+          <select
+            value={lut?.media ?? ''}
+            data-testid={`${testId}-lut`}
+            onChange={(e) => {
+              const id = e.target.value;
+              update((p) => set(p, { lut: id ? { media: id } : null }));
+            }}
+          >
+            <option value="">None</option>
+            {lutItems.map((m) => (
+              <option key={m.id} value={m.id}>
+                {fileName(m.path)}
+                {views?.[m.id] && views[m.id].state !== 'ready' && views[m.id].state !== 'checking' ? ' (offline)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        {lut && (
+          <>
+            <SlideNumber
+              label="Strength"
+              unit="%"
+              kind="percent"
+              value={lut.strength ?? 100}
+              min={0}
+              max={100}
+              defaultValue={100}
+              slider={[0, 100]}
+              testId={`${testId}-lut-strength`}
+              {...step((p, v) => set(p, { lut: { strength: v } }))}
+            />
+            <label className="pp-check">
+              <input type="checkbox" checked={!!lut.first} data-testid={`${testId}-lut-first`} onChange={(e) => update((p) => set(p, { lut: { first: e.target.checked } }))} />
+              Before the other colour settings (for camera LUTs)
+            </label>
+            {lutState !== 'ready' && lutState !== 'checking' && (
+              <p className="pp-warning" data-testid={`${testId}-lut-offline`}>
+                This LUT's file isn't there, so the picture is shown without it. Use Find file in Project media.
+              </p>
+            )}
+          </>
+        )}
+        {lutItems.length === 0 && <p className="pp-muted pp-clip-panel-note">To use a LUT, import a .cube file (Ctrl+I), then choose it here or drag it onto a clip.</p>}
+      </div>
       <div className="pp-colour-actions">
         <button type="button" className="pp-button" disabled={!colour} data-testid={`${testId}-reset`} onClick={() => update((p) => set(p, {}, true))}>
           Put back

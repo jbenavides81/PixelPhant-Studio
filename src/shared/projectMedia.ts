@@ -20,9 +20,20 @@ export function findByPath(project: Project, path: string): MediaItem | undefine
   return project.media.find((m) => samePath(m.path, path));
 }
 
-/** Whether any clip on the timeline uses this media (then it can't be removed). */
+/** Whether any clip on the timeline uses this media (then it can't be removed): as its file, or as a clip's or track's LUT. */
 export function isUsed(project: Project, mediaId: string): boolean {
-  return project.tracks.some((t) => t.clips.some((c) => c.media === mediaId));
+  return project.tracks.some((t) => t.colour?.lut?.media === mediaId || t.clips.some((c) => c.media === mediaId || c.colour?.lut?.media === mediaId));
+}
+
+/** The LUTs used by clips and tracks that are shown (hidden tracks aren't in the export). */
+export function lutsUsed(project: Project, { shownOnly = false } = {}): Set<string> {
+  const out = new Set<string>();
+  for (const t of project.tracks) {
+    if (shownOnly && t.hidden) continue;
+    if (t.colour?.lut) out.add(t.colour.lut.media);
+    for (const c of t.clips) if (c.colour?.lut) out.add(c.colour.lut.media);
+  }
+  return out;
 }
 
 /** The folder a Windows path is in. */

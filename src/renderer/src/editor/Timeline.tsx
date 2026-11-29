@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { colourSummary, setColour } from '../../../shared/colour';
+import { colourSummary, setColour, setTrackColour } from '../../../shared/colour';
 import { colourClipboard } from './colourClipboard';
-import { fileName, timecode } from '../../../shared/media';
+import { fileName, kindOf, timecode } from '../../../shared/media';
 import type { Project } from '../../../shared/project';
 import { findByPath } from '../../../shared/projectMedia';
 import {
@@ -240,6 +240,7 @@ export function Timeline({
   onShortcuts,
   onActivate,
   onDropPaths,
+  onDropLuts,
   onMessage,
   onSelection,
   onTrackLayer,
@@ -268,6 +269,8 @@ export function Timeline({
   onActivate: () => void;
   /** Files dropped on the timeline, at a frame, on the tracks with this number. */
   onDropPaths: (paths: string[], frame: number, track: number) => void;
+  /** `.cube` files dropped on a picture clip or a video track (stop 3b): added to Project media and put on it. */
+  onDropLuts: (paths: string[], target: LutTarget) => void;
   onMessage: (text: string) => void;
   /** The selected clips, whenever they change. */
   onSelection?: (ids: string[]) => void;
@@ -300,6 +303,7 @@ export function Timeline({
   const [trackMenu, setTrackMenu] = useState<TrackMenu | null>(null);
   const [xfadeMenu, setXfadeMenu] = useState<XfadeMenu | null>(null);
   const [transitionDrop, setTransitionDrop] = useState<TransitionMark | null>(null);
+  const [lutDrop, setLutDrop] = useState<LutTarget | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [view, setView] = useState({ left: 0, top: 0, width: 800, height: 0, bar: 0 });
   const scroller = useRef<HTMLDivElement>(null);
@@ -488,6 +492,7 @@ export function Timeline({
 
   const insertSelectedMedia = useCallback(() => {
     if (!selectedMediaId) return onMessage('Select a file in Project media first, then press Insert.');
+    if (project.media.find((m) => m.id === selectedMediaId)?.kind === 'lut') return onMessage("A LUT isn't a clip: drag it onto a picture clip or a video track, or choose it in the Clip tab's Colour part.");
     if (placementLocked(project, [selectedMediaId], 1)) return onMessage('Track 1 is locked, so nothing can be added to it.');
     const r = insertMedia(project, [selectedMediaId], playhead);
     edit(() => r.project);
@@ -1246,10 +1251,56 @@ export function Timeline({
     addTitle(style, mark?.frame ?? Math.round(frameAt(e.clientX)), row.number);
   };
 
+  // ---- dropping LUTs (stop 3b): on a picture clip, or on a video track ----
+
+  /** Whether the app is dragging LUTs only, from Project media or the Explorer tab. */
+  const draggingLuts = (): boolean => {
+    const ids = draggedMedia();
+    if (ids) return ids.length > 0 && ids.every((id) => project.media.find((m) => m.id === id)?.kind === 'lut');
+    return !!dragging?.paths?.length && dragging.paths.every((p) => kindOf(p) === 'lut');
+  };
+
+  /** What a LUT dropped here goes on: the picture clip under the pointer, or else that video track. */
+  const lutTarget = (clientX: number, clientY: number): LutTarget | null => {
+    const y = clientY - content.current!.getBoundingClientRect().top;
+    const row = rows.find((r) => y >= r.top && y < r.top + r.height);
+    if (!row || row.track.kind !== 'video' || row.track.lock) return null;
+    const frame = frameAt(clientX);
+    // In a crossfade, the later clip (it's drawn on top).
+    const clip = row.track.clips.filter((c) => frame >= c.at && frame < clipEnd(c)).at(-1);
+    return { trackId: row.track.id, ...(clip ? { clipId: clip.id } : {}) };
+  };
+
+  const onLutDrag = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const target = lutTarget(e.clientX, e.clientY);
+    e.dataTransfer.dropEffect = target ? 'copy' : 'none';
+    setDrop(null);
+    setLutDrop(target);
+  };
+
+  /** Puts LUTs already in the project on a target: the last one, if several are dropped. */
+  const applyLut = (mediaId: string, target: LutTarget) => {
+    const m = project.media.find((x) => x.id === mediaId);
+    if (!m) return;
+    const name = fileName(m.path);
+    if (target.clipId) {
+      edit((p) => setColour(p, [target.clipId!], { lut: { media: mediaId } }));
+      onMessage(`${name} is on the clip. Its strength is in the Clip tab's Colour part.`);
+    } else {
+      edit((p) => setTrackColour(p, target.trackId, { lut: { media: mediaId } }));
+      const t = project.tracks.find((x) => x.id === target.trackId);
+      onMessage(`${name} is on all of ${t ? trackName(project, t) : 'the track'}.`);
+    }
+  };
+
   const onDragOver = (e: React.DragEvent) => {
     if (carriesTitle(e)) return onTitleDrag(e);
     if (carriesTransition(e)) return onTransitionDrag(e);
     if (!carriesMedia(e) && !carriesFiles(e)) return;
+    if (draggingLuts()) return onLutDrag(e);
+    if (lutDrop) setLutDrop(null);
     e.preventDefault();
     e.stopPropagation();
     const ids = draggedMedia();
@@ -1279,11 +1330,17 @@ export function Timeline({
     const at = drop?.frame ?? landingFrame(project, Math.round(frameAt(e.clientX)));
     const track = drop?.track ?? dropTrack(e.clientY);
     setDrop(null);
+    setLutDrop(null);
     onActivate();
     // Keys go to the timeline after a drop, not to the list the files came from.
     (document.activeElement as HTMLElement | null)?.blur();
+    const target = lutTarget(e.clientX, e.clientY);
+    const noTarget = () => onMessage('Drop a LUT on a picture clip, or on an unlocked video track to put it on all of that track.');
     if (carriesMedia(e)) {
-      const ids = droppedMedia(e).filter((id) => project.media.some((m) => m.id === id));
+      const all = droppedMedia(e).filter((id) => project.media.some((m) => m.id === id));
+      const lutIds = all.filter((id) => project.media.find((m) => m.id === id)?.kind === 'lut');
+      const ids = all.filter((id) => !lutIds.includes(id));
+      if (lutIds.length && !ids.length) return target ? applyLut(lutIds.at(-1)!, target) : noTarget();
       if (!ids.length) return;
       if (placementLocked(project, ids, track)) return onMessage(`Track ${track} is locked, so nothing can be added to it.`);
       const r = insertMedia(project, ids, at, track, e.ctrlKey);
@@ -1295,7 +1352,9 @@ export function Timeline({
     }
     const paths = droppedPaths(e);
     if (paths.some((p) => /\.pphant$/i.test(p))) onMessage("Projects can't be added to the timeline.");
-    const media = paths.filter((p) => !/\.pphant$/i.test(p));
+    const lutPaths = paths.filter((p) => kindOf(p) === 'lut');
+    const media = paths.filter((p) => !/\.pphant$/i.test(p) && kindOf(p) !== 'lut');
+    if (lutPaths.length && !media.length) return target ? onDropLuts(lutPaths, target) : noTarget();
     if (media.length) onDropPaths(media, at, track);
   };
 
@@ -1470,6 +1529,7 @@ export function Timeline({
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
                 setDrop(null);
                 setTransitionDrop(null);
+                setLutDrop(null);
               }
             }}
             onDrop={onDrop}
@@ -1555,6 +1615,7 @@ export function Timeline({
                       />
                     ))}
                   {transitionDrop?.trackId === t.id && <div className="pp-transition-drop" data-testid="transition-drop" data-frame={transitionDrop.frame} style={{ left: transitionDrop.frame * zoom - 8 }} />}
+                  {lutDrop?.trackId === t.id && <LutDropMark project={project} target={lutDrop} zoom={zoom} />}
                   {moveDrag &&
                     t.clips
                       .filter((c) => movingIds!.has(c.id))
@@ -2668,6 +2729,26 @@ function TrackMenuPopup({
  * length, Delete removes it, and the Menu key or a right-click opens its menu. Dragging either end
  * makes it longer or shorter.
  */
+/** Where a dropped LUT goes (stop 3b): a picture clip, or a whole video track. */
+export interface LutTarget {
+  trackId: string;
+  /** Missing: all of the track. */
+  clipId?: string;
+}
+
+/** The outline round the clip, or along the whole track, a LUT dropped here goes on. */
+function LutDropMark({ project, target, zoom }: { project: Project; target: LutTarget; zoom: number }) {
+  const clip = target.clipId ? findClip(project, target.clipId)?.clip : undefined;
+  return (
+    <div
+      className="pp-lut-drop"
+      data-testid="lut-drop"
+      data-clip={clip?.id ?? ''}
+      style={clip ? { left: clip.at * zoom, width: Math.max(2, (clip.out - clip.in) * zoom) } : { left: 0, right: 0 }}
+    />
+  );
+}
+
 function CrossfadeBox({
   x,
   kind,

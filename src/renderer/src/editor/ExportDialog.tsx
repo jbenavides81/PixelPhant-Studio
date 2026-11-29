@@ -17,6 +17,7 @@ import {
 import { fileName } from '../../../shared/media';
 import type { Project } from '../../../shared/project';
 import { allClips } from '../../../shared/timeline';
+import { lutsUsed } from '../../../shared/projectMedia';
 import { Dialog } from '../components/Dialog';
 import { encoderFor, runExport, type ExportOutcome, type ExportProgress } from '../media/exporter';
 
@@ -72,6 +73,12 @@ export function ExportDialog({
       if (!c.media || ready.has(c.media)) continue;
       const m = project.media.find((x) => x.id === c.media);
       names.add(m ? fileName(m.path) : 'a file that was removed');
+    }
+    // LUTs (stop 3b): exporting waits for each one used to be found, as for media.
+    for (const id of lutsUsed(project, { shownOnly: true })) {
+      if (ready.has(id)) continue;
+      const m = project.media.find((x) => x.id === id);
+      names.add(m ? fileName(m.path) : 'a LUT that was removed');
     }
     return [...names];
   }, [project, ready]);

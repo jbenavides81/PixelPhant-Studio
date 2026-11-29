@@ -11,6 +11,20 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'tests/fixtures/out');
 
+/** A .cube LUT's text, made by a function of red, green and blue (0 to 1); red changes fastest. */
+function cube(dimension, size, f, title) {
+  const lines = [`TITLE "${title}"`, dimension === '3d' ? `LUT_3D_SIZE ${size}` : `LUT_1D_SIZE ${size}`];
+  const num = (v) => v.toFixed(6);
+  const s = size - 1;
+  if (dimension === '3d') {
+    for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) lines.push(f(r / s, g / s, b / s).map(num).join(' '));
+  } else for (let i = 0; i < size; i++) lines.push(f(i / s, i / s, i / s).map(num).join(' '));
+  return `${lines.join('\n')}\n`;
+}
+/** The LUTs' functions: the tests use the same ones. */
+const WARM = (r, g, b) => [0.03 + 0.9 * r + 0.05 * Math.sin(3 * r), 0.98 * g, 0.85 * b + 0.05 * g];
+const CURVE = (r, g, b) => [r ** 0.7, g ** 1.3, 1 - 0.5 * b];
+
 protocol.registerSchemesAsPrivileged([{ scheme: 'fixtures', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
 // Each video: name, container, size, frame rate (num/den), frames, first frame number, audio,
@@ -181,6 +195,14 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(OUT, 'i-still.png'), Buffer.from(await call('window.makePng(1920, 1080)')));
     fs.writeFileSync(path.join(OUT, 'k-red.png'), Buffer.from(await call('window.makeColourPng(1920, 1080, 200, 40, 40)')));
     fs.writeFileSync(path.join(OUT, 'l-blue.png'), Buffer.from(await call('window.makeColourPng(1920, 1080, 40, 60, 200)')));
+    // LUTs (stop 3b).
+    const warm = cube('3d', 33, WARM, 'Warm test look');
+    fs.writeFileSync(path.join(OUT, 'n-warm.cube'), warm);
+    fs.writeFileSync(path.join(OUT, 'o-curve-1d.cube'), cube('1d', 1024, CURVE, 'Curve test'));
+    fs.writeFileSync(path.join(OUT, 'p-identity.cube'), cube('3d', 17, (r, g, b) => [r, g, b], 'Identity'));
+    fs.writeFileSync(path.join(OUT, 'q-cut-short.cube'), warm.slice(0, Math.floor(warm.length * 0.6)));
+    fs.writeFileSync(path.join(OUT, 'r-utf16.cube'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(warm.slice(0, 2000), 'utf16le')]));
+    fs.writeFileSync(path.join(OUT, 's-huge.cube'), 'LUT_3D_SIZE 4096\n0 0 0\n');
     // Damaged and misleading files.
     const a = fs.readFileSync(path.join(OUT, 'a-1080p30.mp4'));
     fs.writeFileSync(path.join(OUT, 'x-truncated.mp4'), a.subarray(0, Math.floor(a.length * 0.6)));
@@ -194,6 +216,12 @@ app.whenReady().then(async () => {
       'i-still.png': 'PNG, 1920 x 1080, shows frame number 9999',
       'k-red.png': 'PNG, 1920 x 1080, one colour: 200, 40, 40',
       'l-blue.png': 'PNG, 1920 x 1080, one colour: 40, 60, 200',
+      'n-warm.cube': '3D LUT, 33 points each way: red 0.03 + 0.9r + 0.05 sin 3r, green 0.98g, blue 0.85b + 0.05g',
+      'o-curve-1d.cube': '1D LUT, 1024 points: red r^0.7, green g^1.3, blue 1 - 0.5b',
+      'p-identity.cube': '3D LUT, 17 points each way, changing nothing',
+      'q-cut-short.cube': 'the first 60% of n-warm.cube (damaged)',
+      'r-utf16.cube': 'the start of n-warm.cube saved as UTF-16',
+      's-huge.cube': 'a LUT that says it has 4096 points each way',
       'x-truncated.mp4': 'the first 60% of a-1080p30.mp4 (damaged)',
       'y-not-video.mp4': 'a text file with a video name',
       'z-empty.mp4': 'zero bytes',

@@ -45,11 +45,11 @@ export async function openInput(path: string): Promise<OpenedInput> {
 }
 
 /** Reads a whole small file (a picture) through the bridge. */
-export async function readWhole(path: string, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
+export async function readWhole(path: string, maxBytes: number, tooBig = 'This picture is too big to use.'): Promise<Uint8Array<ArrayBuffer>> {
   const opened = await api.openMedia(path);
   if (!opened.ok) throw new MediaOpenError(opened.message);
   try {
-    if (opened.size > maxBytes) throw new MediaOpenError('This picture is too big to use.');
+    if (opened.size > maxBytes) throw new MediaOpenError(tooBig);
     const out = new Uint8Array(opened.size);
     const step = 32 * 1024 * 1024;
     for (let at = 0; at < opened.size; at += step) out.set(await api.readMedia(opened.handle, at, Math.min(opened.size, at + step)), at);

@@ -14,6 +14,7 @@ import { isRolling } from '../../../shared/titles';
 import { MixGraph } from './mixGraph';
 import { audioContext, previewOutput } from './player';
 import { openInput, readWhole, type OpenedInput } from './source';
+import { luts } from './luts';
 
 // Plays the timeline (Phase 0 plan, section 10), the same way the one-file player works:
 // - pictures are decoded on the graphics card where it can, and drawn straight to the canvas;
@@ -232,6 +233,7 @@ export class TimelinePlayer {
   /** Which media have a preview copy ready, so a new one shows straight away. */
   private copyKey = '';
   private unsubscribe: () => void;
+  private unsubscribeLuts: () => void;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -239,6 +241,10 @@ export class TimelinePlayer {
   ) {
     this.g = canvas.getContext('2d', { desynchronized: true })!;
     this.unsubscribe = copies.subscribe(() => this.copiesChanged());
+    // A LUT that has been read (stop 3b): the paused picture is drawn again with it.
+    this.unsubscribeLuts = luts.subscribe(() => {
+      if (this.project && this.state.rate === 0 && this.state.ready) this.seekFrame(this.state.frame);
+    });
   }
 
   /** A preview copy became ready (or went, with Clear cache): the paused picture is drawn again from it. */
@@ -318,6 +324,7 @@ export class TimelinePlayer {
     this.mix?.apply(project);
     this.ready = ready;
     this.readyKey = key;
+    luts.sync(project, ready);
     this.copyKey = project.media.map((m) => copies.readyPath(m) ?? '').join('|');
     this.resize(project);
     void this.pool.keepOnly(project);
@@ -333,6 +340,7 @@ export class TimelinePlayer {
   async dispose(): Promise<void> {
     this.disposed = true;
     this.unsubscribe();
+    this.unsubscribeLuts();
     // Closed while playing: preview copies carry on being made.
     copies.setPlaying('timeline', false);
     this.stop();

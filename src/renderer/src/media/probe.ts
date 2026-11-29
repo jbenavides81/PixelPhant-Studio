@@ -2,6 +2,7 @@ import { EncodedPacketSink, type InputVideoTrack } from 'mediabunny';
 import { frameRateFraction, kindOf, MAX_IMAGE_BYTES, type MediaKind } from '../../../shared/media';
 import type { Project } from '../../../shared/project';
 import { MediaOpenError, openInput, readWhole } from './source';
+import { MAX_LUT_BYTES, parseCube } from '../../../shared/lut';
 
 // Finding out what a media file holds, without changing it: its kind, length, picture size,
 // frame rate and codecs, and whether this PC can play it.
@@ -11,6 +12,8 @@ export interface MediaInfo {
   /** Seconds. Pictures have none. */
   duration: number | null;
   video?: { codec: string; width: number; height: number; frameRate: { num: number; den: number }; variableRate: boolean };
+  /** LUTs: which kind, and how many points. */
+  lut?: { dimension: '1d' | '3d'; size: number };
   audio?: { codec: string; channels: number; sampleRate: number };
 }
 
@@ -44,6 +47,7 @@ export async function probe(path: string): Promise<ProbeResult> {
   const kind = kindOf(path);
   if (!kind) return { ok: false, message: "PixelPhantΩ Studio doesn't read this kind of file." };
   if (kind === 'image') return probeImage(path);
+  if (kind === 'lut') return probeLut(path);
   let opened;
   try {
     opened = await openInput(path);
@@ -140,6 +144,16 @@ async function probeImage(path: string): Promise<ProbeResult> {
   }
 }
 
+async function probeLut(path: string): Promise<ProbeResult> {
+  try {
+    const r = parseCube(await readWhole(path, MAX_LUT_BYTES, 'This LUT file is too big to be a LUT (the most is 100 MB).'));
+    if (!r.ok) return r;
+    return { ok: true, info: { kind: 'lut', duration: null, lut: { dimension: r.lut.dimension, size: r.lut.size } } };
+  } catch (error) {
+    return { ok: false, message: error instanceof MediaOpenError ? error.message : "This LUT file couldn't be read." };
+  }
+}
+
 /** The project's record of a newly imported file. */
 export function mediaEntry(id: string, path: string, size: number, modified: string, fp: string, info: MediaInfo): Project['media'][number] {
   return {
@@ -165,5 +179,6 @@ export function mediaEntry(id: string, path: string, size: number, modified: str
         ? { video: { codec: 'picture', width: info.video.width, height: info.video.height, frameRate: { num: 30, den: 1 } } }
         : {}),
     ...(info.audio ? { audio: info.audio } : {}),
+    ...(info.lut ? { lut: info.lut } : {}),
   };
 }

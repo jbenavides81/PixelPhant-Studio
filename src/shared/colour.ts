@@ -13,6 +13,7 @@
 // `colourUniforms` turns the settings into the numbers the graphics card's colour step uses
 // (src/renderer/src/media/colour.ts), and `applyColour` does the same maths here, so the tests
 // can check one against the other.
+import { applyLut, type Lut } from './lut';
 import type { Project } from './project';
 import { findClip, type Clip, type Track } from './timeline';
 import { isLocked } from './tracks';
@@ -39,6 +40,15 @@ export interface ColourSettings {
   shadows?: Wheel;
   midtones?: Wheel;
   highlights?: Wheel;
+  /** A LUT from the project's media (stop 3b). */
+  lut?: LutRef;
+}
+
+/** Which LUT, how strongly (0 to 100%, missing means 100), and whether it goes before the other settings (missing means after). */
+export interface LutRef {
+  media: string;
+  strength?: number;
+  first?: true;
 }
 
 export type WheelName = 'shadows' | 'midtones' | 'highlights';
@@ -83,15 +93,29 @@ export function tidyColour(c: ColourSettings | undefined): ColourSettings | unde
     if (hue !== 0) t.hue = hue;
     if (Object.keys(t).length > 0) out[w.id] = t;
   }
+  if (c.lut?.media) {
+    const strength = Math.round(clamp(c.lut.strength ?? 100, 0, 100));
+    out.lut = { media: c.lut.media, ...(strength !== 100 ? { strength } : {}), ...(c.lut.first ? { first: true as const } : {}) };
+  }
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /** Whether these settings leave the picture exactly as it is. */
 export function isNeutral(c: ColourSettings | undefined): boolean {
+  return adjustsNothing(c) && !hasLut(c);
+}
+
+/** Whether the numbers and wheels change nothing (a LUT aside). */
+export function adjustsNothing(c: ColourSettings | undefined): boolean {
   const t = tidyColour(c);
   if (!t) return true;
   // A wheel's colour alone (no amount) changes nothing.
   return COLOUR_NUMBERS.every((n) => t[n.id] === undefined) && WHEELS.every((w) => !t[w.id]?.level && !t[w.id]?.amount);
+}
+
+/** Whether there's a LUT that does something (a strength above 0). */
+export function hasLut(c: ColourSettings | undefined): boolean {
+  return !!c?.lut?.media && (c.lut.strength ?? 100) > 0;
 }
 
 /** A value with its default filled in. */
@@ -166,10 +190,24 @@ export function applyUniforms(rgb: readonly [number, number, number], u: ColourU
   return c.map((v) => Math.min(1, Math.max(0, v))) as [number, number, number];
 }
 
-/** A clip's colour, then its track's, on one pixel. */
+/** A clip's colour, then its track's, on one pixel. LUTs are left out (see applyColourWith). */
 export function applyColour(rgb: readonly [number, number, number], ...settings: (ColourSettings | undefined)[]): [number, number, number] {
+  return applyColourWith(rgb, () => undefined, ...settings);
+}
+
+/**
+ * The same, with each step's LUT (found by `lutOf`; one not found is left out, as the preview
+ * draws a clip whose LUT is offline): after the numbers and wheels, or before them if it goes first.
+ */
+export function applyColourWith(rgb: readonly [number, number, number], lutOf: (mediaId: string) => Lut | undefined, ...settings: (ColourSettings | undefined)[]): [number, number, number] {
   let c: [number, number, number] = [rgb[0], rgb[1], rgb[2]];
-  for (const s of settings) if (!isNeutral(s)) c = applyUniforms(c, colourUniforms(s));
+  for (const s of settings) {
+    const lut = hasLut(s) ? lutOf(s!.lut!.media) : undefined;
+    const strength = s?.lut?.strength ?? 100;
+    if (lut && s?.lut?.first) c = applyLut(lut, c, strength);
+    if (!adjustsNothing(s)) c = applyUniforms(c, colourUniforms(s));
+    if (lut && !s?.lut?.first) c = applyLut(lut, c, strength);
+  }
   return c;
 }
 
@@ -192,6 +230,8 @@ export interface ColourChange {
   shadows?: Wheel;
   midtones?: Wheel;
   highlights?: Wheel;
+  /** A LUT, or a part of one (its strength, or where it goes); null takes it off. */
+  lut?: { media?: string; strength?: number; first?: boolean } | null;
 }
 
 /** Settings with a change made. */
@@ -199,6 +239,14 @@ export function changeColour(c: ColourSettings | undefined, ch: ColourChange): C
   const next: ColourSettings = { ...c };
   for (const n of COLOUR_NUMBERS) if (ch[n.id] !== undefined) next[n.id] = ch[n.id];
   for (const w of WHEELS) if (ch[w.id]) next[w.id] = { ...wheelOf(c, w.id), ...ch[w.id] };
+  if (ch.lut === null) delete next.lut;
+  else if (ch.lut) {
+    const media = ch.lut.media ?? c?.lut?.media;
+    if (media) {
+      const first = ch.lut.first ?? !!c?.lut?.first;
+      next.lut = { media, strength: ch.lut.strength ?? c?.lut?.strength, ...(first ? { first: true as const } : {}) };
+    }
+  }
   return tidyColour(next);
 }
 
@@ -224,7 +272,7 @@ export function setColour(p: Project, ids: Iterable<string>, change: ColourChang
       clips: t.clips.map((c) => {
         if (!set.has(c.id)) return c;
         const ch = typeof change === 'function' ? change(c) : change;
-        const colour = replace ? tidyColour(ch) : changeColour(c.colour, ch);
+        const colour = changeColour(replace ? undefined : c.colour, ch);
         if (same(colour, c.colour)) return c;
         changed = true;
         const { colour: _, ...rest } = c;
@@ -240,7 +288,7 @@ export function setTrackColour(p: Project, trackId: string, change: ColourChange
   let changed = false;
   const tracks = p.tracks.map((t): Track => {
     if (t.id !== trackId || t.kind !== 'video' || t.lock) return t;
-    const colour = replace ? tidyColour(change) : changeColour(t.colour, change);
+    const colour = changeColour(replace ? undefined : t.colour, change);
     if (same(colour, t.colour)) return t;
     changed = true;
     const { colour: _, ...rest } = t;
@@ -260,6 +308,7 @@ export function colourSummary(c: ColourSettings | undefined): string {
     parts.push(`${n.label} ${n.id === 'saturation' ? `${v}%` : `${v > 0 ? '+' : ''}${v}${n.unit === 'stops' ? ' stops' : ''}`}`);
   }
   for (const w of WHEELS) if (t[w.id]) parts.push(w.label);
+  if (t.lut) parts.push(`a LUT${t.lut.strength !== undefined ? ` at ${t.lut.strength}%` : ''}`);
   return parts.join(', ');
 }
 
@@ -272,4 +321,18 @@ export function hueSwatch(hue: number, amount = 100): string {
       .toString(16)
       .padStart(2, '0');
   return `#${hex(v[0])}${hex(v[1])}${hex(v[2])}`;
+}
+
+/** Takes a LUT off every clip and track that uses it (before it's removed from the project). */
+export function dropLut(p: Project, mediaId: string): { project: Project; count: number } {
+  let count = 0;
+  const off = <T extends { colour?: ColourSettings }>(x: T): T => {
+    if (x.colour?.lut?.media !== mediaId) return x;
+    count++;
+    const colour = changeColour(x.colour, { lut: null });
+    const { colour: _, ...rest } = x;
+    return (colour ? { ...rest, colour } : rest) as T;
+  };
+  const tracks = p.tracks.map((t) => ({ ...off(t), clips: t.clips.map(off) }));
+  return { project: count ? { ...p, tracks } : p, count };
 }

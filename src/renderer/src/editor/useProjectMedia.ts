@@ -42,7 +42,7 @@ export function useProjectMedia(
   /** Thumbnails and waveforms, in the background. */
   const decorate = useCallback(
     (item: MediaItem) => {
-      if (item.kind !== 'audio') void thumbnail(item.path, item.fingerprint, item.kind, item.duration).then((thumb) => setView(item.id, { thumb }));
+      if (item.kind === 'video' || item.kind === 'image') void thumbnail(item.path, item.fingerprint, item.kind, item.duration).then((thumb) => setView(item.id, { thumb }));
       if (item.audio) void waveform(item.path, item.fingerprint).then((wave) => setView(item.id, { wave }));
     },
     [setView],

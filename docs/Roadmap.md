@@ -446,6 +446,21 @@ From the plan, section 2.1:
 - 4 layers of 1080p30 and 2 of 4K30, each with colour, still play with no dropped frames.
 - Version 8 projects open unchanged.
 
+### Stop 3b: LUTs
+
+From the plan, section 2.2:
+- `.cube` LUTs imported like media, listed under their own heading, LUTs.
+- On a clip or a whole video track: dragged onto it, or chosen in the Colour part.
+- Strength from 0 to 100%; after the other colour settings, or before them for camera LUTs.
+- 3D LUTs up to 65 points each way, and 1D LUTs up to 65,536 points.
+- The project points at the LUT file: offline and Find file as for media, and exporting waits for it. Project format version 10.
+
+**Required checks:**
+- Generated `.cube` files (an identity LUT, a known colour shift, a 1D LUT) give the expected colours, to within one step in 255.
+- Damaged, huge and wrongly-encoded `.cube` files give plain messages, and the app keeps working.
+- A moved LUT shows as offline, Find file links it again, and exporting waits for it.
+- The LUT file's checksum is unchanged after import, editing and export.
+
 **Not in Phase 3:** colour over time, curves and masks, HDR and colour management, exporting LUTs, captions inside the video file, translation, and ASS/SSA captions (plan, section 7).
 
 ## Phase 4: the ecosystem

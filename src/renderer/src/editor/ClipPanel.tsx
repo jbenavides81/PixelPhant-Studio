@@ -16,6 +16,7 @@ import type { EnvelopeKind } from '../../../shared/envelopes';
 import { setColour, setTrackColour } from '../../../shared/colour';
 import { ColourFields } from './ColourFields';
 import { colourClipboard } from './colourClipboard';
+import type { MediaView } from './useProjectMedia';
 
 // The Clip tab (stop 2b, docs/Plan_Phase2.md section 2.2; slide-to-change numbers and sliders from
 // stop 2b2, docs/Plan_PanCrop.md): the selected picture clip's position, size, crop and opacity,
@@ -125,6 +126,7 @@ export function ClipPanel({
   envelope = null,
   onEnvelope,
   focusTitle = 0,
+  views,
 }: {
   project: Project;
   update: Update;
@@ -139,6 +141,8 @@ export function ClipPanel({
   onEnvelope?: (env: EnvelopeKind | null) => void;
   /** Changes when a new title is added: its text box takes the keyboard. */
   focusTitle?: number;
+  /** Whether each file is there now (for a LUT that's offline). */
+  views?: Record<string, MediaView>;
 }) {
   const open = showing ? findClip(project, showing) : undefined;
   const clip = open?.track.kind === 'video' ? open.clip : pictureOf(project, selected);
@@ -170,6 +174,7 @@ export function ClipPanel({
       disabled={locked}
       testId="colour"
       title="Colour"
+      views={views}
       onCopy={() => colourClipboard.set(clip.colour)}
       onPaste={() => {
         const held = colourClipboard.get();
@@ -263,6 +268,7 @@ export function ClipPanel({
             disabled={!!track.lock}
             testId="track-colour"
             title={`Colour for all of ${trackName(project, track)}`}
+            views={views}
           />
           <p className="pp-muted pp-clip-panel-note">Laid on after each clip's own colour, so one look goes over the whole track.</p>
         </section>

@@ -64,6 +64,8 @@ export const PATHS = {
   compare: [{ d: 'M6 12 H58 V52 H6 Z' }, { d: 'M32 6 V58' }, { d: 'M12 46 L26 22', }, { d: 'M38 22 H52 M38 34 H52 M38 46 H52' }],
   /** Colour: three overlapping circles. */
   colour: [{ d: circle(32, 22, 13) }, { d: circle(23, 38, 13) }, { d: circle(41, 38, 13) }],
+  /** LUT: a cube. */
+  lut: [{ d: 'M32 6 L56 19 V45 L32 58 L8 45 V19 Z' }, { d: 'M8 19 L32 32 L56 19' }, { d: 'M32 32 V58' }],
   title: [{ d: 'M10 12 H54' }, { d: 'M32 12 V52' }, { d: 'M24 52 H40' }],
   transition: [{ d: 'M6 14 H38 V50 H6 Z' }, { d: 'M26 14 H58 V50 H26 Z' }],
   tDissolve: [{ d: 'M6 10 H40 V40 H6 Z' }, { d: 'M24 24 H58 V54 H24 Z' }],

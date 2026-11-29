@@ -21,10 +21,11 @@ import {
 
 const ALL_MEDIA = Object.values(MEDIA_EXTENSIONS).flat();
 export const MEDIA_FILTERS = [
-  { name: 'Video, sound and pictures', extensions: ALL_MEDIA },
+  { name: 'Video, sound, pictures and LUTs', extensions: ALL_MEDIA },
   { name: 'Video', extensions: [...MEDIA_EXTENSIONS.video] },
   { name: 'Sound', extensions: [...MEDIA_EXTENSIONS.audio] },
   { name: 'Pictures', extensions: [...MEDIA_EXTENSIONS.image] },
+  { name: 'LUTs', extensions: [...MEDIA_EXTENSIONS.lut] },
 ];
 
 const handles = new Map<number, { file: FileHandle; size: number; path: string }>();

@@ -47,7 +47,7 @@ export function ExplorerPanel({
   }, []);
 
   const entries = listing?.ok ? listing.entries : [];
-  const media = (e: ExplorerEntry) => e.kind === 'video' || e.kind === 'audio' || e.kind === 'image';
+  const media = (e: ExplorerEntry) => e.kind === 'video' || e.kind === 'audio' || e.kind === 'image' || e.kind === 'lut';
   const selectedMedia = selected.filter((p) => entries.some((e) => e.path === p && media(e)));
 
   const click = (e: React.MouseEvent, entry: ExplorerEntry, index: number) => {

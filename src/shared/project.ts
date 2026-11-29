@@ -8,15 +8,16 @@ import { z } from 'zod';
 // may overlap, and the later one says how it takes over; version 7 titles: a clip on a video track
 // with a title (its text and look) instead of a media file; version 8 speed: a clip's speed and
 // whether its sound keeps its pitch; version 9 colour: a picture clip's or a video track's
-// exposure, contrast, saturation, temperature, tint and wheels (docs/Plan_Phase3.md). It's JSON: a list of edits that points at
+// exposure, contrast, saturation, temperature, tint and wheels (docs/Plan_Phase3.md); version 10
+// LUTs: `.cube` files in the media list, and a LUT in colour settings. It's JSON: a list of edits that points at
 // media files on disk. The app never changes those media files. Older projects open unchanged,
-// with everything new at its default, and are saved as version 9.
+// with everything new at its default, and are saved as version 10.
 //
 // Times on the timeline (`in`, `out`, `at`) are whole frames at the project's frame rate, never
 // seconds, so they can't drift. Frame rates are fractions: 29.97 is 30000/1001.
 
 export const PROJECT_FORMAT = 'pixelphant-project';
-export const PROJECT_VERSION = 9;
+export const PROJECT_VERSION = 10;
 /** The most tracks of each kind (pictures, sound). */
 export const MAX_TRACKS = 10;
 export const PROJECT_EXTENSION = 'pphant';
@@ -39,7 +40,8 @@ const settingsSchema = z
 const mediaSchema = z
   .object({
     id,
-    kind: z.enum(['video', 'audio', 'image']),
+    /** A LUT (stop 3b) is a `.cube` file: no picture or sound of its own. */
+    kind: z.enum(['video', 'audio', 'image', 'lut']),
     path: z.string().min(1).max(4096),
     relativePath: z.string().max(4096),
     size: z.number().int().min(0),
@@ -62,6 +64,8 @@ const mediaSchema = z
       .object({ codec: z.string().max(64), channels: z.number().int().min(1).max(32), sampleRate: z.number().int().min(1) })
       .strict()
       .optional(),
+    /** LUTs: which kind, and how many points. */
+    lut: z.object({ dimension: z.enum(['1d', '3d']), size: z.number().int().min(2).max(65536) }).strict().optional(),
   })
   .strict();
 
@@ -115,6 +119,8 @@ const colourSchema = z
     shadows: wheel.optional(),
     midtones: wheel.optional(),
     highlights: wheel.optional(),
+    /** A LUT from the media list (stop 3b): its strength (missing: 100) and whether it goes before the rest (missing: after). */
+    lut: z.object({ media: id, strength: percent.optional(), first: z.literal(true).optional() }).strict().optional(),
   })
   .strict();
 
@@ -210,7 +216,7 @@ export const projectSchema = z
   .object({
     format: z.literal(PROJECT_FORMAT),
     // Older versions are read as the current one: they just have nothing new set.
-    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(PROJECT_VERSION)]).transform((): typeof PROJECT_VERSION => PROJECT_VERSION),
+    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(PROJECT_VERSION)]).transform((): typeof PROJECT_VERSION => PROJECT_VERSION),
     settings: settingsSchema,
     media: z.array(mediaSchema),
     tracks: z.array(trackSchema),
@@ -343,6 +349,19 @@ function crossCheck(p: Project): string[] {
       if (t.kind === 'audio' && (c.transition?.kind || c.transition?.dir)) problems.push(`clip ${c.id} is sound, but has a picture transition`);
       if (t.kind === 'video' && c.transition?.curve) problems.push(`clip ${c.id} is a picture, but has a sound crossfade shape`);
       for (const pts of Object.values(c.envelopes ?? {})) if (pts && pts[pts.length - 1].f > c.out - c.in) problems.push(`clip ${c.id} has an envelope point past its end`);
+    }
+  }
+  const mediaKinds = new Map(p.media.map((m) => [m.id, m.kind]));
+  for (const m of p.media) if ((m.kind === 'lut') !== !!m.lut || (m.kind === 'lut' && (m.video || m.audio || m.duration !== null))) problems.push(`media ${m.id} is ${m.kind === 'lut' ? 'a LUT without its details' : 'not a LUT, but has LUT details'}`);
+  const lutCheck = (what: string, c: { colour?: { lut?: { media: string } } }) => {
+    const l = c.colour?.lut;
+    if (l && mediaKinds.get(l.media) !== 'lut') problems.push(`${what} uses LUT ${l.media}, which isn't a LUT in the project`);
+  };
+  for (const t of p.tracks) {
+    lutCheck(`track ${t.id}`, t);
+    for (const c of t.clips) {
+      lutCheck(`clip ${c.id}`, c);
+      if (c.media && mediaKinds.get(c.media) === 'lut') problems.push(`clip ${c.id} uses LUT ${c.media} as its media`);
     }
   }
   const kindOf = new Map(p.tracks.map((t) => [t.id, t.kind]));

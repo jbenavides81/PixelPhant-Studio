@@ -435,6 +435,7 @@ summary { cursor: pointer; }
 /* Colour (stop 3a): looks in a row, each wheel beside its numbers. */
 .pp-colour-looks { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0 0 0.75rem; }
 .pp-colour-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.25rem 0 0.6rem; }
+.pp-colour-lut { display: flex; flex-direction: column; gap: 0.35rem; margin: 0.25rem 0 0.6rem; }
 .pp-colour-wheel { margin: 0 0 0.6rem; }
 .pp-colour-wheel-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.75rem; margin-top: 0.35rem; }
 .pp-colour-wheel-numbers { flex: 1 1 10rem; min-width: 0; }
@@ -502,6 +503,8 @@ summary { cursor: pointer; }
 .pp-drop-hint { margin: 1rem; padding: 1.5rem; border: 2px dashed var(--pp-border-strong); border-radius: 8px; text-align: center; color: var(--pp-text); }
 .pp-drop-hint p { margin: 0.5rem 0 0; }
 .pp-media-list { list-style: none; margin: 0; padding: 0 0.5rem 0.5rem; overflow-y: auto; display: flex; flex-direction: column; gap: 0.35rem; }
+.pp-media-luts { flex: none; max-height: 40%; min-height: 0; display: flex; flex-direction: column; }
+.pp-media-heading { margin: 0.5rem 0.75rem 0.35rem; font-size: 1rem; font-weight: 600; }
 .pp-media-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; border: 1px solid var(--pp-border); border-radius: 6px; background: var(--pp-bg); }
 .pp-media-row[data-selected='true'] { border-color: var(--pp-focus); }
 .pp-media-row[data-state='offline'], .pp-media-row[data-state='changed'] { border-color: var(--pp-warning); }
@@ -763,6 +766,7 @@ input[type='text'].pp-tl-rename { min-height: 1.6rem; width: 100%; min-width: 0;
 .pp-xfade-label { position: relative; max-width: 100%; padding: 0 0.3rem; border-radius: 3px; background: var(--pp-surface); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
 /* Where a transition dragged from the Transitions tab would go. */
 .pp-transition-drop { position: absolute; top: 0; bottom: 0; width: 16px; box-sizing: border-box; border: 2px dashed var(--pp-focus); border-radius: 4px; pointer-events: none; z-index: 6; }
+.pp-lut-drop { position: absolute; top: 2px; bottom: 2px; box-sizing: border-box; border: 2px solid var(--pp-focus); border-radius: 4px; pointer-events: none; z-index: 6; }
 /* The Transitions tab. */
 .pp-transitions { flex: 1; min-height: 0; overflow: auto; padding: 0.75rem; }
 .pp-transitions > p { margin: 0 0 0.75rem; }

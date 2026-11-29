@@ -1,11 +1,13 @@
 // Media files: which kinds the app reads, and the small helpers both sides share.
 
-export type MediaKind = 'video' | 'audio' | 'image';
+export type MediaKind = 'video' | 'audio' | 'image' | 'lut';
 
 export const MEDIA_EXTENSIONS: Record<MediaKind, readonly string[]> = {
   video: ['mp4', 'm4v', 'mov', 'webm', 'mkv'],
   audio: ['wav', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac'],
   image: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'],
+  /** LUTs (stop 3b): text files that change colours, used in a clip's colour settings. */
+  lut: ['cube'],
 };
 
 const BY_EXTENSION = new Map<string, MediaKind>(

@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 2.1.0:** a layered video editor, now with colour adjustments. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, adjust each clip's colour, and export an MP4 or a WebM. 4K footage gets small preview copies, so it edits smoothly. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
+**Version 2.2.0:** a layered video editor, now with colour adjustments and LUTs. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, adjust each clip's colour or give it a LUT, and export an MP4 or a WebM. 4K footage gets small preview copies, so it edits smoothly. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -121,6 +121,18 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Before and after:** the button under the preview shows the picture without colour changes on the left, with them on the right. Drag the line, or Tab to it and press Left or Right. It's never in the export.
 - Colour is worked out on the graphics card (WebGL 2), by the same code in the preview and the export, so they match. Clips without colour changes are drawn exactly as before.
 
+### LUTs
+
+A LUT (look-up table) is a `.cube` file that turns every colour into another one: colourists share them as looks, and cameras supply them to turn a flat "log" picture into normal colours.
+
+- **Import a LUT** like media, with Ctrl+I or by dragging the `.cube` file in. LUTs are listed in Project media under their own heading, **LUTs**.
+- **Put one on a clip** by dragging it onto the clip, or choosing it under **LUT** in the Clip tab's Colour part. Drag it onto a video track where there's no clip, or choose it in **Colour for all of** the track, for every clip on that track.
+- **Strength** mixes the LUT's look with the picture, from 0 to 100%.
+- **The LUT goes after the clip's other colour settings.** Tick **Before the other colour settings** for a camera LUT, which expects the picture as the camera recorded it.
+- **Both kinds of `.cube` file** are read: 3D LUTs up to 65 × 65 × 65 points, and 1D LUTs up to 65,536. A file that's damaged, too big or isn't a LUT gets a plain message.
+- **The project points at the LUT file**, as it does with media, and only ever reads it. A LUT that's moved shows as offline, with **Find file**; until it's found the clip is drawn without it, and exporting waits for it.
+- A look keeps the LUT; **Put back** takes it off with everything else. Copy colour copies the LUT too. Removing a LUT from the project takes it off the clips and tracks it's on (Ctrl+Z puts it back).
+
 ### Picture and sound apart
 
 - A fade handle changes only the clip you grab. Hold **Alt** to change both the picture and its sound.
@@ -190,7 +202,7 @@ Other graphics cards, and PCs without one, work too.
 
 ## Installing
 
-1. Run `PixelPhant-Studio-Setup-2.1.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+1. Run `PixelPhant-Studio-Setup-2.2.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
 2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
 3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
 4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.
@@ -230,8 +242,8 @@ PixelPhantΩ Studio is an Electron app (React and TypeScript).
 
 - **Video** is decoded and encoded by WebCodecs, which is built into Electron and uses your graphics card where it can. [Mediabunny](https://github.com/Vanilagy/mediabunny) reads and writes the video files.
 - **No FFmpeg.** There's no separate FFmpeg program; the reasons and the measurements are in [docs/Phase0_Plan.md](docs/Phase0_Plan.md).
-- **Projects** are readable JSON, format version 9 (older projects still open; a project saved by a newer version says so plainly in an older one). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
-- **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, levels, pan and fades in `src/shared/mix.ts`, envelopes in `src/shared/envelopes.ts`, crossfades and transitions in `src/shared/transitions.ts`, titles in `src/shared/titles.ts` (drawn by `src/renderer/src/media/titles.ts`), speed in `src/shared/speed.ts` (the sound is stretched by `src/shared/stretch.ts`, keeping its pitch), and colour in `src/shared/colour.ts` (worked out on the graphics card by `src/renderer/src/media/colour.ts`). Each is tested on its own, along with its undo.
+- **Projects** are readable JSON, format version 10 (older projects still open; a project saved by a newer version says so plainly in an older one). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
+- **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, levels, pan and fades in `src/shared/mix.ts`, envelopes in `src/shared/envelopes.ts`, crossfades and transitions in `src/shared/transitions.ts`, titles in `src/shared/titles.ts` (drawn by `src/renderer/src/media/titles.ts`), speed in `src/shared/speed.ts` (the sound is stretched by `src/shared/stretch.ts`, keeping its pitch), and colour in `src/shared/colour.ts` (worked out on the graphics card by `src/renderer/src/media/colour.ts`), with `.cube` LUTs read by `src/shared/lut.ts`. Each is tested on its own, along with its undo.
 - **Sound** is mixed by Chromium's built-in sound engine (the Web Audio API): each clip's level and fades, then its track's fader and pan, then the master. Every sound track plays at once.
 - **Pictures** from every video track that isn't hidden are decoded at once and drawn from Video 1 up (`src/renderer/src/media/draw.ts`), by the same code in the preview and the export, each with its position, size, crop, opacity and blend mode (`src/shared/layers.ts`). Blend modes are the canvas's own, drawn on the graphics card.
 - **The export** uses the same mixing code, rendered offline, and draws each picture with the same code as the preview. WebCodecs encodes the video (H.264, HEVC, VP9 or AV1) and the sound (AAC or Opus), and Mediabunny writes the MP4 or WebM in pieces that the app saves to disk.

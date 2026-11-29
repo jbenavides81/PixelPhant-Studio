@@ -254,7 +254,7 @@ function makeRoom(p: Project, at: number, length: number, moving: ReadonlySet<st
 export function placementLength(p: Project, mediaIds: string[]): number {
   return mediaIds.reduce((sum, id) => {
     const m = p.media.find((x) => x.id === id);
-    return m ? sum + placedFrames(p, m) : sum;
+    return m && m.kind !== 'lut' ? sum + placedFrames(p, m) : sum;
   }, 0);
 }
 
@@ -263,7 +263,8 @@ export function tracksFor(p: Project, mediaIds: string[]): Set<TrackKind> {
   const out = new Set<TrackKind>();
   for (const id of mediaIds) {
     const m = p.media.find((x) => x.id === id);
-    if (!m) continue;
+    // A LUT isn't a clip: it goes on clips and tracks (stop 3b).
+    if (!m || m.kind === 'lut') continue;
     if (m.kind !== 'audio') out.add('video');
     if (m.kind !== 'image' && m.audio) out.add('audio');
   }
@@ -306,7 +307,7 @@ export function insertMedia(p: Project, mediaIds: string[], frame: number, numbe
 
 function insertMediaAt(p: Project, mediaIds: string[], at: number, number: number, room: boolean): { project: Project; clipIds: string[]; at: number } {
   const n = Math.min(MAX_TRACKS, Math.max(1, Math.round(number)));
-  const items = mediaIds.map((id) => p.media.find((m) => m.id === id)).filter((m): m is Media => !!m);
+  const items = mediaIds.map((id) => p.media.find((m) => m.id === id)).filter((m): m is Media => !!m && m.kind !== 'lut');
   if (items.length === 0 || placementLocked(p, mediaIds, n)) return { project: p, clipIds: [], at };
   let next = p;
   const target: Partial<Record<TrackKind, string>> = {};

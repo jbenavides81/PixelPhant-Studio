@@ -17,7 +17,8 @@ import { ClipPanel, pictureOf } from './ClipPanel';
 import { trackName } from '../../../shared/tracks';
 import { Preview, type PreviewHandle, type PreviewMode, type PreviewSource, type Transport } from './Preview';
 import { useTimelineHeight } from './Splitter';
-import { Timeline, type TimelineControls } from './Timeline';
+import { Timeline, type LutTarget, type TimelineControls } from './Timeline';
+import { dropLut, setColour, setTrackColour } from '../../../shared/colour';
 import { useProjectMedia, type ImportReport } from './useProjectMedia';
 import { TransitionsPanel } from './TransitionsPanel';
 import { copies, wantsCopy } from '../media/copies';
@@ -193,6 +194,8 @@ export function Editor({
 
   const showItem = (item: MediaItem) => {
     setSelectedId(item.id);
+    // A LUT has no picture of its own to show (stop 3b).
+    if (item.kind === 'lut') return;
     setMode('file');
     setPreview({ path: item.path, name: fileName(item.path), kind: item.kind, inProject: true, wave: media.views[item.id]?.wave ?? null });
   };
@@ -226,6 +229,19 @@ export function Editor({
 
   /** Removes a file from the project; if clips use it, asks first, then removes those too. */
   const remove = (item: MediaItem, withClips = false) => {
+    if (item.kind === 'lut') {
+      // A LUT comes off the clips and tracks it's on, in the same step (stop 3b).
+      const used = dropLut(project, item.id).count;
+      update((p) => {
+        const q = dropLut(p, item.id).project;
+        return { ...q, media: q.media.filter((m) => m.id !== item.id) };
+      });
+      if (selectedId === item.id) setSelectedId(null);
+      onMessage({
+        text: `Removed ${fileName(item.path)} from the project${used ? `, and took it off ${used === 1 ? 'the clip or track' : `the ${used} clips and tracks`} it was on` : ''}. The file itself hasn't been touched.${used ? ' Ctrl+Z puts it back.' : ''}`,
+      });
+      return;
+    }
     const used = clipsUsing(project, item.id);
     if (used > 0 && !withClips) return setRemoving({ item, clips: used });
     if (used > 0) {
@@ -342,6 +358,26 @@ export function Editor({
       handle.timeline?.seekFrame(placedAt);
     },
     [project, media, report, handle],
+  );
+
+  /** `.cube` files dropped on a clip or a video track (stop 3b): added to Project media if they're new, and the last put on it, in one step. */
+  const dropLuts = useCallback(
+    async (paths: string[], target: LutTarget) => {
+      const fresh = paths.filter((p) => !findByPath(project, p));
+      let name: string | null = null;
+      const r = await media.importPaths(fresh, (q) => {
+        const id = [...paths].reverse().map((p) => findByPath(q, p)?.id).find((x): x is string => !!x);
+        if (!id) return q;
+        name = fileName(q.media.find((m) => m.id === id)!.path);
+        return target.clipId ? setColour(q, [target.clipId], { lut: { media: id } }) : setTrackColour(q, target.trackId, { lut: { media: id } });
+      });
+      report(r);
+      if (name && r.skipped.length === 0) {
+        const t = project.tracks.find((x) => x.id === target.trackId);
+        onMessage({ text: target.clipId ? `${name} is on the clip. Its strength is in the Clip tab's Colour part.` : `${name} is on all of ${t ? trackName(project, t) : 'the track'}.` });
+      }
+    },
+    [project, media, report, onMessage],
   );
 
   const s = project.settings;
@@ -497,7 +533,7 @@ export function Editor({
             <Mixer project={project} update={update} handle={handle} visible={visible && tab === 'mixer'} selected={selectedClips} envelope={envelope} onEnvelope={setEnvelope} />
           </div>
           <div role="tabpanel" id="panel-clip" aria-labelledby="tab-clip" hidden={tab !== 'clip'} className="pp-tabpanel">
-            <ClipPanel project={project} update={update} selected={selectedClips} trackId={layerTrack} onPanCrop={openPanCrop} showing={mode === 'pancrop' ? panCrop : null} envelope={envelope} onEnvelope={setEnvelope} focusTitle={focusTitle} />
+            <ClipPanel project={project} update={update} selected={selectedClips} trackId={layerTrack} onPanCrop={openPanCrop} showing={mode === 'pancrop' ? panCrop : null} envelope={envelope} onEnvelope={setEnvelope} focusTitle={focusTitle} views={media.views} />
           </div>
           <div role="tabpanel" id="panel-titles" aria-labelledby="tab-titles" hidden={tab !== 'titles'} className="pp-tabpanel">
             <TitlesPanel
@@ -563,6 +599,7 @@ export function Editor({
         onShortcuts={onShortcuts}
         onActivate={activateTimeline}
         onDropPaths={(paths, frame, track) => void dropOnTimeline(paths, frame, track)}
+        onDropLuts={(paths, target) => void dropLuts(paths, target)}
         onMessage={(text) => onMessage({ text })}
         onSelection={(ids) => {
           setSelectedClips(ids);
