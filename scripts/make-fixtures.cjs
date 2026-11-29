@@ -120,6 +120,28 @@ window.makeColourPng = async (w, h, r, g, b) => {
   x.fillRect(0, 0, w, h);
   return new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
 };
+// Colour bars at 75% (white, yellow, cyan, green, magenta, red, blue), and a grey ramp from black on the left to white on the right, for the scopes (stop 3c).
+window.makeBarsPng = async (w, h) => {
+  const c = new OffscreenCanvas(w, h);
+  const x = c.getContext('2d');
+  const bars = [[191, 191, 191], [191, 191, 0], [0, 191, 191], [0, 191, 0], [191, 0, 191], [191, 0, 0], [0, 0, 191]];
+  bars.forEach(([r, g, b], i) => {
+    x.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+    const a = Math.round((i * w) / 7);
+    x.fillRect(a, 0, Math.round(((i + 1) * w) / 7) - a, h);
+  });
+  return new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+};
+window.makeRampPng = async (w, h) => {
+  const c = new OffscreenCanvas(w, h);
+  const x = c.getContext('2d');
+  for (let i = 0; i < w; i++) {
+    const v = Math.round((i * 255) / (w - 1));
+    x.fillStyle = 'rgb(' + v + ',' + v + ',' + v + ')';
+    x.fillRect(i, 0, 1, h);
+  }
+  return new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+};
 window.check = async (name, first, frames, times) => {
   const input = new MB.Input({ source: new MB.UrlSource('fixtures://x/out/' + name), formats: MB.ALL_FORMATS });
   const v = await input.getPrimaryVideoTrack();
@@ -195,6 +217,8 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(OUT, 'i-still.png'), Buffer.from(await call('window.makePng(1920, 1080)')));
     fs.writeFileSync(path.join(OUT, 'k-red.png'), Buffer.from(await call('window.makeColourPng(1920, 1080, 200, 40, 40)')));
     fs.writeFileSync(path.join(OUT, 'l-blue.png'), Buffer.from(await call('window.makeColourPng(1920, 1080, 40, 60, 200)')));
+    fs.writeFileSync(path.join(OUT, 't-bars.png'), Buffer.from(await call('window.makeBarsPng(1920, 1080)')));
+    fs.writeFileSync(path.join(OUT, 'u-ramp.png'), Buffer.from(await call('window.makeRampPng(1920, 1080)')));
     // LUTs (stop 3b).
     const warm = cube('3d', 33, WARM, 'Warm test look');
     fs.writeFileSync(path.join(OUT, 'n-warm.cube'), warm);
@@ -215,6 +239,8 @@ app.whenReady().then(async () => {
       'h-tone.m4a': 'AAC in MP4, audio only, 3 s',
       'i-still.png': 'PNG, 1920 x 1080, shows frame number 9999',
       'k-red.png': 'PNG, 1920 x 1080, one colour: 200, 40, 40',
+      't-bars.png': 'PNG, 1920 x 1080, colour bars at 75%: white, yellow, cyan, green, magenta, red, blue',
+      'u-ramp.png': 'PNG, 1920 x 1080, a grey ramp from black on the left to white on the right',
       'l-blue.png': 'PNG, 1920 x 1080, one colour: 40, 60, 200',
       'n-warm.cube': '3D LUT, 33 points each way: red 0.03 + 0.9r + 0.05 sin 3r, green 0.98g, blue 0.85b + 0.05g',
       'o-curve-1d.cube': '1D LUT, 1024 points: red r^0.7, green g^1.3, blue 1 - 0.5b',

@@ -869,3 +869,38 @@ test('screenshots of colour in every theme', async ({}, info) => {
   await answerDialogs(app, { messageResponse: 0 });
   await app.close();
 });
+
+test('screenshots of the scopes in every theme', async ({}, info) => {
+  test.setTimeout(300_000);
+  mkdirSync(SCREENS, { recursive: true });
+  const { app, win } = await launch(info.project.name);
+  await win.setViewportSize({ width: 1280, height: 800 });
+  await newProject(win);
+  await importFiles(app, win, [path.join(FIXTURES, 'a-1080p30.mp4')]);
+  await expect(win.getByTestId('media-list').locator('[data-state="ready"]')).toHaveCount(1, { timeout: 30_000 });
+  const tl = win.getByTestId('timeline');
+  await win.getByTestId('media-list').locator('.pp-media-main').first().dragTo(tl, { targetPosition: { x: 1, y: 60 } });
+  await win.getByLabel('Position').fill('30');
+  await tl.locator('[data-testid="track-video"] [data-testid="clip"]').click({ position: { x: 80, y: 30 } });
+  await win.getByTestId('tab-clip').click();
+  await win.getByTestId('colour-look-warm').click();
+  const shots: Buffer[] = [];
+  const themes = THEME_CHOICES.map((t) => t.id).filter((t) => t !== 'system');
+  for (const theme of themes) {
+    await setTheme(win, theme);
+    await goTo(win, 'Project');
+    await win.getByTestId('tab-scopes').click();
+    await expect.poll(async () => Number(await win.getByTestId('scopes').getAttribute('data-updates'))).toBeGreaterThan(0);
+    await win.getByTestId('scopes').evaluate((el) => el.scrollTo(0, 0));
+    await win.waitForTimeout(200);
+    shots.push(await win.screenshot());
+    await win.getByTestId('scope-vectorscope').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    shots.push(await win.screenshot());
+    await win.getByTestId('scope-histogram').evaluate((el) => el.scrollIntoView({ block: 'end' }));
+    shots.push(await win.screenshot());
+    for (const [i, name] of ['scopes', 'scopes-vectorscope', 'scopes-histogram'].entries()) writeFileSync(path.join(SCREENS, `${theme}-${name}.png`), shots[shots.length - 3 + i]);
+  }
+  expect(shots.length).toBe(themes.length * 3);
+  await answerDialogs(app, { messageResponse: 0 });
+  await app.close();
+});

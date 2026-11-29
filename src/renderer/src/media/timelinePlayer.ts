@@ -15,6 +15,7 @@ import { MixGraph } from './mixGraph';
 import { audioContext, previewOutput } from './player';
 import { openInput, readWhole, type OpenedInput } from './source';
 import { luts } from './luts';
+import { sampleSize } from '../../../shared/scopes';
 
 // Plays the timeline (Phase 0 plan, section 10), the same way the one-file player works:
 // - pictures are decoded on the graphics card where it can, and drawn straight to the canvas;
@@ -234,6 +235,8 @@ export class TimelinePlayer {
   private copyKey = '';
   private unsubscribe: () => void;
   private unsubscribeLuts: () => void;
+  /** The scopes (stop 3c): a small copy of each frame drawn, made on the graphics card, while the Scopes tab is open. */
+  private scope: { canvas: HTMLCanvasElement; g: CanvasRenderingContext2D; n: number; want: boolean } | null = null;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -288,6 +291,55 @@ export class TimelinePlayer {
 
   get current(): TimelineState {
     return this.state;
+  }
+
+  /** The Scopes tab opened or closed: while it's open, each frame drawn is copied, small, for it to read. */
+  watchScopes(on: boolean): void {
+    if (!on) {
+      this.scope = null;
+      return;
+    }
+    if (this.scope) return;
+    const canvas = document.createElement('canvas');
+    // Not willReadFrequently: the copy is made on the graphics card, and only the small copy is read back.
+    this.scope = { canvas, g: canvas.getContext('2d')!, n: 0, want: true };
+    // The frame showing now, drawn again so it's copied.
+    if (this.project && this.state.ready && this.state.rate === 0) this.seekFrame(this.state.frame);
+  }
+
+  /**
+   * The small copy of the last frame drawn, as a picture kept on the graphics card (read back by
+   * the scopes' worker, never here), and how many frames have been copied; null if none is newer
+   * than copy `since`.
+   */
+  /** While playing, the scopes ask for the next frame drawn when they're ready for it; only that one is copied. */
+  wantScopeFrame(): void {
+    if (this.scope) this.scope.want = true;
+  }
+
+  scopeFrame(since = 0): { n: number; bitmap: Promise<ImageBitmap> } | null {
+    const s = this.scope;
+    if (!s || s.n === 0 || s.n === since) return null;
+    return { n: s.n, bitmap: createImageBitmap(s.canvas) };
+  }
+
+  /**
+   * The frame's small copy for the scopes. Usually the preview's picture, made smaller; with Before
+   * and after on, the layers are drawn again, small, so the copy never has the "before" half in it
+   * (the preview's picture is only copied when the graphics card gets to it, after that half is drawn).
+   */
+  private copyForScopes(layers: readonly Layer[], project: Project) {
+    const s = this.scope;
+    // While playing, only the frames the scopes have asked for; when paused, every frame drawn.
+    if (!s || (this.state.rate !== 0 && !s.want)) return;
+    s.want = false;
+    const size = sampleSize(this.canvas.width, this.canvas.height);
+    if (s.canvas.width !== size.width || s.canvas.height !== size.height) {
+      s.canvas.width = size.width;
+      s.canvas.height = size.height;
+    }
+    drawLayers(s.g, size.width, size.height, layers, project.settings.width, project.settings.height);
+    s.n++;
   }
 
   private mixer(): MixGraph {
@@ -373,6 +425,7 @@ export class TimelinePlayer {
       if (layer) layers.push(layer);
     });
     drawLayers(this.g, width, height, layers, project.settings.width, project.settings.height);
+    this.copyForScopes(layers, project);
     if (this.compare !== null && this.compare > 0) {
       // The "before" half: the same layers drawn again over the left part, without colour.
       const g = this.g;

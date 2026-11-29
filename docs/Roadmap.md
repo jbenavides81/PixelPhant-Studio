@@ -461,6 +461,19 @@ From the plan, section 2.2:
 - A moved LUT shows as offline, Find file links it again, and exporting waits for it.
 - The LUT file's checksum is unchanged after import, editing and export.
 
+### Stop 3c: scopes
+
+From the plan, section 2.3:
+- A Scopes tab next to Mixer, showing the timeline's frame at the playhead.
+- Waveform: brightness from left to right across the frame.
+- Vectorscope: how strong each colour is, with marks for colour bars, the strongest colour video can hold, and skin tones.
+- Histogram: how much of the picture is at each level, for red, green and blue.
+- They update as the colour changes, and while the preview plays, as often as the PC allows without making playback stutter. They read a small copy of the frame, made on the graphics card.
+
+**Required checks:**
+- On generated frames (colour bars, a grey ramp), each scope shows the expected shape and positions.
+- Playing 4K with the scopes open drops no frames.
+
 **Not in Phase 3:** colour over time, curves and masks, HDR and colour management, exporting LUTs, captions inside the video file, translation, and ASS/SSA captions (plan, section 7).
 
 ## Phase 4: the ecosystem
@@ -509,3 +522,11 @@ Added 2026-11-22 at the owner's request. The build PC has a Ryzen 9 5900X (12 co
 - **Still works elsewhere.** Nothing is AMD-only: other graphics cards, and PCs without one, use their own hardware or software.
 - **Not available yet:** AV1 encoding on the Radeon. The RX 7900 XTX can do it, but Electron 44's WebCodecs doesn't offer it on Windows (Phase 0 plan, E2). Checked again in Phase 2's plan.
 
+
+## Ideas for later
+
+Ideas from the owner's manual tests that aren't in any plan yet. Each would get its own plan and a "go" before it's built.
+
+- **A shadow behind title text** (from stop 3c's manual test). Titles have an outline and a box today (stop 2e), but no shadow.
+- **Keyframes for titles and other settings, such as colour** (from stop 3c's manual test). Today only volume, pan and opacity change over time (stop 2c). Phase 3's plan left colour over time out (section 7), and the Position and crop plan left position, size and crop over time for their own plan (question 3).
+- **The production's details** (from stop 3c's manual test): a place to record the director, writer and other credits the production needs. Nothing like it exists yet; the Credits title style (stop 2e) is only rolling text you type yourself.

@@ -12,6 +12,7 @@ import { allClips, clipEnd, deleteClips, findClip, insertMedia, timelineEnd } fr
 import type { Update } from '../App';
 import type { TimelineState } from '../media/timelinePlayer';
 import { Mixer } from './Mixer';
+import { Scopes } from './Scopes';
 import type { EnvelopeKind } from '../../../shared/envelopes';
 import { ClipPanel, pictureOf } from './ClipPanel';
 import { trackName } from '../../../shared/tracks';
@@ -29,7 +30,7 @@ import { transitionNearPlayhead } from '../../../shared/transitions';
 
 const api = window.pixelphant;
 
-type Tab = 'media' | 'explorer' | 'mixer' | 'clip' | 'transitions' | 'titles';
+type Tab = 'media' | 'explorer' | 'mixer' | 'scopes' | 'clip' | 'transitions' | 'titles';
 
 export interface EditorMessage {
   text: string;
@@ -490,6 +491,10 @@ export function Editor({
               <Icon name="mixer" size={18} />
               Mixer
             </button>
+            <button type="button" role="tab" id="tab-scopes" aria-selected={tab === 'scopes'} aria-controls="panel-scopes" className="pp-tab" onClick={() => setTab('scopes')} data-testid="tab-scopes">
+              <Icon name="scopes" size={18} />
+              Scopes
+            </button>
             <button type="button" role="tab" id="tab-clip" aria-selected={tab === 'clip'} aria-controls="panel-clip" className="pp-tab" onClick={() => setTab('clip')} data-testid="tab-clip">
               <Icon name="image" size={18} />
               Clip
@@ -531,6 +536,9 @@ export function Editor({
           </ExplorerTab>
           <div role="tabpanel" id="panel-mixer" aria-labelledby="tab-mixer" hidden={tab !== 'mixer'} className="pp-tabpanel">
             <Mixer project={project} update={update} handle={handle} visible={visible && tab === 'mixer'} selected={selectedClips} envelope={envelope} onEnvelope={setEnvelope} />
+          </div>
+          <div role="tabpanel" id="panel-scopes" aria-labelledby="tab-scopes" hidden={tab !== 'scopes'} className="pp-tabpanel">
+            <Scopes handle={handle} visible={visible && tab === 'scopes'} showingFile={mode === 'file'} />
           </div>
           <div role="tabpanel" id="panel-clip" aria-labelledby="tab-clip" hidden={tab !== 'clip'} className="pp-tabpanel">
             <ClipPanel project={project} update={update} selected={selectedClips} trackId={layerTrack} onPanCrop={openPanCrop} showing={mode === 'pancrop' ? panCrop : null} envelope={envelope} onEnvelope={setEnvelope} focusTitle={focusTitle} views={media.views} />
