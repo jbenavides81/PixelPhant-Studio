@@ -13,6 +13,9 @@ import { titleName } from '../../../shared/titles';
 import { SlideNumber } from './SlideNumber';
 import { EnvelopeRows } from './EnvelopeRows';
 import type { EnvelopeKind } from '../../../shared/envelopes';
+import { setColour, setTrackColour } from '../../../shared/colour';
+import { ColourFields } from './ColourFields';
+import { colourClipboard } from './colourClipboard';
 
 // The Clip tab (stop 2b, docs/Plan_Phase2.md section 2.2; slide-to-change numbers and sliders from
 // stop 2b2, docs/Plan_PanCrop.md): the selected picture clip's position, size, crop and opacity,
@@ -147,6 +150,33 @@ export function ClipPanel({
   const locked = !!found?.track.lock;
   // The clip whose speed shows (stop 2f): the picture, or a sound clip selected on its own.
   const speedClip = clip && canChangeSpeed(project, clip) ? clip : !clip ? soundOnly(project, selected) : null;
+  // Paste colour goes to every selected picture (a video's sound counts for its picture), or this one.
+  const pasteTargets = () => {
+    const ids = new Set<string>();
+    for (const id of selected) {
+      const f = findClip(project, id);
+      if (f?.track.kind === 'video') ids.add(id);
+      else if (f?.clip.linkedTo && findClip(project, f.clip.linkedTo)?.track.kind === 'video') ids.add(f.clip.linkedTo);
+    }
+    if (clip) ids.add(clip.id);
+    return [...ids];
+  };
+  const clipColour = clip && (
+    <ColourFields
+      project={project}
+      update={update}
+      colour={clip.colour}
+      set={(p, change, replace) => setColour(p, [clip.id], change, replace)}
+      disabled={locked}
+      testId="colour"
+      title="Colour"
+      onCopy={() => colourClipboard.set(clip.colour)}
+      onPaste={() => {
+        const held = colourClipboard.get();
+        if (held !== undefined) update((p) => setColour(p, pasteTargets(), held ?? {}, true));
+      }}
+    />
+  );
 
   return (
     <div className="pp-clip-panel" data-testid="clip-panel">
@@ -162,6 +192,7 @@ export function ClipPanel({
           <TitleFields project={project} update={update} clip={clip} disabled={locked} focusText={focusTitle} />
           <LayerFields project={project} update={update} clip={clip} disabled={locked} parts={['opacity']} />
           {onEnvelope && <EnvelopeRows clip={clip} kind="video" showing={envelope} onShow={onEnvelope} />}
+          {clipColour}
         </section>
       ) : clip ? (
         <section className="pp-section" aria-label="Picture">
@@ -179,6 +210,7 @@ export function ClipPanel({
           <LayerFields project={project} update={update} clip={clip} disabled={locked} />
           {speedClip && <SpeedFields project={project} update={update} clip={speedClip} disabled={locked} />}
           {onEnvelope && <EnvelopeRows clip={clip} kind="video" showing={envelope} onShow={onEnvelope} />}
+          {clipColour}
           <button type="button" className="pp-button" disabled={locked} data-testid="layer-reset" onClick={() => update((p) => resetLayer(p, [clip.id]))}>
             Put back to fill the frame
           </button>
@@ -223,6 +255,16 @@ export function ClipPanel({
             </label>
             <p className="pp-muted pp-clip-panel-note">How this track's pictures are laid over the tracks below it. Video 1 is laid over black.</p>
           </fieldset>
+          <ColourFields
+            project={project}
+            update={update}
+            colour={track.colour}
+            set={(p, change, replace) => setTrackColour(p, track.id, change, replace)}
+            disabled={!!track.lock}
+            testId="track-colour"
+            title={`Colour for all of ${trackName(project, track)}`}
+          />
+          <p className="pp-muted pp-clip-panel-note">Laid on after each clip's own colour, so one look goes over the whole track.</p>
         </section>
       )}
     </div>

@@ -1,4 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { colourSummary, setColour } from '../../../shared/colour';
+import { colourClipboard } from './colourClipboard';
 import { fileName, timecode } from '../../../shared/media';
 import type { Project } from '../../../shared/project';
 import { findByPath } from '../../../shared/projectMedia';
@@ -814,6 +816,35 @@ export function Timeline({
     setDrag({ kind: 'xfade', id: x.later.id, side, startX: e.clientX, from: x.frames, frames: x.frames, result: project });
   };
 
+  // ---- colour (stop 3a) ----
+
+  /** The selected pictures (a video's sound counts for its picture), or the clip given. */
+  const selectedPictures = (fallback?: string): string[] => {
+    const p = projectRef.current;
+    const ids = [...withLinked(p, live.size ? live : fallback ? [fallback] : [])].filter((id) => findClip(p, id)?.track.kind === 'video');
+    return ids;
+  };
+  /** Copy colour: one picture's colour settings, to paste onto others. */
+  const copyColour = (fallback?: string) => {
+    const ids = selectedPictures(fallback);
+    if (ids.length !== 1) return onMessage('Select one video, picture or title clip, then copy its colour.');
+    const c = findClip(projectRef.current, ids[0])!.clip;
+    colourClipboard.set(c.colour);
+    onMessage(`Colour copied: ${colourSummary(c.colour)}. Select clips and press Ctrl+Alt+V to paste it.`);
+  };
+  /** Paste colour: the copied settings, in place of each selected picture's own. */
+  const pasteColour = (fallback?: string) => {
+    const held = colourClipboard.get();
+    if (held === undefined) return onMessage("Copy a clip's colour first (Ctrl+Alt+C), then paste it.");
+    const ids = selectedPictures(fallback);
+    if (ids.length === 0) return onMessage('Select the video, picture or title clips to paste the colour onto.');
+    const p = projectRef.current;
+    const next = setColour(p, ids, held ?? {}, true);
+    if (next === p) return onMessage(ids.some((id) => isLocked(p, id)) ? 'Those clips are on a locked track. Unlock it to change their colour.' : 'Those clips already have that colour.');
+    edit(() => next);
+    onMessage(ids.length === 1 ? 'Colour pasted.' : `Colour pasted onto ${ids.length} clips.`);
+  };
+
   // ---- keyboard ----
 
   // The handler is made fresh on every render and read through a ref, so a key pressed straight
@@ -857,6 +888,11 @@ export function Timeline({
       // A Plain title at the playhead, on the highest video track (stop 2e).
       onActivate();
       addTitle('plain', playhead);
+    }
+    else if (e.ctrlKey && e.altKey && !e.shiftKey && (e.code === 'KeyC' || e.code === 'KeyV')) {
+      onActivate();
+      if (e.code === 'KeyC') copyColour();
+      else pasteColour();
     }
     else if (e.ctrlKey && e.shiftKey && !e.altKey && (k === 'c' || k === 'C')) {
       // Position and crop: the selected picture (a video's sound counts for its picture).
@@ -1569,6 +1605,8 @@ export function Timeline({
                 onResetLevel={() => edit((p) => setClipGain(p, live.size ? live : [menu.id], 0))}
                 onNormalize={() => void normalize(live.size ? [...live] : [menu.id])}
                 onPanCrop={onPanCrop && !findClip(project, menu.id)?.clip.title ? () => onPanCrop(menu.id) : undefined}
+                onCopyColour={() => copyColour(menu.id)}
+                onPasteColour={() => pasteColour(menu.id)}
                 onClearEnvelope={(env) => edit((p) => clearEnvelope(p, menu.id, env))}
                 showing={envelope}
                 onShowEnvelope={(env) => showEnvelope(envelope === env ? null : env)}
@@ -2168,6 +2206,8 @@ function ClipMenuPopup({
   onResetLevel,
   onNormalize,
   onPanCrop,
+  onCopyColour,
+  onPasteColour,
   onClearEnvelope,
   showing,
   onShowEnvelope,
@@ -2187,6 +2227,8 @@ function ClipMenuPopup({
   onResetLevel: () => void;
   onNormalize: () => void;
   onPanCrop?: () => void;
+  onCopyColour: () => void;
+  onPasteColour: () => void;
   onClearEnvelope: (env: EnvelopeKind) => void;
   /** The envelope showing on the clips, and showing one (or hiding it again). */
   showing: EnvelopeKind | null;
@@ -2348,6 +2390,16 @@ function ClipMenuPopup({
         <button type="button" role="menuitem" className="pp-menu-item" onClick={act(onPanCrop)} data-testid="menu-pancrop">
           Position and crop… (Ctrl+Shift+C)
         </button>
+      )}
+      {kind === 'video' && (
+        <>
+          <button type="button" role="menuitem" className="pp-menu-item" onClick={act(onCopyColour)} data-testid="menu-copy-colour">
+            Copy colour (Ctrl+Alt+C)
+          </button>
+          <button type="button" role="menuitem" className="pp-menu-item" disabled={colourClipboard.get() === undefined} onClick={act(onPasteColour)} data-testid="menu-paste-colour">
+            Paste colour (Ctrl+Alt+V)
+          </button>
+        </>
       )}
       <button type="button" role="menuitem" className="pp-menu-item" disabled={!clip.fadeIn && !clip.fadeOut} onClick={act(onRemoveFades)} data-testid="menu-remove-fades">
         Remove fades

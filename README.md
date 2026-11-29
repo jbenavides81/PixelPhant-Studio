@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 2.0.0:** a layered video editor. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, and export an MP4 or a WebM. 4K footage gets small preview copies, so it edits smoothly. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
+**Version 2.1.0:** a layered video editor, now with colour adjustments. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, adjust each clip's colour, and export an MP4 or a WebM. 4K footage gets small preview copies, so it edits smoothly. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -110,6 +110,17 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Safe areas:** the button under the preview shows two guides: keep important things inside the outer one, and text inside the inner one, so no screen cuts them off. They're never in the export.
 - The preview and the export draw titles with the same code and the same fonts, which ship with the app.
 
+### Colour
+
+- **The Clip tab's Colour part,** for video, picture and title clips:
+  - **Exposure** (brighter or darker, in stops), **Contrast**, **Saturation** (0% is black and white), **Temperature** (warmer or cooler) and **Tint** (greener or more magenta);
+  - **Shadows, Midtones and Highlights:** each has a level and a colour wheel. Drag the dot towards a colour (further out is more), or Tab to it and use the arrow keys.
+- **Looks:** Black and white, Warm, Cool, Faded and Punchy. Each just sets the numbers, so you can change them afterwards. **Put back** removes a clip's colour changes.
+- **A whole video track** can have colour too, in the Clip tab under the track, laid on after each clip's own: one look over everything on that track.
+- **Copy colour** and **Paste colour** (Ctrl+Alt+C and Ctrl+Alt+V, or the clip menu) copy every colour setting to other clips.
+- **Before and after:** the button under the preview shows the picture without colour changes on the left, with them on the right. Drag the line, or Tab to it and press Left or Right. It's never in the export.
+- Colour is worked out on the graphics card (WebGL 2), by the same code in the preview and the export, so they match. Clips without colour changes are drawn exactly as before.
+
 ### Picture and sound apart
 
 - A fade handle changes only the clip you grab. Hold **Alt** to change both the picture and its sound.
@@ -179,7 +190,7 @@ Other graphics cards, and PCs without one, work too.
 
 ## Installing
 
-1. Run `PixelPhant-Studio-Setup-2.0.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+1. Run `PixelPhant-Studio-Setup-2.1.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
 2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
 3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
 4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.
@@ -219,8 +230,8 @@ PixelPhantΩ Studio is an Electron app (React and TypeScript).
 
 - **Video** is decoded and encoded by WebCodecs, which is built into Electron and uses your graphics card where it can. [Mediabunny](https://github.com/Vanilagy/mediabunny) reads and writes the video files.
 - **No FFmpeg.** There's no separate FFmpeg program; the reasons and the measurements are in [docs/Phase0_Plan.md](docs/Phase0_Plan.md).
-- **Projects** are readable JSON, format version 8 (older projects still open; a project saved by a newer version says so plainly in an older one). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
-- **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, levels, pan and fades in `src/shared/mix.ts`, envelopes in `src/shared/envelopes.ts`, crossfades and transitions in `src/shared/transitions.ts`, titles in `src/shared/titles.ts` (drawn by `src/renderer/src/media/titles.ts`), and speed in `src/shared/speed.ts` (the sound is stretched by `src/shared/stretch.ts`, keeping its pitch). Each is tested on its own, along with its undo.
+- **Projects** are readable JSON, format version 9 (older projects still open; a project saved by a newer version says so plainly in an older one). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
+- **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, levels, pan and fades in `src/shared/mix.ts`, envelopes in `src/shared/envelopes.ts`, crossfades and transitions in `src/shared/transitions.ts`, titles in `src/shared/titles.ts` (drawn by `src/renderer/src/media/titles.ts`), speed in `src/shared/speed.ts` (the sound is stretched by `src/shared/stretch.ts`, keeping its pitch), and colour in `src/shared/colour.ts` (worked out on the graphics card by `src/renderer/src/media/colour.ts`). Each is tested on its own, along with its undo.
 - **Sound** is mixed by Chromium's built-in sound engine (the Web Audio API): each clip's level and fades, then its track's fader and pan, then the master. Every sound track plays at once.
 - **Pictures** from every video track that isn't hidden are decoded at once and drawn from Video 1 up (`src/renderer/src/media/draw.ts`), by the same code in the preview and the export, each with its position, size, crop, opacity and blend mode (`src/shared/layers.ts`). Blend modes are the canvas's own, drawn on the graphics card.
 - **The export** uses the same mixing code, rendered offline, and draws each picture with the same code as the preview. WebCodecs encodes the video (H.264, HEVC, VP9 or AV1) and the sound (AAC or Opus), and Mediabunny writes the MP4 or WebM in pieces that the app saves to disk.

@@ -94,6 +94,11 @@ export function Preview({
   const [scrub, setScrub] = useState<number | null>(null);
   // Safe-area guides over the timeline's picture (stop 2e): where some screens might cut text off.
   const [safe, setSafe] = useState(false);
+  // Before and after (stop 3a): where the line is, 0 to 1 across, with no colour to its left. Null: off.
+  const [compare, setCompare] = useState<number | null>(null);
+  useEffect(() => {
+    timeline.current?.setCompare(compare);
+  }, [compare]);
   // The preview's quality (stop 2g): how big the timeline's picture is drawn.
   const qualityRef = useRef(quality);
   qualityRef.current = quality;
@@ -240,6 +245,7 @@ export function Preview({
       >
         <canvas ref={timelineCanvas} className="pp-preview-canvas" data-testid="timeline-canvas" />
         {safe && t?.ready && <SafeAreas canvas={timelineCanvas} />}
+        {compare !== null && t?.ready && <CompareLine canvas={timelineCanvas} split={compare} onSplit={setCompare} />}
         {mode === 'timeline' && !playing && t?.ready && <LayerHandles project={project} clip={picture} frame={t.frame} canvas={timelineCanvas} update={update} />}
         {!t?.ready && <p className="pp-preview-empty pp-muted">Put clips on the timeline to see them here.</p>}
       </div>
@@ -337,6 +343,19 @@ export function Preview({
             <Icon name="safe" size={18} />
           </button>
         )}
+        {onTimeline && (
+          <button
+            type="button"
+            className="pp-icon-button"
+            aria-pressed={compare !== null}
+            aria-label="Before and after: the picture without colour changes on the left, with them on the right"
+            title="Before and after: without colour changes on the left, with them on the right. Drag the line to move it. Never in the export."
+            data-testid="compare"
+            onClick={() => setCompare((v) => (v === null ? 0.5 : null))}
+          >
+            <Icon name="compare" size={18} />
+          </button>
+        )}
         <span className="pp-volume" data-testid="preview-volume" data-volume={level} data-muted={muted ? 'true' : 'false'} data-gain={previewGain(level, muted).toFixed(4)}>
           <button
             type="button"
@@ -392,6 +411,72 @@ function SafeAreas({ canvas }: { canvas: React.RefObject<HTMLCanvasElement | nul
     <>
       <div className="pp-safe-area" data-testid="safe-action" style={at(0.9)} />
       <div className="pp-safe-area" data-testid="safe-title" style={at(0.8)} />
+    </>
+  );
+}
+
+/**
+ * The before and after line over the timeline's picture (stop 3a): drag it, or focus it and press
+ * Left and Right (Shift: further). Left of it, the picture without colour changes. Never in the export.
+ */
+function CompareLine({ canvas, split, onSplit }: { canvas: React.RefObject<HTMLCanvasElement | null>; split: number; onSplit: (v: number) => void }) {
+  const [box, setBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  useEffect(() => {
+    const c = canvas.current;
+    if (!c) return;
+    const measure = () => setBox({ left: c.offsetLeft, top: c.offsetTop, width: c.offsetWidth, height: c.offsetHeight });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(c);
+    return () => ro.disconnect();
+  }, [canvas]);
+  if (!box) return null;
+  const at = (clientX: number, el: HTMLElement) => {
+    const r = el.parentElement!.querySelector('canvas')!.getBoundingClientRect();
+    onSplit(Math.min(1, Math.max(0, (clientX - r.left) / r.width)));
+  };
+  const x = box.left + box.width * split;
+  return (
+    <>
+      <span className="pp-compare-label" style={{ left: box.left + 8, top: box.top + 8 }} aria-hidden="true">
+        Before
+      </span>
+      <span className="pp-compare-label" style={{ left: box.left + box.width - 8, top: box.top + 8, transform: 'translateX(-100%)' }} aria-hidden="true">
+        After
+      </span>
+      <div
+        className="pp-compare-line"
+        role="slider"
+        tabIndex={0}
+        aria-label="Before and after line"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(split * 100)}
+        aria-valuetext={`${Math.round(split * 100)}% across`}
+        data-testid="compare-line"
+        data-split={split.toFixed(3)}
+        style={{ left: x, top: box.top, height: box.height }}
+        onPointerDown={(e) => {
+          e.preventDefault();
+          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          (e.currentTarget as HTMLElement).focus();
+        }}
+        onPointerMove={(e) => {
+          if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) at(e.clientX, e.currentTarget as HTMLElement);
+        }}
+        onKeyDown={(e) => {
+          const step = e.shiftKey ? 0.1 : 0.02;
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            e.preventDefault();
+            e.stopPropagation();
+            onSplit(Math.min(1, Math.max(0, split + (e.key === 'ArrowLeft' ? -step : step))));
+          } else if (e.key === 'Home' || e.key === 'End') {
+            e.preventDefault();
+            e.stopPropagation();
+            onSplit(e.key === 'Home' ? 0 : 1);
+          }
+        }}
+      />
     </>
   );
 }

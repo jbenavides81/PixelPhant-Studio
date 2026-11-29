@@ -112,7 +112,7 @@ export function SlideNumber({ label, unit, value, min, max, defaultValue, kind, 
           ref={input}
           type="number"
           inputMode="decimal"
-          aria-label={`${label} (${unit === '%' ? 'percent' : 'pixels'})`}
+          aria-label={unitName(unit) ? `${label} (${unitName(unit)})` : label}
           min={min}
           max={max}
           step={step}
@@ -173,4 +173,9 @@ export function SlideNumber({ label, unit, value, min, max, defaultValue, kind, 
     onSet(defaultValue);
     onEnd();
   }
+}
+
+/** The unit in words, for screen readers. */
+function unitName(unit: string): string {
+  return unit === '%' ? 'percent' : unit === 'px' ? 'pixels' : unit === '°' ? 'degrees' : unit;
 }

@@ -7,15 +7,16 @@ import { z } from 'zod';
 // a clip's volume, pan or opacity (docs/Plan_Phase2.md); version 6 crossfades: two clips on a track
 // may overlap, and the later one says how it takes over; version 7 titles: a clip on a video track
 // with a title (its text and look) instead of a media file; version 8 speed: a clip's speed and
-// whether its sound keeps its pitch. It's JSON: a list of edits that points at
+// whether its sound keeps its pitch; version 9 colour: a picture clip's or a video track's
+// exposure, contrast, saturation, temperature, tint and wheels (docs/Plan_Phase3.md). It's JSON: a list of edits that points at
 // media files on disk. The app never changes those media files. Older projects open unchanged,
-// with everything new at its default, and are saved as version 8.
+// with everything new at its default, and are saved as version 9.
 //
 // Times on the timeline (`in`, `out`, `at`) are whole frames at the project's frame rate, never
 // seconds, so they can't drift. Frame rates are fractions: 29.97 is 30000/1001.
 
 export const PROJECT_FORMAT = 'pixelphant-project';
-export const PROJECT_VERSION = 8;
+export const PROJECT_VERSION = 9;
 /** The most tracks of each kind (pictures, sound). */
 export const MAX_TRACKS = 10;
 export const PROJECT_EXTENSION = 'pphant';
@@ -100,6 +101,23 @@ const titleSchema = z
   })
   .strict();
 
+const wheel = z
+  .object({ level: z.number().int().min(-100).max(100).optional(), hue: z.number().int().min(0).max(359).optional(), amount: percent.optional() })
+  .strict();
+/** Colour settings (stop 3a, docs/Plan_Phase3.md section 2.1; colour.ts). Each missing value is at its default, which changes nothing. */
+const colourSchema = z
+  .object({
+    exposure: z.number().min(-4).max(4).optional(),
+    contrast: z.number().int().min(-100).max(100).optional(),
+    saturation: z.number().int().min(0).max(200).optional(),
+    temperature: z.number().int().min(-100).max(100).optional(),
+    tint: z.number().int().min(-100).max(100).optional(),
+    shadows: wheel.optional(),
+    midtones: wheel.optional(),
+    highlights: wheel.optional(),
+  })
+  .strict();
+
 const fade = z
   .object({ frames: z.number().int().min(1).max(2 ** 31 - 1), shape: z.enum(['smooth', 'linear', 'fast', 'slow']) })
   .strict();
@@ -143,6 +161,8 @@ const clipSchema = z
       .max(400)
       .refine((v) => Math.abs(v * 10 - Math.round(v * 10)) < 1e-9, { message: 'a speed is to a tenth of a percent' })
       .optional(),
+    /** Pictures and titles: colour settings (stop 3a). Missing means none. */
+    colour: colourSchema.optional(),
     /** Sound at another speed keeps its pitch unless this is false. Missing means it does. */
     keepPitch: z.literal(false).optional(),
     /**
@@ -181,6 +201,8 @@ const trackSchema = z
     opacity: percent.optional(),
     /** Picture tracks: how they're laid over the tracks below. Missing means normal. */
     blend: z.enum(['add', 'multiply', 'screen']).optional(),
+    /** Picture tracks: colour settings laid on after each clip's own (stop 3a). Missing means none. */
+    colour: colourSchema.optional(),
   })
   .strict();
 
@@ -188,7 +210,7 @@ export const projectSchema = z
   .object({
     format: z.literal(PROJECT_FORMAT),
     // Older versions are read as the current one: they just have nothing new set.
-    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(PROJECT_VERSION)]).transform((): typeof PROJECT_VERSION => PROJECT_VERSION),
+    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(PROJECT_VERSION)]).transform((): typeof PROJECT_VERSION => PROJECT_VERSION),
     settings: settingsSchema,
     media: z.array(mediaSchema),
     tracks: z.array(trackSchema),
@@ -306,6 +328,7 @@ function crossCheck(p: Project): string[] {
   for (const t of p.tracks) {
     if (trackIds.has(t.id)) problems.push(`track ${t.id} is listed twice`);
     trackIds.add(t.id);
+    if (t.kind === 'audio' && t.colour) problems.push(`track ${t.id} is sound, but has colour settings`);
     const overlap = overlapProblem(t.clips);
     if (overlap) problems.push(`track ${t.id}: ${overlap}`);
     for (const c of t.clips) {
@@ -315,7 +338,7 @@ function crossCheck(p: Project): string[] {
       if (c.title && t.kind !== 'video') problems.push(`clip ${c.id} is a title on a sound track`);
       if (c.title && (c.speed !== undefined || c.keepPitch !== undefined)) problems.push(`clip ${c.id} is a title, but has a speed`);
       if (c.title && (c.position || c.size !== undefined || c.crop || c.linkedTo)) problems.push(`clip ${c.id} is a title, but has a picture's position, size, crop or link`);
-      if (t.kind === 'audio' && (c.position || c.size !== undefined || c.crop || c.opacity !== undefined || c.envelopes?.opacity)) problems.push(`clip ${c.id} is sound, but has picture settings`);
+      if (t.kind === 'audio' && (c.position || c.size !== undefined || c.crop || c.opacity !== undefined || c.envelopes?.opacity || c.colour)) problems.push(`clip ${c.id} is sound, but has picture settings`);
       if (t.kind === 'video' && (c.envelopes?.volume || c.envelopes?.pan)) problems.push(`clip ${c.id} is a picture, but has sound envelopes`);
       if (t.kind === 'audio' && (c.transition?.kind || c.transition?.dir)) problems.push(`clip ${c.id} is sound, but has a picture transition`);
       if (t.kind === 'video' && c.transition?.curve) problems.push(`clip ${c.id} is a picture, but has a sound crossfade shape`);

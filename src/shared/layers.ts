@@ -202,18 +202,19 @@ export function snapPlacement(pl: Placement, W: number, H: number, reach: number
 // ---- stop 2b2: Position and crop (docs/Plan_PanCrop.md) ----
 
 /** What a slid number is: it decides how much one pixel of sliding changes it. */
-export type SlideKind = 'pixels' | 'size' | 'percent';
+/** 'fine': a hundredth a pixel, kept to two places (exposure, stop 3a). */
+export type SlideKind = 'pixels' | 'size' | 'percent' | 'fine';
 
 /** How much one pixel of sliding changes a number: Shift 10 times more, Alt 10 times less. */
 export function slideStep(kind: SlideKind, modifiers: { shift?: boolean; alt?: boolean } = {}): number {
-  const base = kind === 'pixels' ? 1 : kind === 'size' ? 0.5 : 1;
+  const base = kind === 'pixels' ? 1 : kind === 'size' ? 0.5 : kind === 'fine' ? 0.01 : 1;
   return base * (modifiers.shift ? 10 : modifiers.alt ? 0.1 : 1);
 }
 
 /** A number after sliding `pixels` (right or up is more), kept between `min` and `max`, to the field's precision. */
 export function slideValue(start: number, pixels: number, kind: SlideKind, min: number, max: number, modifiers: { shift?: boolean; alt?: boolean } = {}): number {
   const v = start + pixels * slideStep(kind, modifiers);
-  const precise = kind === 'size' ? Math.round(v * 10) / 10 : Math.round(v);
+  const precise = kind === 'size' ? Math.round(v * 10) / 10 : kind === 'fine' ? Math.round(v * 100) / 100 : Math.round(v);
   return Math.min(max, Math.max(min, precise));
 }
 

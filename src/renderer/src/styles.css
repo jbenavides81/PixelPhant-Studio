@@ -432,6 +432,17 @@ summary { cursor: pointer; }
 .pp-slide .pp-field-input input:focus { cursor: text; }
 .pp-slide[data-sliding='true'] .pp-slide-label { color: var(--pp-accent); }
 .pp-slide-range { flex-basis: 100%; margin: 0; accent-color: var(--pp-accent); cursor: pointer; }
+/* Colour (stop 3a): looks in a row, each wheel beside its numbers. */
+.pp-colour-looks { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0 0 0.75rem; }
+.pp-colour-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.25rem 0 0.6rem; }
+.pp-colour-wheel { margin: 0 0 0.6rem; }
+.pp-colour-wheel-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.75rem; margin-top: 0.35rem; }
+.pp-colour-wheel-numbers { flex: 1 1 10rem; min-width: 0; }
+.pp-colour-pad { position: relative; flex: none; border-radius: 50%; border: 1px solid var(--pp-border-strong); cursor: crosshair; touch-action: none; }
+.pp-colour-pad:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+.pp-colour-pad[aria-disabled='true'] { cursor: default; opacity: 0.6; }
+.pp-colour-ring { position: absolute; left: 0; top: 0; border-radius: 50%; }
+.pp-colour-dot { position: absolute; width: 12px; height: 12px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid var(--pp-text); background: var(--pp-bg); pointer-events: none; }
 .pp-clip-panel-open { display: inline-flex; align-items: center; gap: 0.35rem; margin: 0 0 0.75rem; }
 .pp-check { display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; }
 /* The small Position and crop button on a picture clip. */
@@ -765,6 +776,11 @@ input[type='text'].pp-tl-rename { min-height: 1.6rem; width: 100%; min-width: 0;
 .pp-drag-hint { position: absolute; left: 50%; transform: translateX(-50%); top: 3.2rem; z-index: 20; display: flex; align-items: center; gap: 0.5rem; max-width: min(36rem, calc(100% - 2rem)); padding: 0.4rem 0.7rem; border: 2px solid var(--pp-focus); border-radius: 6px; background: var(--pp-surface); color: var(--pp-text); pointer-events: none; }
 /* Safe-area guides over the timeline's picture (stop 2e). */
 .pp-safe-area { position: absolute; box-sizing: border-box; border: 1px dashed var(--pp-focus); pointer-events: none; z-index: 2; }
+/* Before and after (stop 3a): a line over the picture, wide enough to grab, and its two labels. */
+.pp-compare-line { position: absolute; width: 16px; margin-left: -8px; cursor: ew-resize; z-index: 3; touch-action: none; }
+.pp-compare-line::before { content: ''; position: absolute; left: 7px; top: 0; bottom: 0; width: 2px; background: var(--pp-focus); }
+.pp-compare-line:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+.pp-compare-label { position: absolute; z-index: 3; padding: 0.1rem 0.4rem; border-radius: 4px; background: var(--pp-bg); color: var(--pp-text); pointer-events: none; }
 /* Titles (stop 2e): the text box in the Clip tab. */
 .pp-title-text { width: 100%; box-sizing: border-box; margin: 0 0 0.5rem; padding: 0.4rem 0.5rem; border: 1px solid var(--pp-border-strong); border-radius: 6px; background: var(--pp-bg); color: var(--pp-text); font: inherit; resize: vertical; }
 .pp-title-aligns { display: inline-flex; gap: 0.25rem; }

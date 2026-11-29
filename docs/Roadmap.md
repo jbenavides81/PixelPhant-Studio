@@ -406,10 +406,47 @@ Added 2026-11-26, from [docs/Plan_PanCrop.md](Plan_PanCrop.md), approved by the 
 
 ## Phase 3: colour and captions
 
-Its own plan first. Expected contents:
-- colour adjustments and `.cube` LUTs (the Wilds);
-- SRT caption import and burn-in;
-- offline speech-to-text for captions, decided in that plan.
+From [docs/Plan_Phase3.md](Plan_Phase3.md), approved by the owner on 2026-11-28 with every recommendation. The details of each part are in the plan.
+
+**Decisions (plan, section 10):**
+- Colour: exposure, contrast, saturation, temperature, tint, and Shadows, Midtones and Highlights wheels, on clips and on whole video tracks.
+- LUTs: `.cube` files, after the clip's colour by default (a switch puts them first). A project points at a LUT file, like media.
+- Scopes: waveform, vectorscope and histogram, in a Scopes tab.
+- Up to 4 caption tracks. SRT and WebVTT import.
+- Exported captions are burned in, or written as an `.srt` file next to the video. Captions inside the video file wait.
+- Speech-to-text: Transformers.js and ONNX Runtime Web, in the renderer, on the graphics card, measured before the packages are added (whisper.cpp is the fallback). Whisper base ships with the installer; Whisper small can be added by hand.
+- Built on branch `phase-3`.
+
+| Stop | What | Version |
+|---|---|---|
+| 3a | Colour adjustments, looks, before and after, copy and paste | 2.1.0 |
+| 3b | LUTs | 2.2.0 |
+| 3c | Scopes | 2.3.0 |
+| 3d | Caption tracks, importing and editing | 2.4.0 |
+| 3e | Exporting captions: burned in and as files | 2.5.0 |
+| 3f | Captions from speech | 2.6.0 |
+| 3g | The 3.0 release | 3.0.0 |
+
+Each stop's checks are in [docs/Plan_Phase3.md](Plan_Phase3.md), section 8, and are copied here as each stop starts.
+
+### Stop 3a: colour adjustments
+
+From the plan, section 2.1:
+- The Clip tab's Colour part: exposure, contrast, saturation, temperature and tint; Shadows, Midtones and Highlights, each with a level and a colour wheel.
+- Looks: Black and white, Warm, Cool, Faded and Punchy, which just set the numbers.
+- Colour on whole video tracks, after each clip's own.
+- Copy colour and Paste colour (Ctrl+Alt+C, Ctrl+Alt+V).
+- Before and after in the preview, never in the export.
+- Worked out on the graphics card with WebGL 2, by the same code in the preview and the export. Project format version 9.
+
+**Required checks:**
+- Each adjustment is checked on generated frames against the expected colour numbers, to within one step in 255.
+- The preview and the export match frame by frame, with colour on several layers and through a transition.
+- A clip with no colour settings draws exactly as in 2.0.
+- 4 layers of 1080p30 and 2 of 4K30, each with colour, still play with no dropped frames.
+- Version 8 projects open unchanged.
+
+**Not in Phase 3:** colour over time, curves and masks, HDR and colour management, exporting LUTs, captions inside the video file, translation, and ASS/SSA captions (plan, section 7).
 
 ## Phase 4: the ecosystem
 

@@ -100,6 +100,15 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
     ],
   },
   {
+    group: 'Colour',
+    keys: [
+      ['Ctrl+Alt+C', 'Copy the selected clip’s colour settings'],
+      ['Ctrl+Alt+V', 'Paste them onto the selected clips'],
+      ['Tab to a colour wheel, then the arrow keys', 'Left and Right turn its colour 5 degrees, Up and Down change how much by 5 (Shift: 1). Delete puts it back'],
+      ['The before-and-after button under the preview', 'Without colour changes on the left, with them on the right. Drag the line, or Tab to it and press Left or Right'],
+    ],
+  },
+  {
     group: 'Titles',
     keys: [
       ['Ctrl+Shift+T', 'Add a Plain title at the playhead, over everything; its text box opens in the Clip tab, ready to type'],

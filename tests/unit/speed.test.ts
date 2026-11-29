@@ -121,7 +121,7 @@ describe('speed', () => {
   it('project format 8: speeds are saved and read back; partners at different speeds, or a picture with one, are damaged', () => {
     const p = setKeepPitch(setSpeed(base(), ['c1'], 33.3), ['c2'], false);
     const text = serializeProject(p);
-    expect(PROJECT_VERSION).toBe(8);
+    expect(PROJECT_VERSION).toBeGreaterThanOrEqual(8);
     const r = parseProject(text);
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.project.tracks).toEqual(p.tracks);

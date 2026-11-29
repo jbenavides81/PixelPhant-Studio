@@ -4,6 +4,8 @@ import { BLEND_MODES, blendOf, clipAlpha, isFitted, layerAlpha, placement, type 
 import { clipEnd, clipsOn, type Clip, type Track } from '../../../shared/timeline';
 import { transitionOf, transitionProgress, type Direction, type TransitionKind } from '../../../shared/transitions';
 import { titlePicture } from './titles';
+import { colourise, colourSteps } from './colour';
+import type { ColourSettings } from '../../../shared/colour';
 
 // How a timeline picture is drawn, shared by the preview (timelinePlayer.ts) and the export
 // (exporter.ts), so the file looks exactly like the preview.
@@ -46,6 +48,8 @@ export interface Picture {
   clip?: Clip | null;
   /** The timeline frame, for a title that moves (credits roll). */
   frame?: number;
+  /** Its track's colour settings, laid on after the clip's own (stop 3a). */
+  trackColour?: ColourSettings;
 }
 
 /** During a crossfade: the later picture, the transition, how far through it is, and the track's opacity. */
@@ -120,12 +124,17 @@ export function drawLayers(g: Context2D, cw: number, ch: number, layers: readonl
 /** One picture, where its clip puts it, as solid as `alpha`, laid on with `op`, moved by (dx, dy) canvas pixels. */
 function drawOne(g: Context2D, l: Picture, cw: number, ch: number, W: number, H: number, alpha: number, op: GlobalCompositeOperation, dx = 0, dy = 0): void {
   if (alpha <= 0) return;
+  // Colour settings (stop 3a): the clip's, then its track's, done before the picture is placed.
+  const steps = colourSteps(l.clip?.colour, l.trackColour);
   if (l.clip?.title) {
     // A title: its picture the size of the frame on this canvas (titles.ts), laid on like any picture.
     const [fx, fy, fw, fh] = frameRect(cw, ch, W, H);
     g.globalAlpha = Math.min(1, alpha);
     g.globalCompositeOperation = op;
-    g.drawImage(titlePicture(l.clip, l.frame ?? l.clip.at, fw, fh, W, H), fx + dx, fy + dy);
+    const pic = titlePicture(l.clip, l.frame ?? l.clip.at, fw, fh, W, H);
+    const coloured = colourise(pic, fw, fh, steps);
+    if (coloured) g.drawImage(coloured, 0, 0, fw, fh, fx + dx, fy + dy, fw, fh);
+    else g.drawImage(pic, fx + dx, fy + dy);
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
     return;
@@ -139,7 +148,11 @@ function drawOne(g: Context2D, l: Picture, cw: number, ch: number, W: number, H:
   d[1] += dy;
   g.globalAlpha = Math.min(1, alpha);
   g.globalCompositeOperation = op;
-  if (l.sample) {
+  const coloured = colourise(src, w, h, steps);
+  if (coloured) {
+    const [sx, sy, sw, sh] = s ?? [0, 0, w, h];
+    g.drawImage(coloured, sx, sy, sw, sh, d[0], d[1], d[2], d[3]);
+  } else if (l.sample) {
     if (s) l.sample.draw(g, s[0], s[1], s[2], s[3], d[0], d[1], d[2], d[3]);
     else l.sample.draw(g, d[0], d[1], d[2], d[3]);
   } else if (s) g.drawImage(l.still!, s[0], s[1], s[2], s[3], d[0], d[1], d[2], d[3]);
@@ -270,7 +283,7 @@ export function trackLayer(track: Track, frame: number, pictures: readonly Track
   const blend = blendOf(track);
   if (here.length === 1) {
     const p = pic(here[0]);
-    return { sample: p.sample, still: p.still, alpha: layerAlpha(track, p.clip, frame), clip: p.clip, blend, frame };
+    return { sample: p.sample, still: p.still, alpha: layerAlpha(track, p.clip, frame), clip: p.clip, blend, frame, trackColour: track.colour };
   }
   const [a, b] = [pic(here[0]), pic(here[1])];
   const x = { start: b.clip.at, frames: clipEnd(a.clip) - b.clip.at };
@@ -282,8 +295,9 @@ export function trackLayer(track: Track, frame: number, pictures: readonly Track
     clip: a.clip,
     blend,
     frame,
+    trackColour: track.colour,
     transition: {
-      next: { sample: b.sample, still: b.still, alpha: clipAlpha(b.clip, frame), clip: b.clip, frame },
+      next: { sample: b.sample, still: b.still, alpha: clipAlpha(b.clip, frame), clip: b.clip, frame, trackColour: track.colour },
       kind: tr.kind,
       dir: tr.dir,
       t: transitionProgress(x, frame),

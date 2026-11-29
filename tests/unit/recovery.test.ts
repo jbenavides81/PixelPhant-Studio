@@ -76,7 +76,7 @@ describe('recovery copies: the file format', () => {
   });
 
   it('a copy from a newer version says so', () => {
-    const text = JSON.stringify({ format: 'pixelphant-recovery', version: 1, savedAt: '2026-11-23T10:00:00.000Z', projectPath: null, project: { ...newProject(), version: 9 } });
+    const text = JSON.stringify({ format: 'pixelphant-recovery', version: 1, savedAt: '2026-11-23T10:00:00.000Z', projectPath: null, project: { ...newProject(), version: 999 } });
     const r = parseRecovery(text);
     expect(!r.ok && r.problem).toMatch(/newer version/);
   });

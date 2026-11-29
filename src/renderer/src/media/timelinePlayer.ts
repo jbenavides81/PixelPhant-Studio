@@ -6,6 +6,7 @@ import type { Project } from '../../../shared/project';
 import { speedOf, clipEnd, clipOn, clipsOn, fps as projectFps, laneClips, layersAt, mediaOf, sourceSeconds, timelineEnd, type Clip, type Track } from '../../../shared/timeline';
 import { tracksOf } from '../../../shared/tracks';
 import { drawLayers, trackLayer, type Layer, type TrackPicture } from './draw';
+import { setColourBypass } from './colour';
 import { hasTitles, titleFontsReady } from './titles';
 import { clipSound } from './clipSound';
 import { copies } from './copies';
@@ -226,6 +227,8 @@ export class TimelinePlayer {
   private mix: MixGraph | null = null;
   /** The preview's quality (stop 2g): how big the picture is drawn, as part of its usual size. Never the export. */
   private quality = 1;
+  /** Before and after (stop 3a): where the line is, 0 to 1 across, with no colour to its left. Null: off. */
+  private compare: number | null = null;
   /** Which media have a preview copy ready, so a new one shows straight away. */
   private copyKey = '';
   private unsubscribe: () => void;
@@ -246,6 +249,14 @@ export class TimelinePlayer {
     this.copyKey = key;
     void this.pool.keepOnly(this.project);
     if (this.state.rate === 0 && this.state.ready) this.seekFrame(this.state.frame);
+  }
+
+  /** Before and after: the picture without colour settings left of `split` (0 to 1 across), with them to its right. Null turns it off. Never the export. */
+  setCompare(split: number | null): void {
+    const v = split === null ? null : Math.min(1, Math.max(0, split));
+    if (v === this.compare) return;
+    this.compare = v;
+    if (this.project && this.state.rate === 0) this.seekFrame(this.state.frame);
   }
 
   /** Full (1), Half (0.5) or Quarter (0.25): smaller is smoother on a slower PC. */
@@ -354,6 +365,21 @@ export class TimelinePlayer {
       if (layer) layers.push(layer);
     });
     drawLayers(this.g, width, height, layers, project.settings.width, project.settings.height);
+    if (this.compare !== null && this.compare > 0) {
+      // The "before" half: the same layers drawn again over the left part, without colour.
+      const g = this.g;
+      g.save();
+      g.beginPath();
+      g.rect(0, 0, Math.round(width * this.compare), height);
+      g.clip();
+      setColourBypass(true);
+      try {
+        drawLayers(g, width, height, layers, project.settings.width, project.settings.height);
+      } finally {
+        setColourBypass(false);
+        g.restore();
+      }
+    }
   }
 
   /** The picture tracks that are shown, bottom first. */

@@ -60,6 +60,10 @@ export const PATHS = {
   crop: [{ d: 'M18 6 V46 H58' }, { d: 'M6 18 H46 V58' }],
   envelope: [{ d: 'M6 46 H20 L42 18 H58' }, { d: circle(20, 46, 5), fill: true }, { d: circle(42, 18, 5), fill: true }],
   safe: [{ d: 'M6 10 H58 V54 H6 Z' }, { d: 'M14 18 H50 V46 H14 Z' }],
+  /** Before and after: a frame split down the middle. */
+  compare: [{ d: 'M6 12 H58 V52 H6 Z' }, { d: 'M32 6 V58' }, { d: 'M12 46 L26 22', }, { d: 'M38 22 H52 M38 34 H52 M38 46 H52' }],
+  /** Colour: three overlapping circles. */
+  colour: [{ d: circle(32, 22, 13) }, { d: circle(23, 38, 13) }, { d: circle(41, 38, 13) }],
   title: [{ d: 'M10 12 H54' }, { d: 'M32 12 V52' }, { d: 'M24 52 H40' }],
   transition: [{ d: 'M6 14 H38 V50 H6 Z' }, { d: 'M26 14 H58 V50 H26 Z' }],
   tDissolve: [{ d: 'M6 10 H40 V40 H6 Z' }, { d: 'M24 24 H58 V54 H24 Z' }],
