@@ -318,3 +318,52 @@ function short(line: string): string {
   const t = line.trim();
   return t.length > 60 ? `${t.slice(0, 57)}…` : t;
 }
+
+// ---- writing (stop 3e, docs/Plan_Phase3.md section 3.4) ----
+//
+// SRT: numbered captions, "00:01:02,345 --> 00:01:04,000", their lines, then a blank line; Windows
+// line ends, and UTF-8 with a byte order mark, which Windows programs and most players need to read
+// letters beyond ASCII (Ω, accents, emoji). WebVTT: "WEBVTT", then each caption's times
+// ("00:01:02.345") and lines, with &, < and > written as &amp;, &lt; and &gt; outside the <b> and <i>
+// marks, as the WebVTT rules require. Both keep only <b> and <i>, as importing does.
+
+/** "00:01:02,345" (SRT) or "00:01:02.345" (WebVTT), to the nearest thousandth of a second. */
+export function formatTime(seconds: number, format: CaptionFormat): string {
+  const ms = Math.max(0, Math.round(seconds * 1000));
+  const two = (n: number) => String(n).padStart(2, '0');
+  const h = Math.floor(ms / 3_600_000);
+  const m = Math.floor(ms / 60_000) % 60;
+  const s = Math.floor(ms / 1000) % 60;
+  return `${two(h)}:${two(m)}:${two(s)}${format === 'srt' ? ',' : '.'}${String(ms % 1000).padStart(3, '0')}`;
+}
+
+/** WebVTT text: &, < and > as entities, except in the <b> and <i> marks. */
+function escapeVtt(line: string): string {
+  return line
+    .split(/(<\/?[bi]>)/)
+    .map((part) => (/^<\/?[bi]>$/.test(part) ? part : part.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')))
+    .join('');
+}
+
+/** A caption's lines as they're written: tidied, with empty lines left out (a blank line ends a caption in both formats). */
+export function cueLines(text: string, format: CaptionFormat): string[] {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((l) => balanceMarks(l.replace(/[\u0000-\u0008\u000b-\u001f\u007f\t]/g, ' ').trim()))
+    .filter((l) => l.replace(/<\/?[bi]>/g, '').trim() !== '')
+    .map((l) => (format === 'vtt' ? escapeVtt(l) : l));
+}
+
+/** A caption file's text, from its captions (in order of time). Captions with no letters are left out. */
+export function writeCaptions(cues: readonly Cue[], format: CaptionFormat): string {
+  const out: string[] = [];
+  for (const c of cues) {
+    const ls = cueLines(c.text, format);
+    if (ls.length === 0 || !(c.end > c.start)) continue;
+    const times = `${formatTime(c.start, format)} --> ${formatTime(c.end, format)}`;
+    out.push(format === 'srt' ? [String(out.length + 1), times, ...ls].join('\r\n') : [times, ...ls].join('\n'));
+  }
+  if (format === 'srt') return `﻿${out.map((c) => `${c}\r\n`).join('\r\n')}`;
+  return `WEBVTT\n\n${out.map((c) => `${c}\n`).join('\n')}`;
+}

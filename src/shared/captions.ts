@@ -202,6 +202,31 @@ export function captionsAt(p: Project, frame: number): { track: Track; clip: Cli
   return out;
 }
 
+/** The caption on one caption track at a frame (burned into the export, stop 3e, even when the track is hidden in the preview). */
+export function captionOn(p: Project, trackId: string, frame: number): { track: Track; clip: Clip } | null {
+  const t = p.tracks.find((x) => x.id === trackId && x.kind === 'caption');
+  const c = t?.clips.find((x) => x.at <= frame && frame < clipEnd(x));
+  return t && c && plainText(c.caption ?? '').trim() ? { track: t, clip: c } : null;
+}
+
+/** Caption tracks with at least one caption that has letters: the ones that can be exported. */
+export const exportableCaptionTracks = (p: Project) => captionTracks(p).filter((t) => t.clips.some((c) => plainText(c.caption ?? '').trim()));
+
+/**
+ * A caption track's captions for a file (stop 3e): their times in seconds from the start of the
+ * timeline, to the nearest thousandth (so reading the file back rounds each to the same frame),
+ * in order, with empty ones left out.
+ */
+export function trackCues(p: Project, trackId: string): Cue[] {
+  const t = p.tracks.find((x) => x.id === trackId && x.kind === 'caption');
+  if (!t) return [];
+  const { num, den } = p.settings.frameRate;
+  const seconds = (frame: number) => Math.round((frame * den * 1000) / num) / 1000;
+  return sorted(t.clips)
+    .filter((c) => plainText(c.caption ?? '').trim())
+    .map((c) => ({ start: seconds(c.at), end: seconds(clipEnd(c)), text: c.caption ?? '' }));
+}
+
 /** The next (or, with `back`, the previous) caption on the same track, if any. */
 export function neighbourCaption(p: Project, id: string, back = false): Clip | undefined {
   const f = findClip(p, id);

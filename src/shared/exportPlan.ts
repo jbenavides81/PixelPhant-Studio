@@ -143,13 +143,25 @@ const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
  * A file name Windows accepts, from a project's name: characters Windows doesn't allow become
  * "-", and trailing dots and spaces go. Everything else stays, including spaces, Ω and & ( ) ;.
  */
-export function exportFileName(projectName: string, extension: 'mp4' | 'webm' = 'mp4'): string {
+export function exportFileName(projectName: string, extension: 'mp4' | 'webm' | 'srt' | 'vtt' = 'mp4'): string {
   let base = projectName
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-')
     .replace(/[. ]+$/, '')
     .trim();
   if (!base || RESERVED.test(base)) base = base ? `${base} video` : 'Untitled project';
   return `${base.slice(0, 200)}.${extension}`;
+}
+
+/** The caption file written next to an exported video (stop 3e): the same name, ending .srt. */
+export function captionFileFor(videoPath: string): string {
+  return videoPath.replace(/\.(mp4|webm)$/i, '') + '.srt';
+}
+
+/** A chosen caption file name with its extension (.srt or .vtt): added if it has neither, swapped if it has the other. */
+export function withCaptionExtension(filePath: string, extension: 'srt' | 'vtt'): string {
+  if (filePath.toLowerCase().endsWith(`.${extension}`)) return filePath;
+  const swapped = filePath.replace(/\.(srt|vtt)$/i, `.${extension}`);
+  return swapped !== filePath ? swapped : `${filePath}.${extension}`;
 }
 
 /** Adds .mp4 if a chosen name doesn't end with it. */

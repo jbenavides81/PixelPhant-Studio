@@ -7,6 +7,7 @@ import { Icon } from '../components/Icon';
 import { carriesFiles, droppedPaths } from './drag';
 import { ExplorerPanel } from './ExplorerPanel';
 import { ExportDialog } from './ExportDialog';
+import { CaptionExportDialog } from './CaptionExportDialog';
 import { MediaPanel } from './MediaPanel';
 import { allClips, clipEnd, deleteClips, findClip, insertMedia, timelineEnd } from '../../../shared/timeline';
 import type { Update } from '../App';
@@ -62,6 +63,7 @@ export function Editor({
   importRequests,
   captionRequests = 0,
   exportRequests,
+  captionExportRequests = 0,
   exportSoftware,
   cacheGeneration,
   update,
@@ -99,6 +101,8 @@ export function Editor({
   captionRequests?: number;
   /** Bumped by File > Export. */
   exportRequests: number;
+  /** Bumped by File > Export captions (stop 3e). */
+  captionExportRequests?: number;
   /** Whole-app tests only: export on the processor. */
   exportSoftware: boolean;
   /** Bumped when the cache is cleared. */
@@ -325,6 +329,11 @@ export function Editor({
     if (exportRequests > 0) openExport();
     // Only when File > Export is chosen.
   }, [exportRequests]);
+  const [exportingCaptions, setExportingCaptions] = useState(false);
+  useEffect(() => {
+    if (captionExportRequests > 0) setExportingCaptions(true);
+    // Only when File > Export captions is chosen.
+  }, [captionExportRequests]);
 
   const showItem = (item: MediaItem) => {
     setSelectedId(item.id);
@@ -778,6 +787,7 @@ export function Editor({
       />
 
       {exporting && <ExportDialog project={project} projectPath={path} name={name} ready={readyMedia} forceSoftware={exportSoftware} onClose={() => setExporting(false)} />}
+      {exportingCaptions && <CaptionExportDialog project={project} projectPath={path} name={name} onClose={() => setExportingCaptions(false)} />}
       {captionImport && (
         <Dialog title="Import captions" onCancel={() => setCaptionImport(null)} testId="caption-import-dialog">
           <p>

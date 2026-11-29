@@ -6,7 +6,7 @@ import { transitionOf, transitionProgress, type Direction, type TransitionKind }
 import { titlePicture } from './titles';
 import { colourise, colourSteps } from './colour';
 import type { ColourSettings } from '../../../shared/colour';
-import { captionsAt, captionStyleOf, type CaptionStyle } from '../../../shared/captions';
+import { captionOn, captionsAt, captionStyleOf, type CaptionStyle } from '../../../shared/captions';
 import type { Project } from '../../../shared/project';
 import { captionPicture } from './captions';
 
@@ -59,8 +59,16 @@ export interface Picture {
 
 /** The captions at a frame, as layers to go over the pictures (stop 3d): one for each shown caption track with a caption there. */
 export function captionLayers(p: Project, frame: number): Layer[] {
-  return captionsAt(p, frame).map(({ track, clip }) => ({ sample: null, still: null, alpha: 1, caption: { text: clip.caption ?? '', style: captionStyleOf(p, track) } }));
+  return captionsAt(p, frame).map(({ track, clip }) => captionLayer(p, track, clip));
 }
+
+/** One caption track's caption at a frame, burned into the export (stop 3e): drawn exactly as the preview draws it. */
+export function burnedCaptionLayers(p: Project, trackId: string, frame: number): Layer[] {
+  const on = captionOn(p, trackId, frame);
+  return on ? [captionLayer(p, on.track, on.clip)] : [];
+}
+
+const captionLayer = (p: Project, track: Track, clip: Clip): Layer => ({ sample: null, still: null, alpha: 1, caption: { text: clip.caption ?? '', style: captionStyleOf(p, track) } });
 
 /** During a crossfade: the later picture, the transition, how far through it is, and the track's opacity. */
 export interface TransitionLayer {

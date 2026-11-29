@@ -16,6 +16,7 @@ export function buildMenu(win: BrowserWindow): void {
         { label: '&Import media…', accelerator: 'CmdOrCtrl+I', click: send('import-media') },
         { label: 'Import ca&ptions…', accelerator: 'CmdOrCtrl+Shift+I', click: send('import-captions') },
         { label: '&Export…', accelerator: 'CmdOrCtrl+E', click: send('export') },
+        { label: 'Expo&rt captions…', accelerator: 'CmdOrCtrl+Shift+E', click: send('export-captions') },
         { type: 'separator' },
         { label: 'Se&ttings', click: send('show-settings') },
         { type: 'separator' },

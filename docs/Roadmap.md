@@ -490,6 +490,18 @@ From the plan, sections 3.1 to 3.3:
 - Every edit (move, trim, split, delete, typing) can be undone, and captions stay in their track's rules.
 - Captions are edited entirely by keyboard.
 
+### Stop 3e: exporting captions
+
+From the plan, section 3.4:
+- The Export dialog's **Captions** part: one caption track, burned into the picture, written as an `.srt` file next to the video (`My film.srt`), or both.
+- The separate file has the video's safety: written as `.partial` and renamed at the end, and asked about before replacing a file that's there.
+- **File > Export captions** writes a caption track as `.srt` or `.vtt`, without making a video.
+
+**Required checks:**
+- Burned-in captions are read back from the exported frames: in the right place, at the right frames, matching the preview.
+- The `.srt` file written by the export, read back, has the same text and times as the timeline, to the frame.
+- Exporting captions only, as `.srt` and `.vtt`, gives files other programs read (checked against the SRT and WebVTT rules).
+
 **Not in Phase 3:** colour over time, curves and masks, HDR and colour management, exporting LUTs, captions inside the video file, translation, and ASS/SSA captions (plan, section 7).
 
 ## Phase 4: the ecosystem

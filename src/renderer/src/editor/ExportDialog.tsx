@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ExportSuggestion } from '../../../shared/api';
+import { writeCaptions } from '../../../shared/captionFiles';
+import { exportableCaptionTracks, languageName, trackCues } from '../../../shared/captions';
+import { trackName } from '../../../shared/tracks';
 import {
+  captionFileFor,
   durationText,
   EXPORT_FORMATS,
   exportSettings,
@@ -55,6 +59,13 @@ export function ExportDialog({
   const [problem, setProblem] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
+  // Captions (stop 3e): one caption track, burned into the picture, written next to the video as
+  // an .srt file, or both. The file is chosen at first, as it leaves the picture as it is.
+  const captionChoices = useMemo(() => exportableCaptionTracks(project), [project]);
+  const [captionTrack, setCaptionTrack] = useState<string | null>(() => (captionChoices.find((t) => !t.hidden) ?? captionChoices[0])?.id ?? null);
+  const [burnCaptions, setBurnCaptions] = useState(false);
+  const [captionFile, setCaptionFile] = useState(captionChoices.length > 0);
+  const chosenCaptions = captionChoices.some((t) => t.id === captionTrack) ? captionTrack : null;
 
   useEffect(() => {
     void api.suggestExport(projectPath, name).then(setTarget);
@@ -107,7 +118,8 @@ export function ExportDialog({
     if (!target || !encoder) return;
     setProblem(null);
     setNote(null);
-    const begun = await api.beginExport(target.path, project.media.map((m) => m.path));
+    const captionText = chosenCaptions && captionFile ? writeCaptions(trackCues(project, chosenCaptions), 'srt') : undefined;
+    const begun = await api.beginExport(target.path, project.media.map((m) => m.path), captionText);
     if (!begun.ok) {
       if (begun.reason === 'failed') setProblem(begun.message);
       return;
@@ -121,6 +133,7 @@ export function ExportDialog({
       settings,
       job: begun.job,
       encoder,
+      burnCaptions: chosenCaptions && burnCaptions ? chosenCaptions : null,
       signal: controller.signal,
       onProgress: (progress) => setPhase((p) => (p.step === 'running' ? { step: 'running', progress } : p)),
     });
@@ -174,6 +187,40 @@ export function ExportDialog({
               ))}
             </div>
           </fieldset>
+          {captionChoices.length > 0 && (
+            <fieldset className="pp-section" data-testid="export-captions">
+              <legend className="pp-strong">Captions</legend>
+              <div className="pp-stack">
+                <label className="pp-field">
+                  <span>Caption track</span>
+                  <select value={chosenCaptions ?? ''} data-testid="export-caption-track" onChange={(e) => setCaptionTrack(e.target.value)}>
+                    {captionChoices.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {trackName(project, t)}
+                        {t.language ? ` (${languageName(t.language)})` : ''}
+                        {t.hidden ? ', hidden in the preview' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="pp-choice">
+                  <input type="checkbox" checked={burnCaptions} data-testid="export-burn-captions" onChange={(e) => setBurnCaptions(e.target.checked)} />
+                  Burned into the picture
+                  <span className="pp-muted">(they show everywhere, and can't be turned off)</span>
+                </label>
+                <label className="pp-choice">
+                  <input type="checkbox" checked={captionFile} data-testid="export-caption-file" onChange={(e) => setCaptionFile(e.target.checked)} />
+                  As a separate file, {target ? fileName(captionFileFor(target.path)) : 'an .srt file'}
+                  <span className="pp-muted">(players and websites show it when captions are turned on)</span>
+                </label>
+              </div>
+              {captionFile && target?.captionsExist && (
+                <p className="pp-warning" data-testid="export-captions-exist">
+                  A caption file with this name is already there. You'll be asked before it's replaced.
+                </p>
+              )}
+            </fieldset>
+          )}
           <fieldset className="pp-section">
             <legend className="pp-strong">Save as</legend>
             <div className="pp-export-target">
@@ -260,7 +307,15 @@ export function ExportDialog({
       )}
       {phase.step === 'done' && (
         <>
-          <p data-testid="export-done">Exported {fileName(phase.outcome.path)}.</p>
+          <p data-testid="export-done">
+            Exported {fileName(phase.outcome.path)}
+            {phase.outcome.captions?.ok ? ` and its captions, ${fileName(phase.outcome.captions.path)}` : ''}.
+          </p>
+          {phase.outcome.captions && !phase.outcome.captions.ok && (
+            <p className="pp-warning" role="alert" data-testid="export-captions-failed">
+              {phase.outcome.captions.message}
+            </p>
+          )}
           <p className="pp-muted">
             {(phase.outcome.bytes / 1024 / 1024).toFixed(1)} MB, {phase.outcome.frames.toLocaleString()} frames, made in {durationText(phase.outcome.ms)} on the{' '}
             {phase.outcome.hardware ? 'graphics card' : 'processor'}.

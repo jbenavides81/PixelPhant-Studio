@@ -117,6 +117,7 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
       ['Escape, in a caption’s text', 'Back to the caption on the timeline'],
       ['F2, with a caption selected', 'Type its text'],
       ['Ctrl+Shift+I', 'Import captions: an SRT or WebVTT file, onto a new caption track'],
+      ['Ctrl+Shift+E', 'Export captions: one caption track as an SRT or WebVTT file, without making a video'],
     ],
   },
   {

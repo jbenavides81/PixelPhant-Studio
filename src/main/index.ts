@@ -1,11 +1,13 @@
 import { isTrial } from './paths';
 import { dataDir } from './paths';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { AppInfo, ExportSuggestion, GpuInfo, SaveProjectRequest, SettingsChange } from '../shared/api';
-import { exportFileName, withExtension } from '../shared/exportPlan';
+import type { AppInfo, ExportSuggestion, GpuInfo, SaveCaptionsResult, SaveProjectRequest, SettingsChange } from '../shared/api';
+import { MAX_CAPTION_BYTES } from '../shared/captionFiles';
+import { captionFileFor, exportFileName, withCaptionExtension, withExtension } from '../shared/exportPlan';
+import { writeSafely } from './fileWrite';
 import { applyChange } from '../shared/settings';
 import { presetFor } from '../shared/themes';
 import { Cache } from './cache';
@@ -82,13 +84,42 @@ function askReplace(target: string): Promise<boolean> {
 /** The kind of file an export is: MP4, or WebM (stop 2h). */
 const extensionArg = (ext: unknown): 'mp4' | 'webm' => (ext === 'webm' ? 'webm' : 'mp4');
 
-function suggestExport(projectPath: unknown, name: unknown, ext?: unknown): ExportSuggestion {
+function exportFolder(projectPath: unknown): string {
   const setting = store.get().exportFolder;
-  const folder =
-    setting && existsSync(setting) ? setting : typeof projectPath === 'string' && path.isAbsolute(projectPath) && existsSync(path.dirname(projectPath)) ? path.dirname(projectPath) : app.getPath('videos');
-  const target = path.join(folder, exportFileName(typeof name === 'string' ? name : 'Untitled project', extensionArg(ext)));
+  return setting && existsSync(setting) ? setting : typeof projectPath === 'string' && path.isAbsolute(projectPath) && existsSync(path.dirname(projectPath)) ? path.dirname(projectPath) : app.getPath('videos');
+}
+
+/** Where an export goes, and whether it (and the caption file that would go next to it) is there already. */
+const suggestion = (target: string): ExportSuggestion => ({ path: target, exists: existsSync(target), captionsExist: existsSync(captionFileFor(target)) });
+
+function suggestExport(projectPath: unknown, name: unknown, ext?: unknown): ExportSuggestion {
+  const target = path.join(exportFolder(projectPath), exportFileName(typeof name === 'string' ? name : 'Untitled project', extensionArg(ext)));
   exportFiles.approve(target, false);
-  return { path: target, exists: existsSync(target) };
+  return suggestion(target);
+}
+
+/** File > Export captions (stop 3e): Windows' Save dialog, then the file written safely (a temporary file, then renamed). */
+async function saveCaptions(win: BrowserWindow, projectPath: unknown, base: unknown, ext: unknown, text: unknown): Promise<SaveCaptionsResult> {
+  if ((ext !== 'srt' && ext !== 'vtt') || typeof text !== 'string' || text.length > MAX_CAPTION_BYTES) return { ok: false, reason: 'failed', message: "The captions couldn't be exported." };
+  const result = await dialog.showSaveDialog(win, {
+    title: 'Export captions',
+    defaultPath: path.join(exportFolder(projectPath), exportFileName(typeof base === 'string' ? base : 'Untitled project', ext)),
+    filters: [ext === 'srt' ? { name: 'SRT captions', extensions: ['srt'] } : { name: 'WebVTT captions', extensions: ['vtt'] }],
+  });
+  if (result.canceled || !result.filePath) return { ok: false, reason: 'cancelled' };
+  const target = withCaptionExtension(result.filePath, ext);
+  if (existsSync(target)) {
+    if (statSync(target).isDirectory()) return { ok: false, reason: 'failed', message: 'There is a folder with that name. Choose another name.' };
+    // Windows' Save dialog asked about the name chosen; a name that gained ".srt" here wasn't asked about.
+    if (target !== result.filePath && !(await askReplace(target))) return { ok: false, reason: 'cancelled' };
+  }
+  try {
+    writeSafely(target, Buffer.from(text, 'utf8'));
+  } catch {
+    return { ok: false, reason: 'failed', message: `The captions couldn't be saved in ${path.dirname(target)}. Check you can save files there, and that the file isn't open in another program.` };
+  }
+  exportFiles.markFinished(target);
+  return { ok: true, path: target };
 }
 
 async function chooseExport(win: BrowserWindow, current: unknown, ext?: unknown): Promise<ExportSuggestion | null> {
@@ -104,7 +135,7 @@ async function chooseExport(win: BrowserWindow, current: unknown, ext?: unknown)
   // FOS_OVERWRITEPROMPT call it "a default value for the Save dialog" (the manual test checks it
   // too). A name that gained ".mp4" here wasn't asked about, so the app asks before replacing it.
   exportFiles.approve(target, target === result.filePath);
-  return { path: target, exists: existsSync(target) };
+  return suggestion(target);
 }
 
 function createWindow(): BrowserWindow {
@@ -233,9 +264,10 @@ function registerHandlers(): void {
     if (typeof current !== 'string' || !path.isAbsolute(current) || !exportFiles.isApproved(current)) return null;
     const target = withExtension(current, extensionArg(ext));
     exportFiles.approve(target, false);
-    return { path: target, exists: existsSync(target) };
+    return suggestion(target);
   });
-  ipcMain.handle('export:begin', (_e, target: unknown, mediaPaths: unknown) => exportFiles.begin(target, mediaPaths));
+  ipcMain.handle('export:begin', (_e, target: unknown, mediaPaths: unknown, captions: unknown) => exportFiles.begin(target, mediaPaths, captions));
+  ipcMain.handle('captions:save', (_e, projectPath: unknown, base: unknown, ext: unknown, text: unknown) => saveCaptions(win(), projectPath, base, ext, text));
   ipcMain.handle('export:write', (_e, job: unknown, position: unknown, bytes: unknown) => exportFiles.write(job, position, bytes));
   ipcMain.handle('export:finish', (_e, job: unknown) => exportFiles.finish(job));
   ipcMain.handle('export:cancel', (_e, job: unknown) => exportFiles.cancel(job));

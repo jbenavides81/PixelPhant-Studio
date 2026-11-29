@@ -21,10 +21,15 @@ export interface AppInfo {
 export interface ExportSuggestion {
   path: string;
   exists: boolean;
+  /** Whether the caption file that would go next to it (`<name>.srt`, stop 3e) is there already. */
+  captionsExist: boolean;
 }
 
 export type ExportBeginResult = { ok: true; job: number } | { ok: false; reason: 'cancelled' } | { ok: false; reason: 'failed'; message: string };
-export type ExportFinishResult = { ok: true; path: string; bytes: number } | { ok: false; message: string };
+/** `captions`: the caption file written next to the video (stop 3e), or why it couldn't be. */
+export type ExportFinishResult = { ok: true; path: string; bytes: number; captions?: { ok: true; path: string } | { ok: false; message: string } } | { ok: false; message: string };
+/** File > Export captions (stop 3e). */
+export type SaveCaptionsResult = { ok: true; path: string } | { ok: false; reason: 'cancelled' } | { ok: false; reason: 'failed'; message: string };
 
 /** What Electron reports about the graphics card (About, and the AMD checks). */
 export interface GpuInfo {
@@ -78,6 +83,7 @@ export type MenuCommand =
   | 'import-media'
   | 'import-captions'
   | 'export'
+  | 'export-captions'
   | 'show-settings'
   | 'show-about'
   | 'undo'
@@ -136,8 +142,11 @@ export interface PixelPhantApi {
   retargetExport(current: string, ext: 'mp4' | 'webm'): Promise<ExportSuggestion | null>;
   /** Change…: Windows' Save dialog. Null: cancelled. */
   chooseExport(current: string, ext?: 'mp4' | 'webm'): Promise<ExportSuggestion | null>;
-  /** Starts writing `<target>.partial`, asking first if `target` exists. Never a file the project uses. */
-  beginExport(target: string, mediaPaths: string[]): Promise<ExportBeginResult>;
+  /**
+   * Starts writing `<target>.partial`, asking first if `target` exists. Never a file the project uses.
+   * `captions` (stop 3e): an SRT file's text, written as `<name>.srt.partial` next to it (asking first if that's there).
+   */
+  beginExport(target: string, mediaPaths: string[], captions?: string): Promise<ExportBeginResult>;
   writeExport(job: number, position: number, bytes: Uint8Array): Promise<void>;
   /** Renames the partial file to the target. */
   finishExport(job: number): Promise<ExportFinishResult>;
@@ -145,6 +154,11 @@ export interface PixelPhantApi {
   cancelExport(job: number): Promise<void>;
   /** Shows a finished export in File Explorer. */
   showExport(path: string): Promise<void>;
+  /**
+   * File > Export captions (stop 3e): Windows' Save dialog, starting at `<base>.srt` (or .vtt) in the
+   * export folder, then the caption file's text written there safely.
+   */
+  saveCaptions(projectPath: string | null, base: string, ext: 'srt' | 'vtt', text: string): Promise<SaveCaptionsResult>;
 
   // ---- the cache: thumbnails and waveforms ----
   cacheGet(key: string): Promise<Uint8Array | null>;

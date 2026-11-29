@@ -948,3 +948,69 @@ test('screenshots of caption tracks in every theme', async ({}, info) => {
   await answerDialogs(app, { messageResponse: 0 });
   await app.close();
 });
+
+// Exporting captions (stop 3e): the Export dialog's Captions part, with two caption tracks, and
+// File > Export captions, in every theme (test-results/screens/caption-export-sheet.png).
+test('screenshots of exporting captions in every theme', async ({}, info) => {
+  test.setTimeout(300_000);
+  mkdirSync(SCREENS, { recursive: true });
+  const dir = tempDir();
+  const en = path.join(dir, 'Film.en.srt');
+  writeFileSync(en, '1\n00:00:00,500 --> 00:00:02,500\nPixelPhantΩ Studio <i>captions</i>\n');
+  const fr = path.join(dir, 'Film.fr.srt');
+  writeFileSync(fr, '1\n00:00:00,500 --> 00:00:02,500\nSous-titres\n');
+  const { app, win } = await launch(info.project.name);
+  await win.setViewportSize({ width: 1280, height: 800 });
+  await newProject(win);
+  await importFiles(app, win, [path.join(FIXTURES, 'a-1080p30.mp4')]);
+  await expect(win.getByTestId('media-list').locator('[data-state="ready"]')).toHaveCount(1, { timeout: 30_000 });
+  await win.getByTestId('media-list').locator('.pp-media-main').first().dragTo(win.getByTestId('timeline'), { targetPosition: { x: 1, y: 60 } });
+  for (const f of [en, fr]) {
+    await answerDialogs(app, { open: [f], messageResponse: 0 });
+    await menu(app, 'import-captions');
+    await win.getByTestId('caption-import').click();
+  }
+  await answerDialogs(app, { saveAs: path.join(dir, 'Summer trip Ω.pphant'), messageResponse: 0 });
+  await menu(app, 'save-project');
+  await expect(win.getByTestId('save-state')).toHaveText('All changes saved');
+  const shots: Buffer[] = [];
+  const themes = THEME_CHOICES.map((t) => t.id).filter((t) => t !== 'system');
+  for (const theme of themes) {
+    await setTheme(win, theme);
+    await goTo(win, 'Project');
+    await menu(app, 'export');
+    const dialog = win.getByTestId('export-dialog');
+    await expect(dialog.getByRole('button', { name: 'Export', exact: true })).toBeEnabled({ timeout: 10_000 });
+    await dialog.getByTestId('export-burn-captions').check();
+    await dialog.getByTestId('export-captions').scrollIntoViewIfNeeded();
+    shots.push(await win.screenshot());
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await menu(app, 'export-captions');
+    await expect(win.getByTestId('caption-export-dialog')).toBeVisible();
+    shots.push(await win.screenshot());
+    await win.getByTestId('caption-export-dialog').getByRole('button', { name: 'Cancel' }).click();
+    for (const [i, name] of ['export-captions', 'caption-export'].entries()) writeFileSync(path.join(SCREENS, `${theme}-${name}.png`), shots[shots.length - 2 + i]);
+  }
+  const sheet = await win.evaluate(
+    async ({ images, columns }) => {
+      const W = 480;
+      const H = 300;
+      const c = document.createElement('canvas');
+      c.width = W * columns;
+      c.height = H * Math.ceil(images.length / columns);
+      const g = c.getContext('2d')!;
+      for (const [i, src] of images.entries()) {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        g.drawImage(img, (i % columns) * W, Math.floor(i / columns) * H, W, H);
+      }
+      return c.toDataURL('image/png');
+    },
+    { images: shots.map((x) => `data:image/png;base64,${x.toString('base64')}`), columns: 4 },
+  );
+  writeFileSync(path.join(SCREENS, 'caption-export-sheet.png'), Buffer.from(sheet.split(',')[1], 'base64'));
+  expect(shots.length).toBe(themes.length * 2);
+  await answerDialogs(app, { messageResponse: 0 });
+  await app.close();
+});

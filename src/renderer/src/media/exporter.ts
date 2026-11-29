@@ -17,7 +17,8 @@ import { MAX_IMAGE_BYTES } from '../../../shared/media';
 import type { Project } from '../../../shared/project';
 import { clipEnd, fps as projectFps, laneClips, speedOf, mediaOf, sourceSeconds, type Clip, type Track } from '../../../shared/timeline';
 import { tracksOf } from '../../../shared/tracks';
-import { drawLayers, trackLayer, type Layer, type TrackPicture } from './draw';
+import { burnedCaptionLayers, drawLayers, trackLayer, type Layer, type TrackPicture } from './draw';
+import { captionFontsReady } from './captions';
 import { hasTitles, titleFontsReady } from './titles';
 import { clipSound, type PlacedSound } from './clipSound';
 import { MixGraph } from './mixGraph';
@@ -47,7 +48,7 @@ export interface ExportProgress {
 }
 
 export type ExportOutcome =
-  | { ok: true; path: string; bytes: number; ms: number; frames: number; hardware: boolean }
+  | { ok: true; path: string; bytes: number; ms: number; frames: number; hardware: boolean; captions?: { ok: true; path: string } | { ok: false; message: string } }
   | { ok: false; cancelled: true }
   | { ok: false; cancelled: false; message: string };
 
@@ -304,6 +305,8 @@ export interface ExportRequest {
   /** From beginExport: the partial file being written. */
   job: number;
   encoder: 'hardware' | 'software';
+  /** The caption track burned into the picture (stop 3e), drawn over everything as in the preview; none when null. */
+  burnCaptions?: string | null;
   signal: AbortSignal;
   onProgress: (p: ExportProgress) => void;
 }
@@ -324,6 +327,8 @@ export async function runExport(r: ExportRequest): Promise<ExportOutcome> {
   try {
     // Titles need their fonts (loaded once, from the app's own files).
     if (hasTitles(project.tracks.flatMap((t) => t.clips))) await titleFontsReady();
+    // Burned-in captions (stop 3e) need theirs, slanted faces too.
+    if (r.burnCaptions) await captionFontsReady();
     // LUTs (stop 3b): every one used is read before the first frame, so none is left out.
     const lutProblem = await luts.whenRead(project, lutsUsed(project, { shownOnly: true }));
     if (lutProblem) throw new Error(lutProblem);
@@ -367,6 +372,8 @@ export async function runExport(r: ExportRequest): Promise<ExportOutcome> {
         const layer = trackLayer(lanes[0].track, k, here);
         if (layer) layers.push(layer);
       }
+      // Burned-in captions go over everything, as in the preview (stop 3e).
+      if (r.burnCaptions) layers.push(...burnedCaptionLayers(project, r.burnCaptions, k));
       drawLayers(g, s.width, s.height, layers, project.settings.width, project.settings.height);
       const t = frameTime(n, s.frameRate);
       await video.add(t, frameTime(n + 1, s.frameRate) - t);
@@ -381,7 +388,7 @@ export async function runExport(r: ExportRequest): Promise<ExportOutcome> {
     await output.finalize();
     const done = await api.finishExport(job);
     if (!done.ok) return { ok: false, cancelled: false, message: done.message };
-    return { ok: true, path: done.path, bytes: done.bytes, ms: performance.now() - started, frames: total, hardware: r.encoder === 'hardware' };
+    return { ok: true, path: done.path, bytes: done.bytes, ms: performance.now() - started, frames: total, hardware: r.encoder === 'hardware', captions: done.captions };
   } catch (error) {
     await output?.cancel().catch(() => {});
     await api.cancelExport(job);

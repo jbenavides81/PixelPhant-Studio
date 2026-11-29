@@ -73,6 +73,7 @@ export function App() {
   const [importRequests, setImportRequests] = useState(0);
   const [captionRequests, setCaptionRequests] = useState(0);
   const [exportRequests, setExportRequests] = useState(0);
+  const [captionExportRequests, setCaptionExportRequests] = useState(0);
   const [cacheGeneration, setCacheGeneration] = useState(0);
   const [showShortcuts, setShowShortcuts] = useState(false);
   /** Recovery copies left by a crash or forced close. */
@@ -370,6 +371,15 @@ export function App() {
     setExportRequests((n) => n + 1);
   }, []);
 
+  const exportCaptions = useCallback(() => {
+    if (!projectRef.current) {
+      setMessage({ text: 'Create or open a project first, then export its captions.' });
+      return;
+    }
+    setScreen('project');
+    setCaptionExportRequests((n) => n + 1);
+  }, []);
+
   useEffect(
     () =>
       api.onMenu((command: MenuCommand) => {
@@ -381,13 +391,14 @@ export function App() {
         else if (command === 'import-media') importMedia();
         else if (command === 'import-captions') importCaptions();
         else if (command === 'export') exportVideo();
+        else if (command === 'export-captions') exportCaptions();
         else if (command === 'show-settings') setScreen('settings');
         else if (command === 'show-about') setScreen('about');
         else if (command === 'undo') undo();
         else if (command === 'redo') redo();
         else if (command === 'show-shortcuts') setShowShortcuts(true);
       }),
-    [startNew, open, save, close, importMedia, importCaptions, exportVideo, undo, redo],
+    [startNew, open, save, close, importMedia, importCaptions, exportVideo, exportCaptions, undo, redo],
   );
 
   // Drops the editor doesn't take itself: a project file opens; media needs a project first.
@@ -497,6 +508,7 @@ export function App() {
             importRequests={importRequests}
             captionRequests={captionRequests}
             exportRequests={exportRequests}
+            captionExportRequests={captionExportRequests}
             exportSoftware={info.exportSoftware}
             cacheGeneration={cacheGeneration}
             update={update}
