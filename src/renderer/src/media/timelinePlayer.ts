@@ -5,7 +5,9 @@ import { layerAlpha } from '../../../shared/layers';
 import type { Project } from '../../../shared/project';
 import { speedOf, clipEnd, clipOn, clipsOn, fps as projectFps, laneClips, layersAt, mediaOf, sourceSeconds, timelineEnd, type Clip, type Track } from '../../../shared/timeline';
 import { tracksOf } from '../../../shared/tracks';
-import { drawLayers, trackLayer, type Layer, type TrackPicture } from './draw';
+import { captionLayers, drawLayers, trackLayer, type Layer, type TrackPicture } from './draw';
+import { captionFontsReady, hasCaptions } from './captions';
+import { captionsAt } from '../../../shared/captions';
 import { setColourBypass } from './colour';
 import { hasTitles, titleFontsReady } from './titles';
 import { clipSound } from './clipSound';
@@ -424,7 +426,9 @@ export class TimelinePlayer {
       const layer = trackLayer(t, frame, pics);
       if (layer) layers.push(layer);
     });
-    drawLayers(this.g, width, height, layers, project.settings.width, project.settings.height);
+    // Captions go over everything (stop 3d). The scopes leave them out: they're for judging the picture's colour.
+    const withCaptions = [...layers, ...captionLayers(project, frame)];
+    drawLayers(this.g, width, height, withCaptions, project.settings.width, project.settings.height);
     this.copyForScopes(layers, project);
     if (this.compare !== null && this.compare > 0) {
       // The "before" half: the same layers drawn again over the left part, without colour.
@@ -435,7 +439,7 @@ export class TimelinePlayer {
       g.clip();
       setColourBypass(true);
       try {
-        drawLayers(g, width, height, layers, project.settings.width, project.settings.height);
+        drawLayers(g, width, height, withCaptions, project.settings.width, project.settings.height);
       } finally {
         setColourBypass(false);
         g.restore();
@@ -497,7 +501,7 @@ export class TimelinePlayer {
 
   private async showFrame(frame: number, gen: number, project: Project, preview = false) {
     // Titles need their fonts (loaded once, from the app's own files).
-    if (hasTitles(project.tracks.flatMap((t) => t.clips))) await titleFontsReady();
+    await this.fontsFor(project);
     const tracks = this.shownTracks(project);
     const entries = await Promise.all(tracks.map((t) => this.entriesAt(project, t, frame)));
     const close = () => entries.flat().forEach((e) => e.sample?.close());
@@ -777,8 +781,14 @@ export class TimelinePlayer {
     };
   }
 
-  private async playForward(gen: number, project: Project, from: number, clock: () => number, begin: (go: boolean) => void) {
+  /** Titles and captions need their fonts (loaded once, from the app's own files). */
+  private async fontsFor(project: Project) {
     if (hasTitles(project.tracks.flatMap((t) => t.clips))) await titleFontsReady();
+    if (hasCaptions(project.tracks)) await captionFontsReady();
+  }
+
+  private async playForward(gen: number, project: Project, from: number, clock: () => number, begin: (go: boolean) => void) {
+    await this.fontsFor(project);
     const f = this.state.fps;
     const end = this.state.end;
     const live = () => gen === this.generation && !this.disposed;
@@ -839,6 +849,8 @@ export class TimelinePlayer {
     let lastFrame = -1;
     let drawnHeads: (Entry | null)[] = [];
     let drawnFades: number[] = [];
+    // The captions showing (stop 3d): a new one is drawn as soon as its time comes.
+    let drawnCaptions = '';
     const tick = () => {
       if (!live()) return cleanup();
       const now = Math.floor(clock() * f + 1e-6);
@@ -859,7 +871,10 @@ export class TimelinePlayer {
         fades.push(head && head.frame <= now ? this.lookAt(l.track, now) : 1);
       }
       // Drawn again when any layer has a new picture, or a fade has changed.
-      const changed = heads.some((h, i) => h !== drawnHeads[i] || fades[i] !== drawnFades[i]) || heads.length !== drawnHeads.length;
+      const captions = captionsAt(project, now)
+        .map((c) => c.clip.id)
+        .join(' ');
+      const changed = heads.some((h, i) => h !== drawnHeads[i] || fades[i] !== drawnFades[i]) || heads.length !== drawnHeads.length || captions !== drawnCaptions;
       const ready = heads.some((h) => h) || lanes.length === 0;
       if (changed && ready) {
         // A lane that hasn't its first picture yet keeps what it showed before.
@@ -879,6 +894,7 @@ export class TimelinePlayer {
         });
         drawnHeads = show;
         drawnFades = fades;
+        drawnCaptions = captions;
       }
       if (now !== lastFrame) {
         lastFrame = now;

@@ -9,17 +9,22 @@ import { z } from 'zod';
 // with a title (its text and look) instead of a media file; version 8 speed: a clip's speed and
 // whether its sound keeps its pitch; version 9 colour: a picture clip's or a video track's
 // exposure, contrast, saturation, temperature, tint and wheels (docs/Plan_Phase3.md); version 10
-// LUTs: `.cube` files in the media list, and a LUT in colour settings. It's JSON: a list of edits that points at
-// media files on disk. The app never changes those media files. Older projects open unchanged,
-// with everything new at its default, and are saved as version 10.
+// LUTs: `.cube` files in the media list, and a LUT in colour settings; version 11 captions: caption
+// tracks, each with a name, a language and a style, holding caption clips (their text). It's JSON:
+// a list of edits that points at media files on disk. The app never changes those media files.
+// Older projects open unchanged, with everything new at its default, and are saved as version 11.
 //
 // Times on the timeline (`in`, `out`, `at`) are whole frames at the project's frame rate, never
 // seconds, so they can't drift. Frame rates are fractions: 29.97 is 30000/1001.
 
 export const PROJECT_FORMAT = 'pixelphant-project';
-export const PROJECT_VERSION = 10;
+export const PROJECT_VERSION = 11;
 /** The most tracks of each kind (pictures, sound). */
 export const MAX_TRACKS = 10;
+/** The most caption tracks (stop 3d): one for each language. */
+export const MAX_CAPTION_TRACKS = 4;
+/** The longest a caption's text can be. */
+export const MAX_CAPTION_TEXT = 1000;
 export const PROJECT_EXTENSION = 'pphant';
 /** A project file bigger than this isn't a project (thousands of clips are a few MB). */
 export const MAX_PROJECT_BYTES = 50 * 1024 * 1024;
@@ -105,6 +110,24 @@ const titleSchema = z
   })
   .strict();
 
+/**
+ * A caption track's style (stop 3d, docs/Plan_Phase3.md section 3.3): one look for all its
+ * captions. Size is the letters' height in project pixels. Missing means the usual style
+ * (captions.ts DEFAULT_CAPTION_STYLE).
+ */
+const captionStyleSchema = z
+  .object({
+    font: z.enum(['inter', 'inter-display']),
+    weight: z.number().int().min(100).max(900).multipleOf(100),
+    size: z.number().int().min(8).max(1000),
+    colour,
+    outline: z.object({ colour, width: z.number().int().min(1).max(100) }).strict().optional(),
+    box: z.object({ colour, opacity: percent }).strict().optional(),
+    /** At the bottom of the frame (the usual place), or the top. */
+    place: z.enum(['bottom', 'top']),
+  })
+  .strict();
+
 const wheel = z
   .object({ level: z.number().int().min(-100).max(100).optional(), hue: z.number().int().min(0).max(359).optional(), amount: percent.optional() })
   .strict();
@@ -131,10 +154,12 @@ const fade = z
 const clipSchema = z
   .object({
     id,
-    /** The media file it shows; a title has none. */
+    /** The media file it shows; a title or a caption has none. */
     media: id.optional(),
     /** A title clip: its text and look, instead of a media file (stop 2e). */
     title: titleSchema.optional(),
+    /** A caption clip, on a caption track (stop 3d): its text, over one or two lines, with <b> and <i> marks. */
+    caption: z.string().max(MAX_CAPTION_TEXT).optional(),
     in: frame,
     out: frame,
     at: frame,
@@ -182,20 +207,21 @@ const clipSchema = z
       .optional(),
   })
   .strict()
-  .refine((c) => !!c.media !== !!c.title, { message: 'a clip has a media file or a title, not both or neither' })
+  .refine((c) => Number(!!c.media) + Number(!!c.title) + Number(c.caption !== undefined) === 1, { message: 'a clip has a media file, a title or a caption: just one of them' })
   .refine((c) => c.out > c.in, { message: 'a clip must end after it starts' })
   .refine((c) => (c.fadeIn?.frames ?? 0) + (c.fadeOut?.frames ?? 0) <= c.out - c.in, { message: "a clip's fades are longer than the clip" });
 
 const trackSchema = z
   .object({
     id,
-    kind: z.enum(['video', 'audio']),
+    /** Pictures, sound, or captions (stop 3d). */
+    kind: z.enum(['video', 'audio', 'caption']),
     clips: z.array(clipSchema),
-    /** The name shown in its header. Missing means "Video 2", "Sound 1" and so on, by its place. */
+    /** The name shown in its header. Missing means "Video 2", "Sound 1", "Captions 1" and so on, by its place. */
     name: z.string().min(1).max(40).optional(),
     /** Its clips can't be selected or changed. Missing means unlocked. */
     lock: z.boolean().optional(),
-    /** Picture tracks: hidden from the preview and the export. Missing means shown. */
+    /** Picture and caption tracks: hidden from the preview and the export. Missing means shown. */
     hidden: z.boolean().optional(),
     /** Sound tracks: the mixer's fader, mute and solo. Missing means 0 dB, on, not solo. */
     level: level.optional(),
@@ -209,6 +235,13 @@ const trackSchema = z
     blend: z.enum(['add', 'multiply', 'screen']).optional(),
     /** Picture tracks: colour settings laid on after each clip's own (stop 3a). Missing means none. */
     colour: colourSchema.optional(),
+    /** Caption tracks: the language, as a short code such as "en" or "pt-BR". Missing means not said. */
+    language: z
+      .string()
+      .regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$/)
+      .optional(),
+    /** Caption tracks: how its captions look. Missing means the usual style. */
+    captionStyle: captionStyleSchema.optional(),
   })
   .strict();
 
@@ -216,7 +249,7 @@ export const projectSchema = z
   .object({
     format: z.literal(PROJECT_FORMAT),
     // Older versions are read as the current one: they just have nothing new set.
-    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(PROJECT_VERSION)]).transform((): typeof PROJECT_VERSION => PROJECT_VERSION),
+    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(PROJECT_VERSION)]).transform((): typeof PROJECT_VERSION => PROJECT_VERSION),
     settings: settingsSchema,
     media: z.array(mediaSchema),
     tracks: z.array(trackSchema),
@@ -317,6 +350,9 @@ export function parseProject(text: string): ParseResult {
   return { ok: true, project: parsed.data };
 }
 
+/** All a caption clip has (stop 3d): no fades, levels, picture settings, speed or links. */
+const CAPTION_KEYS = new Set(['id', 'caption', 'in', 'out', 'at']);
+
 /** What the schema alone can't check: ids are unique, and clips point at things that exist. */
 function crossCheck(p: Project): string[] {
   const problems: string[] = [];
@@ -325,9 +361,10 @@ function crossCheck(p: Project): string[] {
     if (mediaIds.has(m.id)) problems.push(`media ${m.id} is listed twice`);
     mediaIds.add(m.id);
   }
-  for (const kind of ['video', 'audio'] as const) {
+  for (const kind of ['video', 'audio', 'caption'] as const) {
     const n = p.tracks.filter((t) => t.kind === kind).length;
-    if (n > MAX_TRACKS) problems.push(`there are ${n} ${kind} tracks; the most is ${MAX_TRACKS}`);
+    const most = kind === 'caption' ? MAX_CAPTION_TRACKS : MAX_TRACKS;
+    if (n > most) problems.push(`there are ${n} ${kind} tracks; the most is ${most}`);
   }
   const trackIds = new Set<string>();
   const clipIds = new Map<string, string>();
@@ -335,13 +372,21 @@ function crossCheck(p: Project): string[] {
     if (trackIds.has(t.id)) problems.push(`track ${t.id} is listed twice`);
     trackIds.add(t.id);
     if (t.kind === 'audio' && t.colour) problems.push(`track ${t.id} is sound, but has colour settings`);
+    if (t.kind === 'caption') {
+      if (t.colour || t.opacity !== undefined || t.blend || t.level !== undefined || t.mute !== undefined || t.solo !== undefined || t.pan !== undefined) problems.push(`track ${t.id} is captions, but has picture or sound settings`);
+      // Captions never overlap: one at a time on a track.
+      const cs = [...t.clips].sort((a, b) => a.at - b.at);
+      for (let i = 1; i < cs.length; i++) if (cs[i].at < cs[i - 1].at + (cs[i - 1].out - cs[i - 1].in)) problems.push(`track ${t.id}: captions ${cs[i - 1].id} and ${cs[i].id} overlap`);
+    } else if (t.language !== undefined || t.captionStyle) problems.push(`track ${t.id} isn't captions, but has a language or caption style`);
     const overlap = overlapProblem(t.clips);
     if (overlap) problems.push(`track ${t.id}: ${overlap}`);
     for (const c of t.clips) {
       if (clipIds.has(c.id)) problems.push(`clip ${c.id} is listed twice`);
       clipIds.set(c.id, t.id);
       if (c.media !== undefined && !mediaIds.has(c.media)) problems.push(`clip ${c.id} uses media ${c.media}, which isn't in the project`);
-      if (c.title && t.kind !== 'video') problems.push(`clip ${c.id} is a title on a sound track`);
+      if (c.title && t.kind !== 'video') problems.push(`clip ${c.id} is a title on a ${t.kind === 'audio' ? 'sound' : 'caption'} track`);
+      if ((c.caption !== undefined) !== (t.kind === 'caption')) problems.push(c.caption !== undefined ? `clip ${c.id} is a caption on a ${t.kind === 'audio' ? 'sound' : 'video'} track` : `clip ${c.id} is on a caption track, but isn't a caption`);
+      if (c.caption !== undefined && Object.keys(c).some((k) => !CAPTION_KEYS.has(k))) problems.push(`clip ${c.id} is a caption, but has other settings`);
       if (c.title && (c.speed !== undefined || c.keepPitch !== undefined)) problems.push(`clip ${c.id} is a title, but has a speed`);
       if (c.title && (c.position || c.size !== undefined || c.crop || c.linkedTo)) problems.push(`clip ${c.id} is a title, but has a picture's position, size, crop or link`);
       if (t.kind === 'audio' && (c.position || c.size !== undefined || c.crop || c.opacity !== undefined || c.envelopes?.opacity || c.colour)) problems.push(`clip ${c.id} is sound, but has picture settings`);

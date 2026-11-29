@@ -71,6 +71,7 @@ export function App() {
   const [message, setMessage] = useState<Message | null>(null);
   const [choosingPreset, setChoosingPreset] = useState(false);
   const [importRequests, setImportRequests] = useState(0);
+  const [captionRequests, setCaptionRequests] = useState(0);
   const [exportRequests, setExportRequests] = useState(0);
   const [cacheGeneration, setCacheGeneration] = useState(0);
   const [showShortcuts, setShowShortcuts] = useState(false);
@@ -351,6 +352,15 @@ export function App() {
     setImportRequests((n) => n + 1);
   }, []);
 
+  const importCaptions = useCallback(() => {
+    if (!projectRef.current) {
+      setMessage({ text: 'Create or open a project first, then import captions into it.' });
+      return;
+    }
+    setScreen('project');
+    setCaptionRequests((n) => n + 1);
+  }, []);
+
   const exportVideo = useCallback(() => {
     if (!projectRef.current) {
       setMessage({ text: 'Create or open a project first, then export it.' });
@@ -369,6 +379,7 @@ export function App() {
         else if (command === 'save-project-as') void save(true);
         else if (command === 'close-project') void close();
         else if (command === 'import-media') importMedia();
+        else if (command === 'import-captions') importCaptions();
         else if (command === 'export') exportVideo();
         else if (command === 'show-settings') setScreen('settings');
         else if (command === 'show-about') setScreen('about');
@@ -376,7 +387,7 @@ export function App() {
         else if (command === 'redo') redo();
         else if (command === 'show-shortcuts') setShowShortcuts(true);
       }),
-    [startNew, open, save, close, importMedia, exportVideo, undo, redo],
+    [startNew, open, save, close, importMedia, importCaptions, exportVideo, undo, redo],
   );
 
   // Drops the editor doesn't take itself: a project file opens; media needs a project first.
@@ -484,6 +495,7 @@ export function App() {
             previewQuality={settings.previewQuality}
             onPreviewQuality={(q) => void changeSettings({ previewQuality: q })}
             importRequests={importRequests}
+            captionRequests={captionRequests}
             exportRequests={exportRequests}
             exportSoftware={info.exportSoftware}
             cacheGeneration={cacheGeneration}

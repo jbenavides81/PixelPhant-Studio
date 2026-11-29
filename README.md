@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 2.3.0:** a layered video editor, now with colour adjustments, LUTs and scopes. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, adjust each clip's colour or give it a LUT and judge it on scopes, and export an MP4 or a WebM. 4K footage gets small preview copies, so it edits smoothly. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
+**Version 2.4.0:** a layered video editor, now with colour adjustments, LUTs, scopes and caption tracks. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, adjust each clip's colour or give it a LUT and judge it on scopes, import or type captions, and export an MP4 or a WebM. 4K footage gets small preview copies, so it edits smoothly. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -142,6 +142,18 @@ The **Scopes** tab, next to Mixer, shows the timeline's picture at the playhead 
 - **Histogram:** how much of the picture is at each level, for red, green and blue.
 - They update as you change the colour, and up to 15 times a second while the preview plays, without slowing playback. With Before and after on, they show the finished picture.
 
+### Captions
+
+Caption tracks sit below the sound tracks: up to 4, one for each language.
+
+- **Import captions** (File > Import captions, Ctrl+Shift+I, or drag the file onto the timeline) reads **SRT** (`.srt`) and **WebVTT** (`.vtt`) files onto a new caption track, named after the file. You choose whether they start at the start of the timeline (their times as in the file) or at the playhead. Times are rounded to the nearest frame. The file is only ever read.
+- **Awkward files** are read too: UTF-8 and UTF-16 text, older files in Windows' Western European encoding (with a note saying so), missing blank lines, captions that overlap (each is cut short where the next starts), and emoji and Ω. Bold and slanted text (`<b>`, `<i>`) is kept; colours, fonts and positions are left out, with a note. A damaged file gets a plain message naming the line that's wrong.
+- **Type captions yourself:** **Ctrl+Shift+K** adds an empty caption at the playhead (two seconds long, or up to the next caption; nothing else moves), and its text box opens in the Clip tab. **Enter** ends it, **Tab** goes on to the next one (or adds one at the playhead), **Shift+Enter** starts a second line, and **Escape** goes back to the timeline. **F2** types into the selected caption.
+- **A caption is a clip:** move it, trim it, split it and delete it like any other, with the mouse or the keys. Captions on a track never overlap.
+- **Reading speed marks:** a caption on screen too briefly for its words (more than 20 letters a second), with a line over 42 letters, or with more than two lines, gets a small mark on the timeline, and the Clip tab says why. Nothing is changed for you.
+- **Each caption track has one style**, in the track's menu under **Caption style and language**: the font, weight, size and colour, a line around the letters, a box behind each line, and whether they sit at the bottom or the top, inside the safe area for text. It also says the track's language.
+- **In the preview,** captions are drawn over everything, in the track's style. Hide a caption track with its eye button. Exporting them, burned into the picture or as a file, comes in the next version.
+
 ### Picture and sound apart
 
 - A fade handle changes only the clip you grab. Hold **Alt** to change both the picture and its sound.
@@ -211,7 +223,7 @@ Other graphics cards, and PCs without one, work too.
 
 ## Installing
 
-1. Run `PixelPhant-Studio-Setup-2.3.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+1. Run `PixelPhant-Studio-Setup-2.4.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
 2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
 3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
 4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.
@@ -251,8 +263,8 @@ PixelPhantΩ Studio is an Electron app (React and TypeScript).
 
 - **Video** is decoded and encoded by WebCodecs, which is built into Electron and uses your graphics card where it can. [Mediabunny](https://github.com/Vanilagy/mediabunny) reads and writes the video files.
 - **No FFmpeg.** There's no separate FFmpeg program; the reasons and the measurements are in [docs/Phase0_Plan.md](docs/Phase0_Plan.md).
-- **Projects** are readable JSON, format version 10 (older projects still open; a project saved by a newer version says so plainly in an older one). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
-- **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, levels, pan and fades in `src/shared/mix.ts`, envelopes in `src/shared/envelopes.ts`, crossfades and transitions in `src/shared/transitions.ts`, titles in `src/shared/titles.ts` (drawn by `src/renderer/src/media/titles.ts`), speed in `src/shared/speed.ts` (the sound is stretched by `src/shared/stretch.ts`, keeping its pitch), and colour in `src/shared/colour.ts` (worked out on the graphics card by `src/renderer/src/media/colour.ts`), with `.cube` LUTs read by `src/shared/lut.ts` and the scopes worked out by `src/shared/scopes.ts` (in a worker, so they never hold up playback). Each is tested on its own, along with its undo.
+- **Projects** are readable JSON, format version 11 (older projects still open; a project saved by a newer version says so plainly in an older one). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
+- **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, levels, pan and fades in `src/shared/mix.ts`, envelopes in `src/shared/envelopes.ts`, crossfades and transitions in `src/shared/transitions.ts`, titles in `src/shared/titles.ts` (drawn by `src/renderer/src/media/titles.ts`), speed in `src/shared/speed.ts` (the sound is stretched by `src/shared/stretch.ts`, keeping its pitch), and colour in `src/shared/colour.ts` (worked out on the graphics card by `src/renderer/src/media/colour.ts`), with `.cube` LUTs read by `src/shared/lut.ts` the scopes worked out by `src/shared/scopes.ts` (in a worker, so they never hold up playback), and captions in `src/shared/captions.ts`, with SRT and WebVTT files read by `src/shared/captionFiles.ts` and drawn by `src/renderer/src/media/captions.ts`. Each is tested on its own, along with its undo.
 - **Sound** is mixed by Chromium's built-in sound engine (the Web Audio API): each clip's level and fades, then its track's fader and pan, then the master. Every sound track plays at once.
 - **Pictures** from every video track that isn't hidden are decoded at once and drawn from Video 1 up (`src/renderer/src/media/draw.ts`), by the same code in the preview and the export, each with its position, size, crop, opacity and blend mode (`src/shared/layers.ts`). Blend modes are the canvas's own, drawn on the graphics card.
 - **The export** uses the same mixing code, rendered offline, and draws each picture with the same code as the preview. WebCodecs encodes the video (H.264, HEVC, VP9 or AV1) and the sound (AAC or Opus), and Mediabunny writes the MP4 or WebM in pieces that the app saves to disk.

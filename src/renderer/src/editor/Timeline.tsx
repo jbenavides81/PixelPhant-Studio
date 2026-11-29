@@ -39,8 +39,9 @@ import {
   type Track,
   type TrackKind,
 } from '../../../shared/timeline';
-import { addTrack, isLocked, moveTrack, removeTrack, renameTrack, setTrackOptions, trackName, trackNumber, tracksOf, TRACK_NAME_MAX } from '../../../shared/tracks';
-import { MAX_TRACKS } from '../../../shared/project';
+import { addTrack, isLocked, kindWord, maxTracks, minTracks, moveTrack, removeTrack, renameTrack, setTrackOptions, trackName, trackNumber, tracksOf, TRACK_NAME_MAX } from '../../../shared/tracks';
+import { captionName, insertCaption, readingProblems } from '../../../shared/captions';
+import { isCaptionFile } from '../../../shared/captionFiles';
 import {
   addPoint,
   clearEnvelope,
@@ -102,8 +103,9 @@ import { canChangeSpeed, setSpeed, speedText, stretchSpeed } from '../../../shar
 import { carriesFiles, carriesMedia, carriesTitle, carriesTransition, dragging, droppedMedia, droppedPaths, droppedTitle, droppedTransition } from './drag';
 import type { MediaView } from './useProjectMedia';
 
-// The timeline (Conduit): up to 10 picture tracks and 10 sound tracks (docs/Plan_Phase2.md). The
-// top picture track is drawn over the ones below. Everything is done by dragging, and everything
+// The timeline (Conduit): up to 10 picture tracks and 10 sound tracks (docs/Plan_Phase2.md), and up
+// to 4 caption tracks below them (stop 3d, docs/Plan_Phase3.md section 3.1). The top picture track
+// is drawn over the ones below. Everything is done by dragging, and everything
 // has a keyboard way too (see Keyboard shortcuts).
 
 const SNAP_PX = 10;
@@ -250,6 +252,10 @@ export function Timeline({
   envelopeHintSeen = true,
   onEnvelopeHintSeen,
   onTitleAdded,
+  onCaptionAdded,
+  onEditCaption,
+  onDropCaptions,
+  onImportCaptions,
   selectRequest = null,
   grow = false,
 }: {
@@ -288,6 +294,14 @@ export function Timeline({
   onEnvelopeHintSeen?: () => void;
   /** A title was added (stop 2e): the Clip tab opens on it, ready to type. */
   onTitleAdded?: (clipId: string) => void;
+  /** A caption was added (stop 3d): the Clip tab opens on it, ready to type. */
+  onCaptionAdded?: (clipId: string) => void;
+  /** F2 on a caption, or Edit the text in its menu: the Clip tab's text box takes the keyboard. */
+  onEditCaption?: (clipId: string) => void;
+  /** `.srt` or `.vtt` files dropped on the timeline (stop 3d), at a frame. */
+  onDropCaptions?: (paths: string[], frame: number) => void;
+  /** Import captions, from a caption track's menu. */
+  onImportCaptions?: () => void;
   /** Clips to select, from outside the timeline (a title added from the Titles tab). */
   selectRequest?: { ids: string[]; n: number } | null;
 }) {
@@ -518,12 +532,10 @@ export function Timeline({
 
   // ---- tracks ----
 
-  const kindWord = (kind: TrackKind) => (kind === 'video' ? 'video' : 'sound');
-
   const addTrackOf = useCallback(
     (kind: TrackKind) => {
       const r = addTrack(project, kind);
-      if (!r) return onMessage(`There can be up to ${MAX_TRACKS} ${kindWord(kind)} tracks.`);
+      if (!r) return onMessage(`There can be up to ${maxTracks(kind)} ${kindWord(kind)} tracks.`);
       edit(() => r.project);
       onMessage(`Added ${trackName(r.project, r.project.tracks.find((t) => t.id === r.id)!)}.`);
     },
@@ -534,7 +546,7 @@ export function Timeline({
     (id: string) => {
       const t = project.tracks.find((x) => x.id === id);
       if (!t) return;
-      if (tracksOf(project, t.kind).length <= 1) return onMessage('There has to be at least one video track and one sound track.');
+      if (tracksOf(project, t.kind).length <= minTracks(t.kind)) return onMessage('There has to be at least one video track and one sound track.');
       const name = trackName(project, t);
       const n = t.clips.length;
       edit((p) => removeTrack(p, id));
@@ -772,6 +784,26 @@ export function Timeline({
     onMessage(`Added a ${TITLE_STYLES.find((t) => t.id === style)!.label} title. Type its text in the Clip tab.`);
   };
 
+  // ---- captions (stop 3d) ----
+
+  /** Ctrl+Shift+K: an empty caption at the playhead (on the selected caption's track, or caption track 1), selected and ready to type. */
+  const addCaption = (frame: number = playhead) => {
+    const p = projectRef.current;
+    const chosen = [...live].map((id) => findClip(p, id)).find((x) => x?.track.kind === 'caption');
+    const r = insertCaption(p, frame, chosen?.track.id);
+    if (!r.clipId) return onMessage(r.reason === 'locked' ? 'That caption track is locked, so a caption can’t go on it.' : 'There’s no room for a caption track: there are already 4.');
+    edit(() => r.project);
+    setSelected(new Set([r.clipId]));
+    onCaptionAdded?.(r.clipId);
+  };
+
+  /** The one caption selected, if that's all that's selected. */
+  const selectedCaption = (): string | null => {
+    const p = projectRef.current;
+    const ids = [...live];
+    return ids.length === 1 && findClip(p, ids[0])?.clip.caption !== undefined ? ids[0] : null;
+  };
+
   // ---- crossfades and transitions (stop 2d) ----
 
   const xfadeText = (x: Crossfade) => `${x.frames} frames (${lengthText(x.frames, f)})`;
@@ -894,6 +926,11 @@ export function Timeline({
       onActivate();
       addTitle('plain', playhead);
     }
+    else if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === 'KeyK') {
+      // An empty caption at the playhead (stop 3d).
+      onActivate();
+      addCaption();
+    } else if (k === 'F2' && plain && !e.shiftKey && selectedCaption()) onEditCaption?.(selectedCaption()!);
     else if (e.ctrlKey && e.altKey && !e.shiftKey && (e.code === 'KeyC' || e.code === 'KeyV')) {
       onActivate();
       if (e.code === 'KeyC') copyColour();
@@ -1180,7 +1217,7 @@ export function Timeline({
   const transitionTarget = (clientX: number, clientY: number): TransitionMark | null => {
     const y = clientY - content.current!.getBoundingClientRect().top;
     const row = rows.find((r) => y >= r.top && y < r.top + r.height);
-    if (!row || row.track.lock) return null;
+    if (!row || row.track.lock || row.track.kind === 'caption') return null;
     const frame = frameAt(clientX);
     const reach = (SNAP_PX * 2) / zoom;
     const x = crossfadesOn(row.track).find((c) => frame >= c.start - reach && frame <= c.start + c.frames + reach);
@@ -1295,6 +1332,16 @@ export function Timeline({
     }
   };
 
+  /** Whether the files dragged from Windows are all caption files (stop 3d). */
+  const draggingCaptions = (): boolean => !!dragging?.paths?.length && dragging.paths.every(isCaptionFile);
+
+  /** The row under the pointer, if it's a caption track's. */
+  const captionRowAt = (clientY: number) => {
+    const y = clientY - content.current!.getBoundingClientRect().top;
+    const row = rows.find((r) => y >= r.top && y < r.top + r.height);
+    return row?.track.kind === 'caption' ? row : undefined;
+  };
+
   const onDragOver = (e: React.DragEvent) => {
     if (carriesTitle(e)) return onTitleDrag(e);
     if (carriesTransition(e)) return onTransitionDrag(e);
@@ -1303,6 +1350,18 @@ export function Timeline({
     if (lutDrop) setLutDrop(null);
     e.preventDefault();
     e.stopPropagation();
+    if (draggingCaptions()) {
+      // Caption files go onto a new caption track, from the start or the playhead (a question asks which).
+      e.dataTransfer.dropEffect = 'copy';
+      setDrop(null);
+      return;
+    }
+    // Pictures and sound don't go on a caption track.
+    if (captionRowAt(e.clientY) && !draggedMedia()?.every((id) => project.media.find((m) => m.id === id)?.kind === 'lut')) {
+      e.dataTransfer.dropEffect = 'none';
+      setDrop(null);
+      return;
+    }
     const ids = draggedMedia();
     const track = dropTrack(e.clientY);
     if (ids && placementLocked(project, ids, track)) {
@@ -1342,6 +1401,7 @@ export function Timeline({
       const ids = all.filter((id) => !lutIds.includes(id));
       if (lutIds.length && !ids.length) return target ? applyLut(lutIds.at(-1)!, target) : noTarget();
       if (!ids.length) return;
+      if (captionRowAt(e.clientY)) return onMessage('Pictures and sound go on video and sound tracks, not caption tracks.');
       if (placementLocked(project, ids, track)) return onMessage(`Track ${track} is locked, so nothing can be added to it.`);
       const r = insertMedia(project, ids, at, track, e.ctrlKey);
       if (r.overlapped) onMessage('The clips overlap: a crossfade. Right-click it to choose the transition.');
@@ -1352,8 +1412,11 @@ export function Timeline({
     }
     const paths = droppedPaths(e);
     if (paths.some((p) => /\.pphant$/i.test(p))) onMessage("Projects can't be added to the timeline.");
+    const captionPaths = paths.filter(isCaptionFile);
+    if (captionPaths.length) onDropCaptions?.(captionPaths, Math.round(frameAt(e.clientX)));
+    if (captionRowAt(e.clientY) && paths.some((p) => !isCaptionFile(p) && kindOf(p) !== 'lut')) return onMessage('Pictures and sound go on video and sound tracks, not caption tracks.');
     const lutPaths = paths.filter((p) => kindOf(p) === 'lut');
-    const media = paths.filter((p) => !/\.pphant$/i.test(p) && kindOf(p) !== 'lut');
+    const media = paths.filter((p) => !/\.pphant$/i.test(p) && kindOf(p) !== 'lut' && !isCaptionFile(p));
     if (lutPaths.length && !media.length) return target ? onDropLuts(lutPaths, target) : noTarget();
     if (media.length) onDropPaths(media, at, track);
   };
@@ -1450,7 +1513,7 @@ export function Timeline({
               type="button"
               className="pp-button pp-small"
               data-testid="add-track"
-              title="Add a video track or a sound track"
+              title="Add a video, sound or caption track"
               aria-haspopup="menu"
               onClick={(e) => {
                 const r = e.currentTarget.getBoundingClientRect();
@@ -1625,13 +1688,13 @@ export function Timeline({
                         return (
                           <div key={c.id}>
                             <div className="pp-clip pp-clip-floating" data-kind={t.kind} style={{ left: was.at * zoom + px, width: Math.max(2, (c.out - c.in) * zoom) }}>
-                              <span className="pp-clip-name">{fileName(project.media.find((m) => m.id === c.media)?.path ?? '')}</span>
+                              <span className="pp-clip-name">{c.caption !== undefined ? captionName(c.caption) : fileName(project.media.find((m) => m.id === c.media)?.path ?? '')}</span>
                             </div>
                             <div className="pp-clip-ghost" data-testid="landing-outline" style={{ left: c.at * zoom, width: Math.max(2, (c.out - c.in) * zoom) }} />
                           </div>
                         );
                       })}
-                  {drop && drop.track === number && drop.kinds.includes(t.kind) && (t.kind === 'video' || drop.length !== null || !drop.kinds.includes('video')) && (
+                  {drop && drop.track === number && drop.kinds.includes(t.kind) && t.kind !== 'caption' && (t.kind === 'video' || drop.length !== null || !drop.kinds.includes('video')) && (
                     <div
                       className={drop.length === null ? 'pp-drop-line' : 'pp-clip-ghost'}
                       data-testid="drop-outline"
@@ -1652,7 +1715,21 @@ export function Timeline({
             <div className="pp-playhead" data-testid="playhead" data-frame={playhead} style={{ left: playhead * zoom }}>
               <span className="pp-playhead-grip" />
             </div>
-            {menu && findClip(project, menu.id) && (
+            {menu && findClip(project, menu.id)?.clip.caption !== undefined && (
+              <CaptionMenuPopup
+                x={menu.x}
+                y={menu.y}
+                onClose={() => setMenu(null)}
+                onEdit={() => onEditCaption?.(menu.id)}
+                onAddAfter={() => {
+                  const c = findClip(project, menu.id)!.clip;
+                  addCaption(Math.max(playhead, clipEnd(c)));
+                }}
+                onSplit={split}
+                onDelete={() => remove(false)}
+              />
+            )}
+            {menu && findClip(project, menu.id) && findClip(project, menu.id)!.clip.caption === undefined && (
               <ClipMenuPopup
                 project={project}
                 clip={findClip(project, menu.id)!.clip}
@@ -1713,6 +1790,7 @@ export function Timeline({
                 onMove={moveTrackBy}
                 onRemove={removeTrackById}
                 onLayer={(id) => onTrackLayer?.(id)}
+                onImportCaptions={onImportCaptions}
               />
             )}
             {end === 0 && !drop && (
@@ -1749,6 +1827,8 @@ export function Timeline({
 const RULER_H = 34;
 const VIDEO_H = 64;
 const AUDIO_H = 52;
+/** A caption track's row: one line of text (stop 3d). */
+const CAPTION_H = 44;
 const MAX_TRACK_SCALE = 2;
 /** At its usual height, the timeline has room for two tracks of each kind; more scroll. */
 const USUAL_TRACKS_H = 2 * (VIDEO_H + AUDIO_H);
@@ -1774,16 +1854,16 @@ export const TIMELINE_SMALLEST_HEIGHT = RULER_H + VIDEO_H + AUDIO_H;
  * Track heights for a scroll area `height` pixels tall: their usual size, up to twice that, as
  * far as the tracks fill it.
  */
-function trackSizes(height: number, p: Project): { video: number; audio: number; scale: number } {
+function trackSizes(height: number, p: Project): { video: number; audio: number; caption: number; scale: number } {
   // The tracks grow only once there's more room than at the usual height (room for two of each
   // kind, or less on a small window), so taller than usual always means taller tracks.
-  const base = Math.max(usualTracksRoom(), tracksOf(p, 'video').length * VIDEO_H + tracksOf(p, 'audio').length * AUDIO_H);
+  const base = Math.max(usualTracksRoom(), tracksOf(p, 'video').length * VIDEO_H + tracksOf(p, 'audio').length * AUDIO_H + tracksOf(p, 'caption').length * CAPTION_H);
   const room = (height - RULER_H) / Math.max(1, base);
   const scale = Math.min(MAX_TRACK_SCALE, Math.max(1, Number.isFinite(room) ? room : 1));
-  return { video: Math.floor(VIDEO_H * scale), audio: Math.floor(AUDIO_H * scale), scale };
+  return { video: Math.floor(VIDEO_H * scale), audio: Math.floor(AUDIO_H * scale), caption: Math.floor(CAPTION_H * scale), scale };
 }
 
-/** A track's row on the timeline: picture tracks from the top layer down, then sound tracks 1, 2… */
+/** A track's row on the timeline: picture tracks from the top layer down, then sound tracks 1, 2…, then caption tracks 1, 2… */
 interface Row {
   track: Track;
   number: number;
@@ -1791,17 +1871,18 @@ interface Row {
   height: number;
 }
 
-function trackRows(p: Project, sizes: { video: number; audio: number }): Row[] {
+function trackRows(p: Project, sizes: { video: number; audio: number; caption: number }): Row[] {
   const rows: Row[] = [];
   let top = RULER_H;
   const add = (track: Track, number: number) => {
-    const height = track.kind === 'video' ? sizes.video : sizes.audio;
+    const height = sizes[track.kind];
     rows.push({ track, number, top, height });
     top += height;
   };
   const video = tracksOf(p, 'video');
   for (let i = video.length - 1; i >= 0; i--) add(video[i], i + 1);
   tracksOf(p, 'audio').forEach((t, i) => add(t, i + 1));
+  tracksOf(p, 'caption').forEach((t, i) => add(t, i + 1));
   return rows;
 }
 
@@ -1936,8 +2017,11 @@ function ClipBox({
   onShowEnvelope: (env: EnvelopeKind) => void;
 }) {
   const m = project.media.find((x) => x.id === clip.media);
-  // A title is named by its first line of text (stop 2e).
-  const name = clip.title ? titleName(clip.title) : m ? fileName(m.path) : 'Missing';
+  // A title is named by its first line of text (stop 2e), a caption by its text (stop 3d).
+  const caption = clip.caption !== undefined;
+  const name = clip.title ? titleName(clip.title) : caption ? captionName(clip.caption!) : m ? fileName(m.path) : 'Missing';
+  // A caption that may be hard to read gets a small mark, and a note saying why (stop 3d).
+  const reading = caption ? readingProblems(project, clip) : [];
   const f = projectFps(project);
   const offline = view && view.state !== 'ready' && view.state !== 'checking';
   const width = Math.max(2, (clip.out - clip.in) * zoom);
@@ -1970,6 +2054,8 @@ function ClipBox({
       tabIndex={0}
       data-kind={kind}
       data-title={clip.title ? clip.title.style : undefined}
+      data-caption={caption ? clip.caption : undefined}
+      data-reading={reading.length ? reading.length : undefined}
       data-testid="clip"
       data-id={clip.id}
       data-media={clip.media}
@@ -1993,7 +2079,7 @@ function ClipBox({
         .map(([k, pts]) => `${k}:${pts?.length ?? 0}`)
         .join(' ')}
       aria-pressed={selected}
-      aria-label={`${name}, ${clip.title ? 'title' : kind === 'video' ? 'picture' : 'sound'}, from ${timecode(clip.at / f, f)} to ${timecode(clipEnd(clip) / f, f)}${kind === 'audio' && gain !== 0 ? `, level ${dbText(gain)}` : ''}${fadeWords ? `, ${fadeWords}` : ''}${clip.linkedTo ? ', linked' : ''}${offline ? ', offline' : ''}`}
+      aria-label={`${name}, ${clip.title ? 'title' : caption ? 'caption' : kind === 'video' ? 'picture' : 'sound'}${reading.length ? ', may be hard to read' : ''}, from ${timecode(clip.at / f, f)} to ${timecode(clipEnd(clip) / f, f)}${kind === 'audio' && gain !== 0 ? `, level ${dbText(gain)}` : ''}${fadeWords ? `, ${fadeWords}` : ''}${clip.linkedTo ? ', linked' : ''}${offline ? ', offline' : ''}`}
       style={{ left: clip.at * zoom, width }}
       onPointerDown={onPointerDown}
       onKeyDown={(e) => {
@@ -2028,6 +2114,11 @@ function ClipBox({
         {name}
       </span>
       {clip.title && width > 40 && <Icon name="title" size={14} />}
+      {reading.length > 0 && width >= 20 && (
+        <span className="pp-clip-reading" data-testid="reading-mark" title={reading.join(' ')} role="img" aria-label={`May be hard to read: ${reading.join(' ')}`}>
+          <Icon name="warning" size={14} />
+        </span>
+      )}
       {clip.speed !== undefined && width > 50 && (
         <span className="pp-clip-speed" data-testid="clip-speed-mark">
           {speedText(clip)}
@@ -2082,7 +2173,7 @@ function ClipBox({
           onPointerDown={onGainDown}
         />
       )}
-      {width >= 24 && (
+      {width >= 24 && !caption && (
         <>
           <span
             className="pp-fade-handle"
@@ -2475,6 +2566,32 @@ function ClipMenuPopup({
   );
 }
 
+/** A caption's menu (stop 3d): editing its text, adding the next one, splitting and deleting it. */
+function CaptionMenuPopup({ x, y, onClose, onEdit, onAddAfter, onSplit, onDelete }: { x: number; y: number; onClose: () => void; onEdit: () => void; onAddAfter: () => void; onSplit: () => void; onDelete: () => void }) {
+  const menu = usePopupMenu(x, y, onClose);
+  const act = (f: () => void) => () => {
+    f();
+    onClose();
+  };
+  return (
+    <div ref={menu.ref} className="pp-menu" role="menu" aria-label="Caption" data-testid="caption-menu" style={menu.style} onKeyDown={menu.onKeyDown} onPointerDown={(e) => e.stopPropagation()}>
+      <button type="button" role="menuitem" className="pp-menu-item" onClick={act(onEdit)} data-testid="menu-edit-caption">
+        Edit the text (F2)
+      </button>
+      <button type="button" role="menuitem" className="pp-menu-item" onClick={act(onAddAfter)} data-testid="menu-add-caption">
+        Add a caption after it (Ctrl+Shift+K)
+      </button>
+      <div className="pp-menu-sep" />
+      <button type="button" role="menuitem" className="pp-menu-item" onClick={act(onSplit)} data-testid="menu-split-caption">
+        Split at the playhead (S)
+      </button>
+      <button type="button" role="menuitem" className="pp-menu-item" onClick={act(onDelete)} data-testid="menu-delete-caption">
+        Delete (Delete)
+      </button>
+    </div>
+  );
+}
+
 /**
  * A track's header: its name, and buttons for lock, show or hide (pictures) and mute and solo
  * (sound). Double-click the name, or press F2, to rename it; right-click, or the Menu key, for the
@@ -2502,6 +2619,7 @@ function TrackHead({
 }) {
   const name = trackName(project, track);
   const video = track.kind === 'video';
+  const captions = track.kind === 'caption';
   // Renaming ends once: Enter or leaving the box keeps the name, Escape doesn't (and the box
   // closing afterwards mustn't count as leaving it).
   const ended = useRef(false);
@@ -2531,7 +2649,7 @@ function TrackHead({
       className="pp-tl-head"
       role="group"
       tabIndex={0}
-      aria-label={`${name}, ${video ? 'video' : 'sound'} track${track.lock ? ', locked' : ''}${track.hidden ? ', hidden' : ''}${track.mute ? ', muted' : ''}${track.solo ? ', solo' : ''}`}
+      aria-label={`${name}, ${kindWord(track.kind)} track${track.lock ? ', locked' : ''}${track.hidden ? ', hidden' : ''}${track.mute ? ', muted' : ''}${track.solo ? ', solo' : ''}`}
       data-testid="track-head"
       data-track-head={track.id}
       data-kind={track.kind}
@@ -2554,7 +2672,7 @@ function TrackHead({
       }}
     >
       <div className="pp-tl-head-name">
-        <Icon name={video ? 'video' : 'audio'} size={16} />
+        <Icon name={video ? 'video' : captions ? 'captions' : 'audio'} size={16} />
         {renaming ? (
           <input
             type="text"
@@ -2580,8 +2698,8 @@ function TrackHead({
         )}
       </div>
       <div className="pp-tl-head-buttons">
-        {video ? toggle('hidden', !!track.hidden, track.hidden ? 'eyeOff' : 'eye', track.hidden ? 'Show' : 'Hide') : toggle('mute', !!track.mute, 'muted', 'Mute')}
-        {!video && toggle('solo', !!track.solo, 'solo', 'Solo')}
+        {video || captions ? toggle('hidden', !!track.hidden, track.hidden ? 'eyeOff' : 'eye', track.hidden ? 'Show' : 'Hide') : toggle('mute', !!track.mute, 'muted', 'Mute')}
+        {!video && !captions && toggle('solo', !!track.solo, 'solo', 'Solo')}
         {toggle('lock', !!track.lock, track.lock ? 'lock' : 'unlock', track.lock ? 'Unlock' : 'Lock')}
         <button
           type="button"
@@ -2651,6 +2769,7 @@ function TrackMenuPopup({
   onMove,
   onRemove,
   onLayer,
+  onImportCaptions,
 }: {
   project: Project;
   track: Track | null;
@@ -2662,13 +2781,14 @@ function TrackMenuPopup({
   onMove: (id: string, up: boolean) => void;
   onRemove: (id: string) => void;
   onLayer: (id: string) => void;
+  onImportCaptions?: () => void;
 }) {
   const menu = usePopupMenu(x, y, onClose);
   const act = (f: () => void) => () => {
     f();
     onClose();
   };
-  const full = (kind: TrackKind) => tracksOf(project, kind).length >= MAX_TRACKS;
+  const full = (kind: TrackKind) => tracksOf(project, kind).length >= maxTracks(kind);
   const same = track ? tracksOf(project, track.kind) : [];
   const n = track ? trackNumber(project, track) : 0;
   // Picture tracks are shown with the top layer first, so "up" is a higher number for them.
@@ -2701,6 +2821,11 @@ function TrackMenuPopup({
               Opacity and blend mode…
             </button>
           )}
+          {track.kind === 'caption' && (
+            <button type="button" role="menuitem" className="pp-menu-item" onClick={act(() => onLayer(track.id))} data-testid="menu-caption-style">
+              Caption style and language…
+            </button>
+          )}
           <div className="pp-menu-sep" />
         </>
       )}
@@ -2710,10 +2835,18 @@ function TrackMenuPopup({
       <button type="button" role="menuitem" className="pp-menu-item" disabled={full('audio')} onClick={act(() => onAdd('audio'))} data-testid="menu-add-sound-track">
         Add a sound track
       </button>
+      <button type="button" role="menuitem" className="pp-menu-item" disabled={full('caption')} onClick={act(() => onAdd('caption'))} data-testid="menu-add-caption-track">
+        Add a caption track
+      </button>
+      {onImportCaptions && (
+        <button type="button" role="menuitem" className="pp-menu-item" disabled={full('caption')} onClick={act(onImportCaptions)} data-testid="menu-import-captions">
+          Import captions… (Ctrl+Shift+I)
+        </button>
+      )}
       {track && (
         <>
           <div className="pp-menu-sep" />
-          <button type="button" role="menuitem" className="pp-menu-item" disabled={same.length <= 1} onClick={act(() => onRemove(track.id))} data-testid="menu-remove-track">
+          <button type="button" role="menuitem" className="pp-menu-item" disabled={same.length <= minTracks(track.kind)} onClick={act(() => onRemove(track.id))} data-testid="menu-remove-track">
             Remove {trackName(project, track)}
             {track.clips.length ? ` and its ${track.clips.length === 1 ? 'clip' : `${track.clips.length} clips`}` : ''}
           </button>

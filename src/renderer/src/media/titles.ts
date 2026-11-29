@@ -49,7 +49,7 @@ const FILES: readonly [TitleFont, number, string][] = [
   ['inter-display', 900, d900],
 ];
 
-const FAMILY: Record<TitleFont, string> = { inter: 'PP Title Inter', 'inter-display': 'PP Title Inter Display' };
+export const FAMILY: Record<TitleFont, string> = { inter: 'PP Title Inter', 'inter-display': 'PP Title Inter Display' };
 
 let loading: Promise<void> | null = null;
 
@@ -67,7 +67,7 @@ export function titleFontsReady(): Promise<void> {
 /** Whether a project has any titles (so the players wait for the fonts first). */
 export const hasTitles = (clips: Iterable<Clip>) => [...clips].some((c) => !!c.title);
 
-const fontOf = (font: TitleFont, weight: number, px: number) => `${weight} ${px}px "${FAMILY[font]}", "Segoe UI Emoji"`;
+export const fontOf = (font: TitleFont, weight: number, px: number) => `${weight} ${px}px "${FAMILY[font]}", "Segoe UI Emoji"`;
 
 let measurer: OffscreenCanvasRenderingContext2D | null = null;
 function measure(): OffscreenCanvasRenderingContext2D {

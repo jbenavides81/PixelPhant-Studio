@@ -10,7 +10,7 @@ import { applyChange } from '../shared/settings';
 import { presetFor } from '../shared/themes';
 import { Cache } from './cache';
 import { ExportFiles } from './exportFiles';
-import { chooseMedia, chooseOne, closeMedia, closeMediaUnder, facts, fingerprint, listFolder, openCount, openMedia, places, readMedia } from './media';
+import { chooseCaptions, chooseMedia, chooseOne, closeMedia, closeMediaUnder, facts, fingerprint, listFolder, openCount, openMedia, places, readMedia } from './media';
 import { buildMenu } from './menu';
 import { APP_ORIGIN, blockNetwork, registerAppScheme, serveApp } from './network';
 import { isTestWindow, placeAndShow } from './placement';
@@ -211,6 +211,7 @@ function registerHandlers(): void {
 
   ipcMain.handle('app:gpu', () => gpuInfo());
   ipcMain.handle('media:choose', () => chooseMedia(win()));
+  ipcMain.handle('captions:choose', () => chooseCaptions(win()));
   ipcMain.handle('media:choose-replacement', (_e, missingName: unknown, startFolder: unknown) =>
     chooseOne(win(), `Find ${String(missingName).slice(0, 200)}`, typeof startFolder === 'string' && existsSync(startFolder) ? startFolder : undefined),
   );

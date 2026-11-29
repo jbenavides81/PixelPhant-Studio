@@ -22,8 +22,8 @@
 // There can be several tracks of each kind (src/shared/tracks.ts, docs/Plan_Phase2.md). Clips on a
 // locked track, and clips whose linked partner is on one, are never changed by an edit, but they
 // still move along when room is made or a gap is closed, so nothing drifts out of sync.
-import { MAX_TRACKS, overlapProblem, type Project } from './project';
-import { ensureTrack, trackAt, trackNumber, tracksOf } from './tracks';
+import { overlapProblem, type Project } from './project';
+import { ensureTrack, maxTracks, trackAt, trackNumber, tracksOf } from './tracks';
 import { splitEnvelopes, withRefit } from './envelopes';
 
 export type Clip = Project['tracks'][number]['clips'][number];
@@ -48,9 +48,9 @@ export function mediaFrames(p: Project, m: Media): number {
   return Math.max(1, Math.floor(m.duration * fps(p) + 1e-6));
 }
 
-/** Whether a clip is a still picture or a title: no first or last frame, so it stretches as far as there's room. */
+/** Whether a clip is a still picture, a title or a caption: no first or last frame, so it stretches as far as there's room. */
 export function isStill(p: Project, c: Clip): boolean {
-  return !!c.title || mediaOf(p, c)?.kind === 'image';
+  return !!c.title || c.caption !== undefined || mediaOf(p, c)?.kind === 'image';
 }
 
 /**
@@ -124,9 +124,15 @@ export function overlapsAny(p: Project, ids: Iterable<string>): boolean {
   return false;
 }
 
-/** Whether every track keeps the overlap rules. */
+/** Whether every track keeps the overlap rules: on a caption track, nothing overlaps at all (stop 3d). */
 export function overlapsOk(p: Project): boolean {
-  return p.tracks.every((t) => overlapProblem(t.clips) === null);
+  return p.tracks.every((t) => overlapProblem(t.clips) === null && (t.kind !== 'caption' || !anyOverlap(t.clips)));
+}
+
+/** Whether any two clips overlap. */
+export function anyOverlap(clips: readonly Clip[]): boolean {
+  const cs = sorted([...clips]);
+  return cs.some((c, i) => i > 0 && c.at < clipEnd(cs[i - 1]));
 }
 
 /** The clip at a timeline frame on track 1 of a kind. */
@@ -181,7 +187,7 @@ function idMaker(p: Project): () => string {
   return () => `c${++max}`;
 }
 
-const sorted = (clips: Clip[]) => [...clips].sort((a, b) => a.at - b.at);
+export const sorted = (clips: Clip[]) => [...clips].sort((a, b) => a.at - b.at);
 
 /** Shortens a clip's fades if they don't fit it any more: the fade-out first, then the fade-in. */
 export function fitFades(c: Clip): Clip {
@@ -300,13 +306,13 @@ export function insertMedia(p: Project, mediaIds: string[], frame: number, numbe
     if (r.clipIds.length && overlapsOk(r.project)) return { ...r, overlapped: overlapsAny(r.project, r.clipIds) };
     return insertMedia(p, mediaIds, frame, number);
   }
-  const n = Math.min(MAX_TRACKS, Math.max(1, Math.round(number)));
+  const n = Math.min(maxTracks('video'), Math.max(1, Math.round(number)));
   const at = landingFrame(p, frame, new Set(), placementTracks(p, mediaIds, n));
   return insertMediaAt(p, mediaIds, at, number, true);
 }
 
 function insertMediaAt(p: Project, mediaIds: string[], at: number, number: number, room: boolean): { project: Project; clipIds: string[]; at: number } {
-  const n = Math.min(MAX_TRACKS, Math.max(1, Math.round(number)));
+  const n = Math.min(maxTracks('video'), Math.max(1, Math.round(number)));
   const items = mediaIds.map((id) => p.media.find((m) => m.id === id)).filter((m): m is Media => !!m && m.kind !== 'lut');
   if (items.length === 0 || placementLocked(p, mediaIds, n)) return { project: p, clipIds: [], at };
   let next = p;
@@ -342,7 +348,7 @@ function insertMediaAt(p: Project, mediaIds: string[], at: number, number: numbe
 
 /**
  * How many tracks up (+) or down (-) clips can move together: as far as asked, but so that every
- * clip stays within tracks 1 to 10 of its kind. 0 if any would land on a locked track.
+ * clip stays within tracks 1 to 10 of its kind (1 to 4 for captions). 0 if any would land on a locked track.
  */
 export function trackShiftFor(p: Project, ids: Iterable<string>, by: number): number {
   const moving = withLinked(p, ids);
@@ -351,8 +357,8 @@ export function trackShiftFor(p: Project, ids: Iterable<string>, by: number): nu
   for (const t of p.tracks) if (t.clips.some((c) => moving.has(c.id))) numbers.push({ kind: t.kind, n: trackNumber(p, t) });
   if (numbers.length === 0) return 0;
   const low = Math.min(...numbers.map((x) => x.n));
-  const high = Math.max(...numbers.map((x) => x.n));
-  shift = Math.min(MAX_TRACKS - high, Math.max(1 - low, shift));
+  const room = Math.min(...numbers.map((x) => maxTracks(x.kind) - x.n));
+  shift = Math.min(room, Math.max(1 - low, shift));
   if (shift !== 0 && numbers.some((x) => trackAt(p, x.kind, x.n + shift)?.lock)) return 0;
   return shift;
 }
@@ -735,6 +741,7 @@ export function timelineProblems(p: Project): string[] {
     const cs = sorted(t.clips);
     const overlap = overlapProblem(cs);
     if (overlap) problems.push(`${overlap} on ${t.id}`);
+    if (t.kind === 'caption' && anyOverlap(cs)) problems.push(`captions overlap on ${t.id}`);
     for (const c of cs) {
       if (c.in < 0 || c.out <= c.in || c.at < 0) problems.push(`${c.id} has impossible times`);
       if ((c.fadeIn?.frames ?? 0) + (c.fadeOut?.frames ?? 0) > clipLength(c)) problems.push(`${c.id}'s fades are longer than it`);

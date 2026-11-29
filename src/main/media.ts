@@ -14,6 +14,7 @@ import {
   type FileFacts,
   type OpenMediaResult,
 } from '../shared/media';
+import { isCaptionFile } from '../shared/captionFiles';
 
 // The file bridge. Media files are only ever opened for reading, here in the main process, and
 // handed to the sandboxed window in pieces (byte ranges) on request; all parsing and decoding
@@ -38,6 +39,12 @@ export async function chooseMedia(win: BrowserWindow, title = 'Import media'): P
   return result.canceled ? [] : result.filePaths;
 }
 
+/** File > Import captions (stop 3d): one SRT or WebVTT file. */
+export async function chooseCaptions(win: BrowserWindow): Promise<string | null> {
+  const result = await dialog.showOpenDialog(win, { title: 'Import captions', properties: ['openFile'], filters: [{ name: 'Captions (SRT and WebVTT)', extensions: ['srt', 'vtt'] }] });
+  return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
+}
+
 export async function chooseOne(win: BrowserWindow, title: string, defaultPath?: string): Promise<string | null> {
   const result = await dialog.showOpenDialog(win, { title, defaultPath, properties: ['openFile'], filters: MEDIA_FILTERS });
   return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
@@ -57,10 +64,10 @@ export function facts(paths: unknown): FileFacts[] {
   });
 }
 
-/** Opens a media file for reading. Only files with a media extension can be opened. */
+/** Opens a media file (or a caption file, stop 3d) for reading. Only files with a media or caption extension can be opened. */
 export async function openMedia(filePath: unknown): Promise<OpenMediaResult> {
   if (!isAbsoluteString(filePath)) return { ok: false, message: "That file couldn't be read." };
-  if (!kindOf(filePath)) return { ok: false, message: "PixelPhantΩ Studio doesn't read this kind of file." };
+  if (!kindOf(filePath) && !isCaptionFile(filePath)) return { ok: false, message: "PixelPhantΩ Studio doesn't read this kind of file." };
   try {
     const file = await open(filePath, 'r');
     const s = await file.stat();

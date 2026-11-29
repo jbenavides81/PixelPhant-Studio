@@ -474,6 +474,22 @@ From the plan, section 2.3:
 - On generated frames (colour bars, a grey ramp), each scope shows the expected shape and positions.
 - Playing 4K with the scopes open drops no frames.
 
+### Stop 3d: caption tracks
+
+From the plan, sections 3.1 to 3.3:
+- Caption tracks below the sound tracks, up to 4 (one for each language), each with a name, a language, lock, hide and a style.
+- A caption is a clip with text: it moves, trims and splits like any other clip; captions on a track never overlap.
+- Ctrl+Shift+K adds a caption at the playhead, ready to type; Enter in the text box, then Tab, goes on to the next one.
+- Reading speed marks: more than 20 letters a second, or a line over 42 letters, gets a mark and a note. Nothing is changed for you.
+- Import captions (File, or dropped on the timeline): SRT and WebVTT, onto a new caption track, from the start of the timeline or the playhead. UTF-8, UTF-16 and Windows' Western European encoding; bold and slanted kept, other markup removed with a note; times rounded to the nearest frame.
+- Each caption track's style (Inter or Inter Display, weight, size, colour, outline, box, bottom or top), drawn in the preview by the same code the export will use. Project format version 11.
+
+**Required checks:**
+- SRT and WebVTT files, including generated awkward ones (UTF-16, the Western European encoding, missing blank lines, overlapping times, emoji and Ω), import with the right text and times, to the frame.
+- Damaged files give a plain message naming the line.
+- Every edit (move, trim, split, delete, typing) can be undone, and captions stay in their track's rules.
+- Captions are edited entirely by keyboard.
+
 **Not in Phase 3:** colour over time, curves and masks, HDR and colour management, exporting LUTs, captions inside the video file, translation, and ASS/SSA captions (plan, section 7).
 
 ## Phase 4: the ecosystem

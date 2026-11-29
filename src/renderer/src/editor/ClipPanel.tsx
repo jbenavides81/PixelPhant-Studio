@@ -17,6 +17,8 @@ import { setColour, setTrackColour } from '../../../shared/colour';
 import { ColourFields } from './ColourFields';
 import { colourClipboard } from './colourClipboard';
 import type { MediaView } from './useProjectMedia';
+import { CaptionFields, CaptionStyleFields } from './CaptionFields';
+import { captionName } from '../../../shared/captions';
 
 // The Clip tab (stop 2b, docs/Plan_Phase2.md section 2.2; slide-to-change numbers and sliders from
 // stop 2b2, docs/Plan_PanCrop.md): the selected picture clip's position, size, crop and opacity,
@@ -28,6 +30,13 @@ function soundOnly(project: Project, ids: readonly string[]): Clip | null {
   const found = ids.map((id) => findClip(project, id)).filter((f) => !!f);
   if (found.length !== 1 || found[0].track.kind !== 'audio' || !canChangeSpeed(project, found[0].clip)) return null;
   return found[0].clip;
+}
+
+/** The one caption selected (with nothing else), for its text (stop 3d). */
+export function captionOf(project: Project, ids: readonly string[]): Clip | null {
+  if (ids.length !== 1) return null;
+  const f = findClip(project, ids[0]);
+  return f && f.clip.caption !== undefined ? f.clip : null;
 }
 
 export function pictureOf(project: Project, ids: readonly string[]): Clip | null {
@@ -126,6 +135,9 @@ export function ClipPanel({
   envelope = null,
   onEnvelope,
   focusTitle = 0,
+  focusCaption = 0,
+  onCaptionNext,
+  onCaptionDone,
   views,
 }: {
   project: Project;
@@ -141,6 +153,12 @@ export function ClipPanel({
   onEnvelope?: (env: EnvelopeKind | null) => void;
   /** Changes when a new title is added: its text box takes the keyboard. */
   focusTitle?: number;
+  /** Changes when a caption is added, or F2 is pressed on one: its text box takes the keyboard. */
+  focusCaption?: number;
+  /** Tab in a caption's text: the next caption (or the one before). */
+  onCaptionNext?: (clipId: string, back: boolean) => void;
+  /** Escape in a caption's text: back to the timeline. */
+  onCaptionDone?: (clipId: string) => void;
   /** Whether each file is there now (for a LUT that's offline). */
   views?: Record<string, MediaView>;
 }) {
@@ -165,6 +183,8 @@ export function ClipPanel({
     if (clip) ids.add(clip.id);
     return [...ids];
   };
+  const caption = !clip ? captionOf(project, selected) : null;
+  const captionTrack = caption ? findClip(project, caption.id)!.track : (project.tracks.find((t) => t.id === trackId && t.kind === 'caption') ?? null);
   const clipColour = clip && (
     <ColourFields
       project={project}
@@ -185,7 +205,23 @@ export function ClipPanel({
 
   return (
     <div className="pp-clip-panel" data-testid="clip-panel">
-      {clip?.title ? (
+      {caption ? (
+        <section className="pp-section" aria-label="Caption">
+          <h2 className="pp-strong pp-clip-panel-title" data-testid="clip-panel-name">
+            Caption: {captionName(caption.caption ?? '')}
+          </h2>
+          {captionTrack?.lock && <p className="pp-muted pp-clip-panel-note">This track is locked, so nothing here can be changed.</p>}
+          <CaptionFields
+            project={project}
+            update={update}
+            clip={caption}
+            disabled={!!captionTrack?.lock}
+            focusText={focusCaption}
+            onNext={(back) => onCaptionNext?.(caption.id, back)}
+            onDone={() => onCaptionDone?.(caption.id)}
+          />
+        </section>
+      ) : clip?.title ? (
         <section className="pp-section" aria-label="Title">
           <h2 className="pp-strong pp-clip-panel-title" data-testid="clip-panel-name">
             Title: {titleName(clip.title)}
@@ -227,12 +263,13 @@ export function ClipPanel({
           </h2>
           <SpeedFields project={project} update={update} clip={speedClip} disabled={!!findClip(project, speedClip.id)?.track.lock} />
         </section>
-      ) : (
+      ) : captionTrack ? null : (
         <p className="pp-muted" data-testid="clip-panel-empty">
-          Select one video, picture or title clip on the timeline to set where it sits in the frame, its size, crop and opacity, or a title's text and look.
+          Select one video, picture or title clip on the timeline to set where it sits in the frame, its size, crop and opacity, or a title's text and look. Select a caption to type its text.
         </p>
       )}
-      {track && (
+      {captionTrack && <CaptionStyleFields project={project} update={update} track={captionTrack} />}
+      {track && !caption && (
         <section className="pp-section" aria-label="Track" data-testid="track-layer">
           <fieldset className="pp-fields">
             <legend className="pp-strong">{trackName(project, track)}: the whole track</legend>

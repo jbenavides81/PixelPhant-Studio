@@ -6,6 +6,9 @@ import { transitionOf, transitionProgress, type Direction, type TransitionKind }
 import { titlePicture } from './titles';
 import { colourise, colourSteps } from './colour';
 import type { ColourSettings } from '../../../shared/colour';
+import { captionsAt, captionStyleOf, type CaptionStyle } from '../../../shared/captions';
+import type { Project } from '../../../shared/project';
+import { captionPicture } from './captions';
 
 // How a timeline picture is drawn, shared by the preview (timelinePlayer.ts) and the export
 // (exporter.ts), so the file looks exactly like the preview.
@@ -50,6 +53,13 @@ export interface Picture {
   frame?: number;
   /** Its track's colour settings, laid on after the clip's own (stop 3a). */
   trackColour?: ColourSettings;
+  /** A caption (stop 3d): its text and its track's style, drawn over everything. */
+  caption?: { text: string; style: CaptionStyle };
+}
+
+/** The captions at a frame, as layers to go over the pictures (stop 3d): one for each shown caption track with a caption there. */
+export function captionLayers(p: Project, frame: number): Layer[] {
+  return captionsAt(p, frame).map(({ track, clip }) => ({ sample: null, still: null, alpha: 1, caption: { text: clip.caption ?? '', style: captionStyleOf(p, track) } }));
 }
 
 /** During a crossfade: the later picture, the transition, how far through it is, and the track's opacity. */
@@ -124,6 +134,13 @@ export function drawLayers(g: Context2D, cw: number, ch: number, layers: readonl
 /** One picture, where its clip puts it, as solid as `alpha`, laid on with `op`, moved by (dx, dy) canvas pixels. */
 function drawOne(g: Context2D, l: Picture, cw: number, ch: number, W: number, H: number, alpha: number, op: GlobalCompositeOperation, dx = 0, dy = 0): void {
   if (alpha <= 0) return;
+  if (l.caption) {
+    const [fx, fy, fw, fh] = frameRect(cw, ch, W, H);
+    g.globalAlpha = Math.min(1, alpha);
+    g.drawImage(captionPicture(l.caption.text, l.caption.style, fw, fh, W, H), fx + dx, fy + dy);
+    g.globalAlpha = 1;
+    return;
+  }
   // Colour settings (stop 3a): the clip's, then its track's, done before the picture is placed.
   const steps = colourSteps(l.clip?.colour, l.trackColour);
   if (l.clip?.title) {

@@ -904,3 +904,47 @@ test('screenshots of the scopes in every theme', async ({}, info) => {
   await answerDialogs(app, { messageResponse: 0 });
   await app.close();
 });
+
+test('screenshots of caption tracks in every theme', async ({}, info) => {
+  test.setTimeout(300_000);
+  mkdirSync(SCREENS, { recursive: true });
+  const srt = path.join(tempDir(), 'Film.en.srt');
+  writeFileSync(
+    srt,
+    '1\n00:00:00,500 --> 00:00:02,500\nPixelPhantΩ Studio <i>captions</i>\nwith <b>two</b> lines\n\n2\n00:00:03,000 --> 00:00:03,500\nThis one is on screen far too briefly to read\n\n3\n00:00:04,000 --> 00:00:06,000\nThe last one\n',
+  );
+  const { app, win } = await launch(info.project.name);
+  await win.setViewportSize({ width: 1280, height: 800 });
+  await newProject(win);
+  await importFiles(app, win, [path.join(FIXTURES, 'a-1080p30.mp4')]);
+  await expect(win.getByTestId('media-list').locator('[data-state="ready"]')).toHaveCount(1, { timeout: 30_000 });
+  const tl = win.getByTestId('timeline');
+  await win.getByTestId('media-list').locator('.pp-media-main').first().dragTo(tl, { targetPosition: { x: 1, y: 60 } });
+  await answerDialogs(app, { open: [srt], messageResponse: 0 });
+  await menu(app, 'import-captions');
+  await win.getByTestId('caption-import').click();
+  await win.getByLabel('Position').fill('40');
+  await tl.locator('[data-track="cc1"] [data-testid="clip"]').first().click();
+  await win.getByTestId('tab-clip').click();
+  const shots: Buffer[] = [];
+  const themes = THEME_CHOICES.map((t) => t.id).filter((t) => t !== 'system');
+  for (const theme of themes) {
+    await setTheme(win, theme);
+    await goTo(win, 'Project');
+    await tl.locator('[data-track="cc1"] [data-testid="clip"]').nth(1).click();
+    await win.getByTestId('clip-panel-name').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await win.waitForTimeout(300);
+    shots.push(await win.screenshot());
+    await win.getByTestId('caption-box').scrollIntoViewIfNeeded();
+    shots.push(await win.screenshot());
+    await answerDialogs(app, { open: [srt], messageResponse: 0 });
+    await menu(app, 'import-captions');
+    await expect(win.getByTestId('caption-import-dialog')).toBeVisible();
+    shots.push(await win.screenshot());
+    await win.getByTestId('caption-import-dialog').getByRole('button', { name: 'Cancel' }).click();
+    for (const [i, name] of ['captions', 'captions-style', 'captions-import'].entries()) writeFileSync(path.join(SCREENS, `${theme}-${name}.png`), shots[shots.length - 3 + i]);
+  }
+  expect(shots.length).toBe(themes.length * 3);
+  await answerDialogs(app, { messageResponse: 0 });
+  await app.close();
+});

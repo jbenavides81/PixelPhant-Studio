@@ -227,6 +227,20 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(OUT, 'q-cut-short.cube'), warm.slice(0, Math.floor(warm.length * 0.6)));
     fs.writeFileSync(path.join(OUT, 'r-utf16.cube'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(warm.slice(0, 2000), 'utf16le')]));
     fs.writeFileSync(path.join(OUT, 's-huge.cube'), 'LUT_3D_SIZE 4096\n0 0 0\n');
+    // Caption files (stop 3d): ordinary and awkward ones.
+    const srt = [
+      '1\n00:00:00,500 --> 00:00:02,500\nPixelPhantΩ Studio 🎬\n<i>caption test</i>\n',
+      '2\n00:00:02,200 --> 00:00:04,000\nThis one overlaps the first\n',
+      '3\n00:00:04,500 --> 00:00:06,500\nThe blank line after this is missing\n4\n00:00:06,500 --> 00:00:07,000\nThis one is on screen far too briefly to read\n',
+      '5\n00:00:08,000 --> 00:00:09,500\n<font color="#ff0000">Colour</font> and {\\an8}position left out\n',
+    ].join('\n');
+    fs.writeFileSync(path.join(OUT, 'v-captions.en.srt'), srt);
+    fs.writeFileSync(path.join(OUT, 'v-captions-utf16.srt'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(srt.replace(/\n/g, '\r\n'), 'utf16le')]));
+    fs.writeFileSync(
+      path.join(OUT, 'v-captions.fr.vtt'),
+      Buffer.from('WEBVTT\n\nNOTE Western European (Windows) text, not UTF-8\n\nun\n00:01.000 --> 00:03.000 line:10%\nÀ bientôt, café crème\n\n00:04.000 --> 00:06.000\n<b>Très</b> bien, déjà vu\n', 'latin1'),
+    );
+    fs.writeFileSync(path.join(OUT, 'v-captions-damaged.srt'), '1\n00:00:01,000 --> 00:00:02,000\nFine\n\n2\n00:00:03,0O0 --> 00:00:04,000\nThe time above has a letter O in it\n');
     // Damaged and misleading files.
     const a = fs.readFileSync(path.join(OUT, 'a-1080p30.mp4'));
     fs.writeFileSync(path.join(OUT, 'x-truncated.mp4'), a.subarray(0, Math.floor(a.length * 0.6)));
@@ -248,6 +262,10 @@ app.whenReady().then(async () => {
       'q-cut-short.cube': 'the first 60% of n-warm.cube (damaged)',
       'r-utf16.cube': 'the start of n-warm.cube saved as UTF-16',
       's-huge.cube': 'a LUT that says it has 4096 points each way',
+      'v-captions.en.srt': 'SRT captions, UTF-8: emoji and Ω, slanted text, an overlap, a missing blank line, one too brief to read, a colour and a position code',
+      'v-captions-utf16.srt': 'the same captions, UTF-16 with Windows line ends',
+      'v-captions.fr.vtt': "WebVTT captions in Windows' Western European encoding, with a note, a cue name and a position",
+      'v-captions-damaged.srt': 'SRT captions with a damaged time on line 6',
       'x-truncated.mp4': 'the first 60% of a-1080p30.mp4 (damaged)',
       'y-not-video.mp4': 'a text file with a video name',
       'z-empty.mp4': 'zero bytes',

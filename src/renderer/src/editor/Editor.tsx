@@ -27,6 +27,10 @@ import type { PreviewQuality } from '../../../shared/settings';
 import { TitlesPanel } from './TitlesPanel';
 import { insertTitle } from '../../../shared/titles';
 import { transitionNearPlayhead } from '../../../shared/transitions';
+import { captionFormatOf, MAX_CAPTION_BYTES, readCaptions, type Cue } from '../../../shared/captionFiles';
+import { captionTracks, insertCaption, languageFromFile, neighbourCaption, placeCues, setCaptionLanguage, trackNameFromFile } from '../../../shared/captions';
+import { MAX_CAPTION_TRACKS } from '../../../shared/project';
+import { timecode } from '../../../shared/media';
 
 const api = window.pixelphant;
 
@@ -56,6 +60,7 @@ export function Editor({
   onPreviewQuality,
   onEnvelopeHintSeen,
   importRequests,
+  captionRequests = 0,
   exportRequests,
   exportSoftware,
   cacheGeneration,
@@ -90,6 +95,8 @@ export function Editor({
   onEnvelopeHintSeen: () => void;
   /** Bumped by File > Import media. */
   importRequests: number;
+  /** Bumped by File > Import captions (stop 3d). */
+  captionRequests?: number;
   /** Bumped by File > Export. */
   exportRequests: number;
   /** Whole-app tests only: export on the processor. */
@@ -177,6 +184,132 @@ export function Editor({
     if (importRequests > 0) void importDialog();
     // Only when File > Import media is chosen.
   }, [importRequests]); // Not importDialog: it changes on every render.
+
+  // ---- importing captions (stop 3d) ----
+
+  /** Caption files read and waiting for the question of where they start. */
+  const [captionImport, setCaptionImport] = useState<{ files: { name: string; cues: Cue[]; notes: string[]; language?: string }[]; problems: string[] } | null>(null);
+  const [captionStart, setCaptionStart] = useState<'start' | 'playhead'>('start');
+
+  /** Reads one caption file through the bridge (only ever read), with its size limit. */
+  const readCaptionFile = useCallback(async (filePath: string): Promise<{ ok: true; name: string; cues: Cue[]; notes: string[]; language?: string } | { ok: false; name: string; message: string }> => {
+    const name = fileName(filePath);
+    const format = captionFormatOf(filePath);
+    if (!format) return { ok: false, name, message: 'Only SRT (.srt) and WebVTT (.vtt) caption files can be imported.' };
+    const opened = await api.openMedia(filePath);
+    if (!opened.ok) return { ok: false, name, message: opened.message };
+    try {
+      if (opened.size > MAX_CAPTION_BYTES) return { ok: false, name, message: `It's too big to be captions (over ${MAX_CAPTION_BYTES / 1024 / 1024} MB).` };
+      const bytes = await api.readMedia(opened.handle, 0, opened.size);
+      const r = readCaptions(bytes, format);
+      if (!r.ok) return { ok: false, name, message: r.message };
+      return { ok: true, name, cues: r.cues, notes: r.notes, language: languageFromFile(name) };
+    } catch {
+      return { ok: false, name, message: "It couldn't be read. Check it isn't open in another program." };
+    } finally {
+      await api.closeMedia(opened.handle);
+    }
+  }, []);
+
+  /** Reads caption files (from File > Import captions, or dropped on the timeline), then asks where they start. */
+  const loadCaptions = useCallback(
+    async (paths: string[]) => {
+      if (paths.length === 0) return;
+      const room = MAX_CAPTION_TRACKS - captionTracks(project).length;
+      if (room <= 0) return onMessage({ text: `There are already ${MAX_CAPTION_TRACKS} caption tracks, the most there can be. Remove one to import more captions.` });
+      const read = await Promise.all(paths.slice(0, room).map(readCaptionFile));
+      const problems = read.flatMap((r) => (r.ok ? [] : [`${r.name}: ${r.message}`]));
+      if (paths.length > room) problems.push(`Only ${room === 1 ? '1 more caption track fits' : `${room} more caption tracks fit`}, so ${paths.length - room === 1 ? '1 file was' : `${paths.length - room} files were`} left out.`);
+      const files = read.flatMap((r) => (r.ok ? [r] : []));
+      if (files.length === 0) {
+        const one = read.length === 1 && !read[0].ok ? read[0] : null;
+        return onMessage(one ? { text: `${one.name} couldn't be imported. ${one.message}` } : { text: "The caption files couldn't be imported.", detail: problems });
+      }
+      setCaptionStart('start');
+      setCaptionImport({ files, problems });
+    },
+    [project, readCaptionFile, onMessage],
+  );
+
+  const chooseCaptions = useCallback(async () => {
+    const chosen = await api.chooseCaptions();
+    if (chosen) await loadCaptions([chosen]);
+  }, [loadCaptions]);
+
+  useEffect(() => {
+    if (captionRequests > 0) void chooseCaptions();
+    // Only when File > Import captions is chosen.
+  }, [captionRequests]);
+
+  /** Puts the read captions on new caption tracks, from the start or the playhead: one undo step. */
+  const placeCaptions = () => {
+    const job = captionImport;
+    if (!job) return;
+    setCaptionImport(null);
+    const offset = captionStart === 'playhead' ? (handle.timeline?.current.frame ?? 0) : 0;
+    // Worked out here, so the message can say what happened; the edit is then one step.
+    let q = project;
+    const placed: { name: string; count: number; notes: string[] }[] = [];
+    for (const file of job.files) {
+      const r = placeCues(q, file.cues, trackNameFromFile(file.name), offset);
+      if (!r.trackId) break;
+      q = file.language ? setCaptionLanguage(r.project, r.trackId, file.language) : r.project;
+      placed.push({ name: trackNameFromFile(file.name), count: r.count, notes: r.notes });
+    }
+    const result = q;
+    update(() => result);
+    const total = placed.reduce((n, x) => n + x.count, 0);
+    const detail = [...new Set([...job.files.flatMap((f) => f.notes), ...placed.flatMap((x) => x.notes)]), ...job.problems];
+    onMessage({
+      text: `Added ${total === 1 ? '1 caption' : `${total} captions`} on ${placed.length === 1 ? `a new caption track, ${placed[0].name}` : `${placed.length} new caption tracks`}. Ctrl+Z undoes this.`,
+      detail: detail.length ? detail : undefined,
+    });
+    setMode('timeline');
+  };
+
+  // ---- typing captions (stop 3d) ----
+
+  const [focusCaption, setFocusCaption] = useState(0);
+  // A text box waiting to take the keyboard; Escape straight after cancels it, so it can't take the keyboard back.
+  const focusWaiting = useRef(0);
+  /** A caption was added, or F2 pressed on one: the Clip tab opens on it, ready to type. */
+  const editCaption = useCallback(() => {
+    setTab('clip');
+    const n = ++focusWaiting.current;
+    requestAnimationFrame(() => {
+      if (n === focusWaiting.current) setFocusCaption((x) => x + 1);
+    });
+  }, []);
+
+  /** Tab in a caption's text: on to the next caption on its track (a new one at the playhead if there's none), or Shift+Tab back. */
+  const captionNext = (id: string, back: boolean) => {
+    const next = neighbourCaption(project, id, back);
+    const playing = (handle.timeline?.current.rate ?? 0) !== 0;
+    if (next) {
+      // The Clip tab moves to it at once, so the next letters typed go into it.
+      setSelectedClips([next.id]);
+      setSelectRequest((x) => ({ ids: [next.id], n: (x?.n ?? 0) + 1 }));
+      if (!playing) handle.timeline?.seekFrame(next.at);
+      editCaption();
+      return;
+    }
+    if (back) return;
+    const f = findClip(project, id);
+    if (!f) return;
+    const r = insertCaption(project, Math.max(handle.timeline?.current.frame ?? 0, clipEnd(f.clip)), f.track.id);
+    if (!r.clipId) return onMessage({ text: 'That caption track is locked, so a caption can’t go on it.' });
+    update(() => r.project);
+    setSelectedClips([r.clipId]);
+    setSelectRequest((x) => ({ ids: [r.clipId!], n: (x?.n ?? 0) + 1 }));
+    editCaption();
+  };
+
+  /** Escape in a caption's text: the keyboard goes back to the caption on the timeline. */
+  const captionDone = (id: string) => {
+    focusWaiting.current++;
+    // At once, so a key pressed straight after (Delete, say) goes to the caption, not the text box.
+    document.querySelector<HTMLElement>(`[data-testid="clip"][data-id="${id}"]`)?.focus();
+  };
 
   const [exporting, setExporting] = useState(false);
   const openExport = useCallback(() => {
@@ -541,7 +674,21 @@ export function Editor({
             <Scopes handle={handle} visible={visible && tab === 'scopes'} showingFile={mode === 'file'} />
           </div>
           <div role="tabpanel" id="panel-clip" aria-labelledby="tab-clip" hidden={tab !== 'clip'} className="pp-tabpanel">
-            <ClipPanel project={project} update={update} selected={selectedClips} trackId={layerTrack} onPanCrop={openPanCrop} showing={mode === 'pancrop' ? panCrop : null} envelope={envelope} onEnvelope={setEnvelope} focusTitle={focusTitle} views={media.views} />
+            <ClipPanel
+              project={project}
+              update={update}
+              selected={selectedClips}
+              trackId={layerTrack}
+              onPanCrop={openPanCrop}
+              showing={mode === 'pancrop' ? panCrop : null}
+              envelope={envelope}
+              onEnvelope={setEnvelope}
+              focusTitle={focusTitle}
+              focusCaption={focusCaption}
+              onCaptionNext={captionNext}
+              onCaptionDone={captionDone}
+              views={media.views}
+            />
           </div>
           <div role="tabpanel" id="panel-titles" aria-labelledby="tab-titles" hidden={tab !== 'titles'} className="pp-tabpanel">
             <TitlesPanel
@@ -619,6 +766,10 @@ export function Editor({
         envelopeHintSeen={envelopeHintSeen}
         onEnvelopeHintSeen={onEnvelopeHintSeen}
         onTitleAdded={titleAdded}
+        onCaptionAdded={editCaption}
+        onEditCaption={editCaption}
+        onDropCaptions={(paths) => void loadCaptions(paths)}
+        onImportCaptions={() => void chooseCaptions()}
         selectRequest={selectRequest}
         onTrackLayer={(id) => {
           setLayerTrack(id);
@@ -627,6 +778,35 @@ export function Editor({
       />
 
       {exporting && <ExportDialog project={project} projectPath={path} name={name} ready={readyMedia} forceSoftware={exportSoftware} onClose={() => setExporting(false)} />}
+      {captionImport && (
+        <Dialog title="Import captions" onCancel={() => setCaptionImport(null)} testId="caption-import-dialog">
+          <p>
+            {captionImport.files.length === 1
+              ? `${captionImport.files[0].name}: ${captionImport.files[0].cues.length === 1 ? '1 caption' : `${captionImport.files[0].cues.length} captions`}. They go on a new caption track.`
+              : `${captionImport.files.length} files, each on a new caption track: ${captionImport.files.map((f) => f.name).join(', ')}.`}
+          </p>
+          <fieldset className="pp-fields">
+            <legend className="pp-strong">Start them at</legend>
+            <label className="pp-check">
+              <input type="radio" name="caption-start" checked={captionStart === 'start'} onChange={() => setCaptionStart('start')} data-testid="caption-start-start" />
+              The start of the timeline (their times as they are in the file)
+            </label>
+            <label className="pp-check">
+              <input type="radio" name="caption-start" checked={captionStart === 'playhead'} onChange={() => setCaptionStart('playhead')} data-testid="caption-start-playhead" />
+              The playhead, at {timecode((handle.timeline?.current.frame ?? 0) / rateOf(project), rateOf(project))}
+            </label>
+          </fieldset>
+          <p className="pp-muted">Times are rounded to the nearest frame. The file itself isn't changed.</p>
+          <div className="pp-dialog-buttons">
+            <button type="button" className="pp-button" onClick={() => setCaptionImport(null)}>
+              Cancel
+            </button>
+            <button type="button" className="pp-button pp-primary" onClick={placeCaptions} data-testid="caption-import">
+              Import
+            </button>
+          </div>
+        </Dialog>
+      )}
       {removing && (
         <Dialog title="Remove this file and its clips?" onCancel={() => setRemoving(null)} testId="remove-dialog">
           <p>
@@ -683,6 +863,8 @@ export function Editor({
     </div>
   );
 }
+
+const rateOf = (p: Project) => p.settings.frameRate.num / p.settings.frameRate.den;
 
 function clipsUsing(project: Project, mediaId: string): number {
   return allClips(project).filter((c) => c.media === mediaId).length;

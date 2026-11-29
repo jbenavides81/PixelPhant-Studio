@@ -64,8 +64,10 @@ export const PATHS = {
   compare: [{ d: 'M6 12 H58 V52 H6 Z' }, { d: 'M32 6 V58' }, { d: 'M12 46 L26 22', }, { d: 'M38 22 H52 M38 34 H52 M38 46 H52' }],
   /** Colour: three overlapping circles. */
   colour: [{ d: circle(32, 22, 13) }, { d: circle(23, 38, 13) }, { d: circle(41, 38, 13) }],
-  /** LUT: a cube. */
   scopes: [{ d: 'M8 10 H56 V54 H8 Z' }, { d: 'M14 44 C22 44 24 22 32 22 C40 22 42 36 50 36' }],
+  /** Captions: a screen with two lines of text near its bottom. */
+  captions: [{ d: 'M8 14 H56 V50 H8 Z' }, { d: 'M16 32 H34' }, { d: 'M40 32 H48' }, { d: 'M16 41 H26' }, { d: 'M32 41 H48' }],
+  /** LUT: a cube. */
   lut: [{ d: 'M32 6 L56 19 V45 L32 58 L8 45 V19 Z' }, { d: 'M8 19 L32 32 L56 19' }, { d: 'M32 32 V58' }],
   title: [{ d: 'M10 12 H54' }, { d: 'M32 12 V52' }, { d: 'M24 52 H40' }],
   transition: [{ d: 'M6 14 H38 V50 H6 Z' }, { d: 'M26 14 H58 V50 H26 Z' }],

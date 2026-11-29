@@ -29,6 +29,7 @@ const api: PixelPhantApi = {
   listRecovery: () => ipcRenderer.invoke('recovery:list'),
   readRecovery: (id: string) => ipcRenderer.invoke('recovery:read', id),
   chooseMedia: () => ipcRenderer.invoke('media:choose'),
+  chooseCaptions: () => ipcRenderer.invoke('captions:choose'),
   chooseReplacement: (missingName: string, startFolder: string) => ipcRenderer.invoke('media:choose-replacement', missingName, startFolder),
   fileFacts: (paths: string[]) => ipcRenderer.invoke('media:facts', paths),
   fingerprint: (path: string) => ipcRenderer.invoke('media:fingerprint', path),

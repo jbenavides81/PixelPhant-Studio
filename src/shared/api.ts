@@ -76,6 +76,7 @@ export type MenuCommand =
   | 'save-project-as'
   | 'close-project'
   | 'import-media'
+  | 'import-captions'
   | 'export'
   | 'show-settings'
   | 'show-about'
@@ -113,6 +114,8 @@ export interface PixelPhantApi {
   // ---- media files (read only) ----
   /** File > Import: the media files chosen, or none. */
   chooseMedia(): Promise<string[]>;
+  /** File > Import captions (stop 3d): the `.srt` or `.vtt` file chosen, or null. */
+  chooseCaptions(): Promise<string | null>;
   /** Find file: one replacement for a missing file. */
   chooseReplacement(missingName: string, startFolder: string): Promise<string | null>;
   fileFacts(paths: string[]): Promise<FileFacts[]>;

@@ -109,6 +109,17 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
     ],
   },
   {
+    group: 'Captions',
+    keys: [
+      ['Ctrl+Shift+K', 'Add a caption at the playhead, on the selected caption’s track or caption track 1; its text box opens in the Clip tab, ready to type'],
+      ['Enter, in a caption’s text', 'End the caption (Shift+Enter starts a second line)'],
+      ['Tab, in a caption’s text', 'Go on to the next caption, or add one at the playhead if there’s none after it (Shift+Tab: back to the one before)'],
+      ['Escape, in a caption’s text', 'Back to the caption on the timeline'],
+      ['F2, with a caption selected', 'Type its text'],
+      ['Ctrl+Shift+I', 'Import captions: an SRT or WebVTT file, onto a new caption track'],
+    ],
+  },
+  {
     group: 'Titles',
     keys: [
       ['Ctrl+Shift+T', 'Add a Plain title at the playhead, over everything; its text box opens in the Clip tab, ready to type'],

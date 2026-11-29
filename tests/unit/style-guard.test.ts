@@ -47,7 +47,9 @@ function problems(file: string): string[] {
     const px = unit === 'px' ? value : value * STANDARD_PX;
     return px < 13 ? `text smaller than 13px (${value}${unit} = ${px.toFixed(1)}px)` : null;
   });
-  each(/italic/gi, () => 'italics');
+  // The slanted caption fonts (stop 3d) draw the owner's caption text inside the video frame, like
+  // the title palette: only that one file's list of them is left alone.
+  if (!file.endsWith(path.join('media', 'captionFonts.ts'))) each(/italic/gi, () => 'italics');
   each(/uppercase/gi, () => 'all-caps');
   each(/gradient\(/gi, () => 'gradient');
   each(/(box-shadow|text-shadow|boxShadow|textShadow|filter\s*:\s*drop-shadow)\s*:?\s*['"]?([^;'"}]*)/g, (m) =>

@@ -45,7 +45,7 @@ export const ENVELOPES: Record<EnvelopeKind, { min: number; max: number; def: nu
 };
 
 /** The envelopes a kind of track's clips have. */
-export function envelopeKinds(track: 'audio' | 'video'): EnvelopeKind[] {
+export function envelopeKinds(track: 'audio' | 'video' | 'caption'): EnvelopeKind[] {
   return (Object.keys(ENVELOPES) as EnvelopeKind[]).filter((k) => ENVELOPES[k].on === track);
 }
 

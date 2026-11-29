@@ -1,17 +1,27 @@
 // Tracks (docs/Plan_Phase2.md, section 2.1): up to 10 picture tracks and 10 sound tracks, each
-// with a name, lock, show or hide (pictures) and pan (sound). Pure functions, like the rest of the
+// with a name, lock, show or hide (pictures) and pan (sound), and up to 4 caption tracks (stop 3d,
+// docs/Plan_Phase3.md section 3.1), each with a name, a language, lock, show or hide and a style. Pure functions, like the rest of the
 // edit model, so each one and its undo can be tested without a screen.
 //
 // Tracks of each kind are numbered by their order in the project: picture track 1 is the bottom
 // layer, and higher numbers are drawn over it. A video's sound goes on the sound track with the
 // same number as its picture.
-import { MAX_TRACKS, type Project } from './project';
+import { MAX_CAPTION_TRACKS, MAX_TRACKS, type Project } from './project';
 
 export type Track = Project['tracks'][number];
 export type TrackKind = Track['kind'];
 
 /** A track's name is at most this long. */
 export const TRACK_NAME_MAX = 40;
+
+/** The most tracks of a kind there can be: 10 picture or sound tracks, 4 caption tracks. */
+export const maxTracks = (kind: TrackKind) => (kind === 'caption' ? MAX_CAPTION_TRACKS : MAX_TRACKS);
+
+/** The fewest tracks of a kind there can be: one picture and one sound track; no caption tracks. */
+export const minTracks = (kind: TrackKind) => (kind === 'caption' ? 0 : 1);
+
+/** "video", "sound" or "caption", for messages. */
+export const kindWord = (kind: TrackKind) => (kind === 'video' ? 'video' : kind === 'audio' ? 'sound' : 'caption');
 
 /** The tracks of one kind, in order: number 1 first. */
 export function tracksOf(p: Project, kind: TrackKind): Track[] {
@@ -38,7 +48,7 @@ export function trackName(p: Project, track: Track): string {
 }
 
 export function defaultTrackName(kind: TrackKind, number: number): string {
-  return `${kind === 'video' ? 'Video' : 'Sound'} ${number}`;
+  return `${kind === 'video' ? 'Video' : kind === 'audio' ? 'Sound' : 'Captions'} ${number}`;
 }
 
 /** The track a clip is on. */
@@ -51,9 +61,9 @@ export function isLocked(p: Project, clipId: string): boolean {
   return !!trackOfClip(p, clipId)?.lock;
 }
 
-/** "v3", "a2": one more than the highest in use for that kind. */
+/** "v3", "a2", "cc1": one more than the highest in use for that kind. */
 function newTrackId(p: Project, kind: TrackKind): string {
-  const prefix = kind === 'video' ? 'v' : 'a';
+  const prefix = kind === 'video' ? 'v' : kind === 'audio' ? 'a' : 'cc';
   let max = 0;
   for (const t of p.tracks) {
     const n = new RegExp(`^${prefix}(\\d+)$`).exec(t.id);
@@ -64,22 +74,23 @@ function newTrackId(p: Project, kind: TrackKind): string {
   return id;
 }
 
-/** Puts a track after the last track of its kind (or, for pictures, before the first sound track). */
+/** Puts a track after the last track of its kind (or, for pictures, before the first sound track; captions go last). */
 function withTrackAdded(p: Project, track: Track): Project {
   const tracks = [...p.tracks];
   let last = -1;
   tracks.forEach((t, i) => {
     if (t.kind === track.kind) last = i;
   });
-  const firstSound = tracks.findIndex((t) => t.kind === 'audio');
-  const at = last >= 0 ? last + 1 : track.kind === 'video' && firstSound >= 0 ? firstSound : tracks.length;
+  const firstSound = tracks.findIndex((t) => t.kind !== 'video');
+  const firstCaption = tracks.findIndex((t) => t.kind === 'caption');
+  const at = last >= 0 ? last + 1 : track.kind === 'video' && firstSound >= 0 ? firstSound : track.kind === 'audio' && firstCaption >= 0 ? firstCaption : tracks.length;
   tracks.splice(at, 0, track);
   return { ...p, tracks };
 }
 
-/** Adds a new empty track of a kind, with the next number. Null when there are already 10. */
+/** Adds a new empty track of a kind, with the next number. Null when there are already as many as there can be. */
 export function addTrack(p: Project, kind: TrackKind): { project: Project; id: string } | null {
-  if (tracksOf(p, kind).length >= MAX_TRACKS) return null;
+  if (tracksOf(p, kind).length >= maxTracks(kind)) return null;
   const id = newTrackId(p, kind);
   return { project: withTrackAdded(p, { id, kind, clips: [] }), id };
 }
@@ -89,7 +100,7 @@ export function addTrack(p: Project, kind: TrackKind): { project: Project; id: s
  * past the most there can be.
  */
 export function ensureTrack(p: Project, kind: TrackKind, number: number): { project: Project; track: Track } | null {
-  if (number < 1 || number > MAX_TRACKS) return null;
+  if (number < 1 || number > maxTracks(kind)) return null;
   let next = p;
   while (tracksOf(next, kind).length < number) next = addTrack(next, kind)!.project;
   return { project: next, track: trackAt(next, kind, number)! };
@@ -97,11 +108,11 @@ export function ensureTrack(p: Project, kind: TrackKind, number: number): { proj
 
 /**
  * Removes a track and its clips. A removed clip's partner on another track stays, unlinked. The
- * last track of a kind can't be removed: the same project comes back.
+ * last picture or sound track can't be removed: the same project comes back.
  */
 export function removeTrack(p: Project, id: string): Project {
   const track = trackById(p, id);
-  if (!track || tracksOf(p, track.kind).length <= 1) return p;
+  if (!track || tracksOf(p, track.kind).length <= minTracks(track.kind)) return p;
   const gone = new Set(track.clips.map((c) => c.id));
   return {
     ...p,
@@ -153,14 +164,14 @@ export function setTrackOptions(p: Project, id: string, change: { lock?: boolean
   return changeTrack(p, id, (t) => {
     const next: Track = { ...t };
     if (change.lock !== undefined) next.lock = change.lock;
-    if (change.hidden !== undefined && t.kind === 'video') next.hidden = change.hidden;
+    if (change.hidden !== undefined && t.kind !== 'audio') next.hidden = change.hidden;
     if (!next.lock) delete next.lock;
     if (!next.hidden) delete next.hidden;
     return next.lock === t.lock && next.hidden === t.hidden ? t : next;
   });
 }
 
-function changeTrack(p: Project, id: string, f: (t: Track) => Track): Project {
+export function changeTrack(p: Project, id: string, f: (t: Track) => Track): Project {
   let changed = false;
   const tracks = p.tracks.map((t) => {
     if (t.id !== id) return t;

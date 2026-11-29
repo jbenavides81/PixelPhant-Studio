@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyColourWith, changeColour, colourSummary, dropLut, isNeutral, setColour, setTrackColour, tidyColour } from '../../src/shared/colour';
 import { applyLut, cubeText, lookUp, MAX_LUT_BYTES, parseCube, parseCubeText, type Lut } from '../../src/shared/lut';
-import { newProject, parseProject, serializeProject, type Project } from '../../src/shared/project';
+import { newProject, parseProject, PROJECT_VERSION, serializeProject, type Project } from '../../src/shared/project';
 import { isUsed, lutsUsed } from '../../src/shared/projectMedia';
 import { insertMedia, placementLength, tracksFor } from '../../src/shared/timeline';
 
@@ -179,11 +179,11 @@ function withLut(): Project {
 }
 
 describe('LUTs in the project', () => {
-  it('a clip and a track with a LUT save and open again, as format 10', () => {
+  it('a clip and a track with a LUT save and open again, in the current format', () => {
     let p = setColour(withLut(), ['c1'], { lut: { media: 'm2', strength: 60 } });
     p = setTrackColour(p, 'v1', { lut: { media: 'm2', first: true } });
     const text = serializeProject(p);
-    expect(JSON.parse(text).version).toBe(10);
+    expect(JSON.parse(text).version).toBe(PROJECT_VERSION);
     const back = parseProject(text);
     expect(back.ok).toBe(true);
     if (back.ok) {

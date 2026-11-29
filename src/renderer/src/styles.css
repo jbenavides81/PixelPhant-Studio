@@ -678,6 +678,14 @@ input[type='text'].pp-tl-rename { min-height: 1.6rem; width: 100%; min-width: 0;
   cursor: grab;
 }
 .pp-clip[data-kind='audio'] { border-color: var(--pp-secondary); }
+/* Captions (stop 3d): a clip of text, with a mark when it may be hard to read. */
+.pp-clip[data-kind='caption'] { border-color: var(--pp-text); }
+.pp-clip[data-reading] { border-color: var(--pp-warning); }
+.pp-clip .pp-clip-reading { position: relative; display: inline-flex; flex: none; }
+.pp-clip .pp-clip-reading .pp-icon { color: var(--pp-warning); }
+.pp-caption-reading { display: flex; gap: 0.5rem; align-items: flex-start; margin: 0.25rem 0 0.5rem; padding: 0.5rem; border: 1px solid var(--pp-warning); border-radius: 6px; }
+.pp-caption-reading .pp-icon { flex: none; color: var(--pp-warning); margin-top: 0.15rem; }
+.pp-caption-reading p { margin: 0 0 0.25rem; }
 .pp-clip::before, .pp-clip::after { content: ''; position: absolute; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
 .pp-clip::before { left: 0; }
 .pp-clip::after { right: 0; }
