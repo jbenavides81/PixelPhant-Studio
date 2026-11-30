@@ -7,6 +7,9 @@ import path from 'node:path';
 
 export const ROOT = path.resolve(import.meta.dirname, '../..');
 export const FIXTURES = path.join(ROOT, 'tests/fixtures/out');
+/** GitHub's Windows machines have no graphics card: video is decoded and encoded on the processor
+ *  there, and the tests that check the graphics card is used check the processor is used instead. */
+export const NO_GRAPHICS_CARD = process.env.GITHUB_ACTIONS === 'true';
 export const SCREENS = path.join(ROOT, 'test-results/screens');
 export const PACKAGED_DIR = path.join(ROOT, 'release/win-unpacked');
 export const PACKAGED_EXE = path.join(PACKAGED_DIR, 'PixelPhant Studio.exe');

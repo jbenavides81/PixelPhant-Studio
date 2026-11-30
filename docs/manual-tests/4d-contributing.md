@@ -19,7 +19,8 @@ My decisions, within the plan:
 - **The checks also get the speech model** (`npm run models`), because the whole-app tests use it. It's checked against its checksums, as on your PC.
 - **The checks may take up to 90 minutes,** because GitHub's machines are slower than yours: the whole-app tests take about 25 minutes here.
 - **No link with your GitHub user name in the repo.** The security link on the **New issue** page comes from GitHub itself once private reporting is on, so the repo doesn't need one.
-- **Tests that need a graphics card:** GitHub's machines have none. If any test fails there for that reason only, I'll mark it to be skipped there, saying why, never quietly passed. That's decided after the first run.
+- **Tests that need a graphics card:** GitHub's machines have none. If any test fails there for that reason only, I'll mark it to be skipped there, saying why, never quietly passed.
+- **Fixed after the first run on GitHub (your "go" on 2026-11-30):** the app decoded video only on the graphics card, so on GitHub's machines, which have none, previews and thumbnails stayed blank and 40 tests failed. Video now falls back to the processor. On your PC nothing changes: the graphics card is still used. The two tests that check the graphics card is used check, on GitHub, that the processor is used instead.
 
 ## Checklist
 

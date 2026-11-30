@@ -591,6 +591,7 @@ From the plan, section 6:
 - A pull request checklist, `CONTRIBUTING.md`, `SECURITY.md` and a short code of conduct.
 - GitHub checks on Windows for every pull request and push to main: install from the lock file, the speech model, typecheck, unit tests, and the whole-app tests on the development build (zero-network check included). The packaged-app tests run on request, before a release.
 - Settings only the owner can change on GitHub are listed in the stop's report.
+- Found by the first run on GitHub: the app decoded video only on the graphics card, so on a PC without one (as GitHub's machines are) previews and thumbnails stayed blank. Video now falls back to the processor; the two tests that check the graphics card is used check the processor is used instead there.
 
 **Required checks:**
 - On GitHub, after the owner pushes: the checks run and pass on a pull request.

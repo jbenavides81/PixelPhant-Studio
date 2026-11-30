@@ -1,7 +1,7 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { answerDialogs, blockedRequests, closeApp, dialogLog, FIXTURES, hashes, importFiles, launch, menu, newProject, tempDir } from './helpers';
+import { answerDialogs, blockedRequests, closeApp, dialogLog, FIXTURES, hashes, importFiles, launch, menu, newProject, NO_GRAPHICS_CARD, tempDir } from './helpers';
 import { readBack } from './readBack';
 
 // Stop 1e: export (Phase 0 plan, section 11; docs/Roadmap.md, stop 1e).
@@ -213,7 +213,7 @@ test('presets, fades and the processor-only encoder: 1080p60 from a 30 fps proje
     const d = win.getByTestId('export-dialog');
     await expect(d.getByRole('button', { name: 'Export', exact: true })).toBeEnabled({ timeout: 10_000 });
     const ids = await d.locator('input[name="export-preset"]').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
-    await expect(d.getByTestId('export-summary')).toContainText('Made on the graphics card.');
+    await expect(d.getByTestId('export-summary')).toContainText(NO_GRAPHICS_CARD ? 'Made on the processor (slower).' : 'Made on the graphics card.');
     await d.getByRole('button', { name: 'Cancel', exact: true }).click();
     return ids;
   })();
