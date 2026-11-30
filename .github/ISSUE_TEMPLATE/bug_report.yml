@@ -1,0 +1,48 @@
+name: Report a problem
+description: Something in PixelPhantΩ Studio doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting this. Please **don't attach personal footage**, or anything with your own or other people's faces, voices or details in it: this page is public.
+        If a particular file causes the problem, describe it instead (its format, size, length, frame rate, and the camera or program that made it), or make a short test file that shows the same problem.
+        For a security problem (for example, the app making a network request, or changing a file it only opened), please report it privately instead: see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected to see instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen again
+      placeholder: |
+        1. Import a 4K MP4 from a phone.
+        2. Drag it onto the timeline and split it at 10 seconds.
+        3. Export as MP4 at 1080p, 30 frames a second.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PixelPhantΩ Studio version
+      description: It's in Help > About.
+      placeholder: "3.3.0"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Settings > System > About shows it.
+      placeholder: Windows 11 24H2
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: A message the app showed, your graphics card (About lists it), or a screenshot (check it shows nothing private first).

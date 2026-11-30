@@ -584,6 +584,19 @@ From the plan, section 5:
 - The kit's own tests pass in its repo.
 - A copy changed by hand in `src/kit/` makes a test fail, naming the file.
 
+### Stop 4d: contributing
+
+From the plan, section 6:
+- Issue forms (Report a problem, Suggest an idea), blank issues off, and security problems sent to GitHub's private reporting.
+- A pull request checklist, `CONTRIBUTING.md`, `SECURITY.md` and a short code of conduct.
+- GitHub checks on Windows for every pull request and push to main: install from the lock file, the speech model, typecheck, unit tests, and the whole-app tests on the development build (zero-network check included). The packaged-app tests run on request, before a release.
+- Settings only the owner can change on GitHub are listed in the stop's report.
+
+**Required checks:**
+- On GitHub, after the owner pushes: the checks run and pass on a pull request.
+- The issue forms and the pull request checklist show on GitHub.
+- Every command in `CONTRIBUTING.md` exists, and every link in it leads somewhere (a test).
+
 **Not in Phase 4:** backing up footage, live syncing between PCs, the app going online in any way, signing the installer, changing ScribeForge, and the ideas for later below (plan, section 10).
 
 ---

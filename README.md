@@ -392,6 +392,10 @@ The BC6 way: a plan first, then small stops, each tested and reviewed before it'
 - Start with [docs/PixelPhant_Claude_Code_Prompt.md](docs/PixelPhant_Claude_Code_Prompt.md), [docs/PixelPhant_Video_Master_Outline.md](docs/PixelPhant_Video_Master_Outline.md) and [docs/Roadmap.md](docs/Roadmap.md).
 - Manual test scripts are in [docs/manual-tests](docs/manual-tests). [v3-full.md](docs/manual-tests/v3-full.md) covers all of version 3.0 on the installed app, [v2-full.md](docs/manual-tests/v2-full.md) version 2.0, and [v1-full.md](docs/manual-tests/v1-full.md) version 1.0.
 
+## Contributing
+
+Problem reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how to build and test the app, and the rules every change keeps. Please never attach personal footage to an issue. Security problems are reported privately: see [SECURITY.md](SECURITY.md). Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## Licence
 
 Apache License 2.0. See [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
