@@ -8,6 +8,10 @@ directories:
 files:
   - out/**
   - package.json
+# The command-line launcher (stop 4b), next to the program.
+extraFiles:
+  - from: build/pixelphant.cmd
+    to: pixelphant.cmd
 extraResources:
   - from: THIRD-PARTY-NOTICES.md
     to: THIRD-PARTY-NOTICES.md

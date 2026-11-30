@@ -14,6 +14,8 @@ import { Cache } from './cache';
 import { ExportFiles } from './exportFiles';
 import { chooseCaptions, chooseMedia, chooseOne, closeMedia, closeMediaUnder, facts, fingerprint, listFolder, openCount, openMedia, places, readMedia } from './media';
 import { buildMenu } from './menu';
+import { runCli } from './cli';
+import { cliWords } from '../shared/cli';
 import { SPEECH_MODEL_FILES, speechModelFile, speechModelReady } from './models';
 import { isBackupOf, listBackups, oneDriveFolder } from './backups';
 import { APP_ORIGIN, blockNetwork, registerAppScheme, serveApp } from './network';
@@ -352,9 +354,14 @@ async function gpuInfo(): Promise<GpuInfo> {
   };
 }
 
-// One window per data folder. Test runs each have their own folder.
-const onlyInstance = isTestWindow() || app.requestSingleInstanceLock();
-if (!onlyInstance) {
+// Started from the command line (pixelphant --render ...): render and exit, without the window.
+const words = cliWords(process.argv, process.defaultApp === true);
+
+// Otherwise one window per data folder. Test runs each have their own folder.
+const onlyInstance = words !== null || isTestWindow() || app.requestSingleInstanceLock();
+if (words !== null) {
+  runCli(words, rendererDir, devServer);
+} else if (!onlyInstance) {
   app.quit();
 } else {
   registerAppScheme();

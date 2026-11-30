@@ -560,6 +560,18 @@ From the plan, section 3:
 - No half-written copy is ever left under a real name.
 - Media files and LUTs are only read: checksums unchanged.
 
+### Stop 4b: rendering from the command line
+
+From the plan, section 4:
+- `pixelphant --render "My film.pphant" --out "My film.mp4"` renders a project without showing the window, with the same export code as File > Export.
+- Choices as the Export dialog: `--preset`, `--kind`, `--captions`, `--caption-file`, `--replace`; `--help` lists them.
+- Plain progress and messages, and exit codes for scripts; the same rules as the window (no network, files only read, `.partial` until finished).
+
+**Required checks:**
+- A command-line render and a window export of the same project give the same frames and sound.
+- A missing project, a damaged one, missing media, and a file already there each give a plain message and a non-zero exit code, and leave no `.partial` file.
+- Zero network requests, on the development build and the packaged app.
+
 **Not in Phase 4:** backing up footage, live syncing between PCs, the app going online in any way, signing the installer, changing ScribeForge, and the ideas for later below (plan, section 10).
 
 ---

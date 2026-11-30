@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 3.1.0:** a layered video editor with colour and captions, now keeping backups of your projects. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, adjust each clip's colour or give it a LUT and judge it on scopes, import or type captions, or make them from speech on your PC, and export an MP4 or a WebM, with the captions burned in or as a file beside it. 4K footage gets small preview copies, so it edits smoothly. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
+**Version 3.2.0:** a layered video editor with colour and captions, now keeping backups of your projects and rendering from the command line. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, adjust each clip's colour or give it a LUT and judge it on scopes, import or type captions, or make them from speech on your PC, and export an MP4 or a WebM, with the captions burned in or as a file beside it. 4K footage gets small preview copies, so it edits smoothly. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -227,6 +227,33 @@ Caption tracks sit below the sound tracks: up to 4, one for each language.
 - **On another PC,** open a backup like any project. Its media paths are worked out from where the backup is, so media in the same synced folder is found by itself; anything else shows as offline, with **Find file**.
 - **What a synced folder shows:** a project file holds your media files' names and folders, your titles' and captions' text, and your edits. They aren't encrypted: they're in your own cloud account, as readable as on this PC.
 
+### Command line
+
+The installer puts `pixelphant.cmd` next to the program, normally in `%LOCALAPPDATA%\Programs\PixelPhant Studio`. It renders a project to a video file without opening the window, with the same export as File > Export, so the file is the same.
+
+```bash
+"%LOCALAPPDATA%\Programs\PixelPhant Studio\pixelphant.cmd" --render "My film.pphant" --out "My film.mp4"
+```
+
+| Choice | What it does |
+|---|---|
+| `--render FILE` | The project to render |
+| `--out FILE` | Where the video goes. Without it, next to the project, named after it (`My film.mp4`) |
+| `--preset NAME` | `project` (the project's own size and frame rate; the usual), `1080p30`, `1080p60`, `4k30`, or `4k30-hevc` (MP4 only, where the PC can make HEVC) |
+| `--kind NAME` | `mp4` (H.264 and AAC; the usual), `webm-vp9` or `webm-av1` (with Opus sound) |
+| `--captions TRACK` | Burns that caption track into the picture (its name, as on the timeline) |
+| `--caption-file TRACK` | Writes that caption track as an `.srt` file next to the video |
+| `--replace` | Replaces the video (and its `.srt`) if they're already there. Without it, nothing is ever replaced |
+| `--help`, `--version` | The help, and the version |
+
+- **A line of progress** every couple of seconds, then what was made.
+- **Exit codes,** for scripts: 0 made; 1 the words couldn't be followed; 2 a problem with a file (the project, its media, or where the video goes); 3 the video couldn't be made.
+- **The same rules as the window:** no network requests, the project and its media only ever read, and the video written as `<name>.partial` until it's finished. Ctrl+C stops it. _Needs verification:_ that a `.partial` file is never left behind then (if one is, it can simply be deleted).
+- **It can run while the app is open,** and never touches the app's settings, cache or recent projects.
+- **Media that's moved** is found by its path relative to the project, as the app does; anything still missing is named, and nothing is rendered.
+- The installer doesn't change your PATH. To type just `pixelphant` from any folder, add the install folder to your PATH yourself: Windows **Settings > System > About > Advanced system settings > Environment Variables**, then edit **Path** under your user's variables.
+- From the source code, after `npm run build`: `npx electron . --cli --render "My film.pphant"`.
+
 ### Autosave and recovery
 
 - While a project has changes you haven't saved, a recovery copy is written about every minute (Settings, **Autosave and cache**), and straight away after a big edit such as adding media.
@@ -250,7 +277,7 @@ Other graphics cards, and PCs without one, work too.
 
 ## Installing
 
-1. Run `PixelPhant-Studio-Setup-3.1.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+1. Run `PixelPhant-Studio-Setup-3.2.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
 2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
 3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
 4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.
@@ -268,7 +295,7 @@ Open Windows **Settings > Apps > Installed apps**, find **PixelPhantΩ Studio**,
 
 | What | Where |
 |---|---|
-| The app | `%LOCALAPPDATA%\Programs\PixelPhant Studio` (or the folder you chose) |
+| The app | `%LOCALAPPDATA%\Programs\PixelPhant Studio` (or the folder you chose), with `pixelphant.cmd` for the command line |
 | The speech-to-text model | Inside the app's folder, in `resources\models`; uninstalling removes it |
 | Settings | `%APPDATA%\PixelPhant Studio\settings.json` |
 | Recovery copies | `%APPDATA%\PixelPhant Studio\Recovery` |

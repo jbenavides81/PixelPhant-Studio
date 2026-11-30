@@ -1,6 +1,7 @@
 // The bridge between the screens and the rest of the app (src/preload/index.ts). The screens
 // can ask for these things and nothing else.
 import type { ExplorerListing, ExplorerPlace, FileFacts, OpenMediaResult } from './media';
+import type { ExportFormat, ExportPresetId } from './exportPlan';
 import type { Project } from './project';
 import type { Settings, SettingsChange } from './settings';
 
@@ -56,6 +57,27 @@ export type OpenProjectResult =
   | { ok: true; path: string; project: Project }
   | { ok: false; reason: 'cancelled' }
   | { ok: false; reason: 'not-found' | 'unreadable' | 'too-large' | 'not-project'; path: string; message: string; detail: string[] };
+
+/** What the hidden window renders, from the command line (stop 4b): the project (its media found), where the video goes, and the choices. */
+export interface CliJob {
+  project: Project;
+  projectPath: string;
+  target: string;
+  preset: ExportPresetId;
+  format: ExportFormat;
+  /** Caption track ids: burned in, and written as an .srt next to the video. */
+  burnCaptions: string | null;
+  captionFile: string | null;
+  /** Whole-app tests only: the processor, not the graphics card. */
+  software: boolean;
+}
+
+/** What the hidden window tells the command line as it renders. */
+export type CliReport =
+  | { type: 'start'; line: string }
+  | { type: 'progress'; frame: number; total: number; left: string | null }
+  | { type: 'done'; ok: true; path: string; bytes: number; captions?: { ok: true; path: string } | { ok: false; message: string } }
+  | { type: 'done'; ok: false; code: number; message: string };
 
 /** A backup made after saving (stop 4a): its path, or null when nothing had changed since the last one; or why it couldn't be made. */
 export type BackupResult = { ok: true; made: string | null } | { ok: false; message: string };
@@ -184,6 +206,10 @@ export interface PixelPhantApi {
   listBackups(projectPath: string): Promise<BackupList>;
   /** Reads one of the project's backups, to open as a copy. */
   openBackup(projectPath: string, backupPath: string): Promise<OpenBackupResult>;
+  /** The render job, in the command line's hidden window (stop 4b); null in the app's own window. */
+  cliJob(): Promise<CliJob | null>;
+  /** Tells the command line how the render is going. */
+  cliReport(report: CliReport): void;
   /** Whether the speech-to-text model (stop 3f) is with the app. */
   speechModelReady(): Promise<boolean>;
   /** The names of the speech model's files. */
