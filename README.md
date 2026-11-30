@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 2.5.0:** a layered video editor, now with colour adjustments, LUTs, scopes and captions. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, adjust each clip's colour or give it a LUT and judge it on scopes, import or type captions, and export an MP4 or a WebM, with the captions burned in or as a file beside it. 4K footage gets small preview copies, so it edits smoothly. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
+**Version 2.6.0:** a layered video editor, now with colour adjustments, LUTs, scopes and captions, made from speech on your PC if you like. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, adjust each clip's colour or give it a LUT and judge it on scopes, import, type or make captions from speech, and export an MP4 or a WebM, with the captions burned in or as a file beside it. 4K footage gets small preview copies, so it edits smoothly. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -160,6 +160,17 @@ Caption tracks sit below the sound tracks: up to 4, one for each language.
 - **File > Export captions** (Ctrl+Shift+E) writes one caption track as an **SRT** or **WebVTT** file, without making a video. The name starts as the project's, with the track's language (`My film.en.srt`).
 - **Exported caption files** have their times from the start of the timeline, to the thousandth of a second, so reading one back puts each caption on the same frame. Bold and slanted text is kept. SRT files are UTF-8 with Windows line ends, which Windows programs and most players read; WebVTT files follow the W3C WebVTT rules.
 
+### Captions from speech
+
+- **Make captions from speech** listens to the speech and writes captions onto a new caption track, **From speech**. It's in every track's menu (right-click a track's name, or press the Menu key on it), and in a sound clip's menu as **Make captions from this clip's speech**.
+- **It listens to the timeline's mix** (what you hear: muted tracks aren't heard), **or to one sound clip on its own**, chosen when it starts. The captions go where the speech is on the timeline.
+- **The language** is found by itself, from the first speech it hears, or you choose it from the list. The new caption track is set to that language.
+- **Words are grouped into captions** of up to two lines of 42 letters and at most 7 seconds, ending at pauses and at the end of sentences. Each caption starts where the speech starts and ends where it stops, measured from the sound itself. A caption shorter than a second is made a second long where there's room.
+- **A progress bar and Cancel** sit above the timeline while it works, and you can keep working meanwhile: it never holds up the preview. Cancel stops it at once, and nothing is added. When it's done, the captions are one step to undo.
+- **It all happens on this PC.** Nothing is sent anywhere, and the tests check it. The speech-to-text model (OpenAI's Whisper base, 77 MB) comes with the app.
+- **About 5 times faster than the speech plays** on the build PC (10 minutes of speech in under 2 minutes), using up to 8 of the processor's threads and about 1.2 GB of memory while it runs.
+- **Check the captions afterwards:** speech to text makes mistakes, especially with names, and it writes numbers as digits ("20") and some words in American spelling. The reading speed marks help.
+
 ### Picture and sound apart
 
 - A fade handle changes only the clip you grab. Hold **Alt** to change both the picture and its sound.
@@ -229,7 +240,7 @@ Other graphics cards, and PCs without one, work too.
 
 ## Installing
 
-1. Run `PixelPhant-Studio-Setup-2.5.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+1. Run `PixelPhant-Studio-Setup-2.6.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
 2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
 3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
 4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.
@@ -270,11 +281,12 @@ PixelPhantΩ Studio is an Electron app (React and TypeScript).
 - **Video** is decoded and encoded by WebCodecs, which is built into Electron and uses your graphics card where it can. [Mediabunny](https://github.com/Vanilagy/mediabunny) reads and writes the video files.
 - **No FFmpeg.** There's no separate FFmpeg program; the reasons and the measurements are in [docs/Phase0_Plan.md](docs/Phase0_Plan.md).
 - **Projects** are readable JSON, format version 11 (older projects still open; a project saved by a newer version says so plainly in an older one). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
-- **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, levels, pan and fades in `src/shared/mix.ts`, envelopes in `src/shared/envelopes.ts`, crossfades and transitions in `src/shared/transitions.ts`, titles in `src/shared/titles.ts` (drawn by `src/renderer/src/media/titles.ts`), speed in `src/shared/speed.ts` (the sound is stretched by `src/shared/stretch.ts`, keeping its pitch), and colour in `src/shared/colour.ts` (worked out on the graphics card by `src/renderer/src/media/colour.ts`), with `.cube` LUTs read by `src/shared/lut.ts` the scopes worked out by `src/shared/scopes.ts` (in a worker, so they never hold up playback), and captions in `src/shared/captions.ts`, with SRT and WebVTT files read and written by `src/shared/captionFiles.ts` and drawn by `src/renderer/src/media/captions.ts`. Each is tested on its own, along with its undo.
+- **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, levels, pan and fades in `src/shared/mix.ts`, envelopes in `src/shared/envelopes.ts`, crossfades and transitions in `src/shared/transitions.ts`, titles in `src/shared/titles.ts` (drawn by `src/renderer/src/media/titles.ts`), speed in `src/shared/speed.ts` (the sound is stretched by `src/shared/stretch.ts`, keeping its pitch), and colour in `src/shared/colour.ts` (worked out on the graphics card by `src/renderer/src/media/colour.ts`), with `.cube` LUTs read by `src/shared/lut.ts` the scopes worked out by `src/shared/scopes.ts` (in a worker, so they never hold up playback), and captions in `src/shared/captions.ts`, with SRT and WebVTT files read and written by `src/shared/captionFiles.ts` and drawn by `src/renderer/src/media/captions.ts`, and captions from speech grouped by `src/shared/speech.ts`. Each is tested on its own, along with its undo.
 - **Sound** is mixed by Chromium's built-in sound engine (the Web Audio API): each clip's level and fades, then its track's fader and pan, then the master. Every sound track plays at once.
 - **Pictures** from every video track that isn't hidden are decoded at once and drawn from Video 1 up (`src/renderer/src/media/draw.ts`), by the same code in the preview and the export, each with its position, size, crop, opacity and blend mode (`src/shared/layers.ts`). Blend modes are the canvas's own, drawn on the graphics card.
 - **The export** uses the same mixing code, rendered offline, and draws each picture with the same code as the preview. WebCodecs encodes the video (H.264, HEVC, VP9 or AV1) and the sound (AAC or Opus), and Mediabunny writes the MP4 or WebM in pieces that the app saves to disk.
 - **Preview copies** are made by Mediabunny too, from your file into the cache (`src/renderer/src/media/copies.ts`). Making them waits while the preview plays, so it never makes playback stutter.
+- **Speech to text** runs [Transformers.js](https://github.com/huggingface/transformers.js) and ONNX Runtime Web on the processor, in a worker (`src/renderer/src/media/speechWorker.ts`), with OpenAI's Whisper base model. The model's files are read from the app's own folder through the bridge; nothing is ever downloaded by the app.
 - **Media files are only ever read.** The app's main process opens them read-only and hands the window only the pieces it asks for, so a 20 GB file is never loaded whole.
 
 ## Running it from source
@@ -283,6 +295,12 @@ You need Node.js 24 or later, on Windows.
 
 ```bash
 npm install
+```
+
+Then get the speech-to-text model (77 MB, once) into `models/`, which git ignores. Each file is checked against its checksum, so it's always exactly the version the app was tested with:
+
+```bash
+npm run models
 ```
 
 Trial mode runs the app with its own data folder (`%APPDATA%\PixelPhant Studio Trial`), so trying things never touches your real settings:
@@ -309,6 +327,7 @@ npm run trial:reset
 | `npm run e2e:installer` | Builds the installer, installs the app for this Windows user into a throwaway folder, starts it (also in trial mode), then uninstalls it and checks your projects and the app's data are still there. It doesn't run if PixelPhantΩ Studio is already installed. |
 | `npm run icons` | Draws the app icon (`build/`) and its contact sheet (`docs/icon-sheet.png`) |
 | `npm run notices` | Rewrites `THIRD-PARTY-NOTICES.md` from the installed packages |
+| `npm run models` | Gets the speech-to-text model into `models/`, or checks the one there |
 
 Test windows open on the left-most monitor and never take keyboard focus, so you can keep working while they run.
 
@@ -318,7 +337,7 @@ Test windows open on the left-most monitor and never take keyboard focus, so you
 npm run dist
 ```
 
-This makes `release/PixelPhant-Studio-Setup-<version>.exe`. The file name has no spaces and no Ω, so it uploads cleanly to GitHub.
+This gets the speech model first if it isn't in `models/` yet, then makes `release/PixelPhant-Studio-Setup-<version>.exe`. The file name has no spaces and no Ω, so it uploads cleanly to GitHub.
 
 ## How it's built
 

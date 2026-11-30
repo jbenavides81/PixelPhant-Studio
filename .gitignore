@@ -8,3 +8,4 @@ tests/fixtures/out/
 
 # Local Claude desktop app settings
 .claude/launch.json
+models/

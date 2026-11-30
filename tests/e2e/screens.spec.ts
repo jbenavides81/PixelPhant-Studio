@@ -1014,3 +1014,61 @@ test('screenshots of exporting captions in every theme', async ({}, info) => {
   await answerDialogs(app, { messageResponse: 0 });
   await app.close();
 });
+
+// Captions from speech (stop 3f): the Make captions from speech window, and the progress strip
+// under the timeline while it listens, in every theme (test-results/screens/speech-sheet.png).
+test('screenshots of captions from speech in every theme', async ({}, info) => {
+  test.setTimeout(300_000);
+  mkdirSync(SCREENS, { recursive: true });
+  const { app, win } = await launch(info.project.name);
+  await win.setViewportSize({ width: 1280, height: 800 });
+  await newProject(win);
+  await importFiles(app, win, [path.join(FIXTURES, 'w-speech.wav')]);
+  await expect(win.getByTestId('media-list').locator('[data-state="ready"]')).toHaveCount(1, { timeout: 30_000 });
+  const lane = win.getByTestId('timeline').locator('[data-track="a1"]');
+  const r = (await lane.boundingBox())!;
+  const t = (await win.getByTestId('timeline').boundingBox())!;
+  await win.getByTestId('media-list').locator('.pp-media-main').first().dragTo(win.getByTestId('timeline'), { targetPosition: { x: 1, y: r.y - t.y + r.height / 2 } });
+  const clip = lane.locator('[data-testid="clip"]').first();
+  await expect(clip).toBeVisible();
+  const shots: Buffer[] = [];
+  const themes = THEME_CHOICES.map((t) => t.id).filter((t) => t !== 'system');
+  for (const theme of themes) {
+    await setTheme(win, theme);
+    await goTo(win, 'Project');
+    await clip.click({ button: 'right' });
+    await win.getByTestId('clip-menu').getByTestId('menu-speech-clip').click();
+    const dialog = win.getByTestId('speech-dialog');
+    await expect(dialog).toBeVisible();
+    shots.push(await win.screenshot());
+    await dialog.getByTestId('speech-start').click();
+    const strip = win.getByTestId('speech-strip');
+    await expect(strip).toHaveAttribute('data-stage', 'listening', { timeout: 60_000 });
+    shots.push(await win.screenshot());
+    await strip.getByTestId('speech-cancel').click();
+    await expect(strip).toBeHidden();
+    for (const [i, name] of ['speech-dialog', 'speech-strip'].entries()) writeFileSync(path.join(SCREENS, `${theme}-${name}.png`), shots[shots.length - 2 + i]);
+  }
+  const sheet = await win.evaluate(
+    async ({ images, columns }) => {
+      const W = 480;
+      const H = 300;
+      const c = document.createElement('canvas');
+      c.width = W * columns;
+      c.height = H * Math.ceil(images.length / columns);
+      const g = c.getContext('2d')!;
+      for (const [i, src] of images.entries()) {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        g.drawImage(img, (i % columns) * W, Math.floor(i / columns) * H, W, H);
+      }
+      return c.toDataURL('image/png');
+    },
+    { images: shots.map((x) => `data:image/png;base64,${x.toString('base64')}`), columns: 4 },
+  );
+  writeFileSync(path.join(SCREENS, 'speech-sheet.png'), Buffer.from(sheet.split(',')[1], 'base64'));
+  expect(shots.length).toBe(themes.length * 2);
+  await answerDialogs(app, { messageResponse: 0 });
+  await app.close();
+});

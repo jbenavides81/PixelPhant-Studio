@@ -159,6 +159,12 @@ export interface PixelPhantApi {
    * export folder, then the caption file's text written there safely.
    */
   saveCaptions(projectPath: string | null, base: string, ext: 'srt' | 'vtt', text: string): Promise<SaveCaptionsResult>;
+  /** Whether the speech-to-text model (stop 3f) is with the app. */
+  speechModelReady(): Promise<boolean>;
+  /** The names of the speech model's files. */
+  speechModelFiles(): Promise<string[]>;
+  /** One of the speech model's files, read from the app's own folder; null if it can't be read. */
+  speechModelFile(name: string): Promise<ArrayBuffer | null>;
 
   // ---- the cache: thumbnails and waveforms ----
   cacheGet(key: string): Promise<Uint8Array | null>;

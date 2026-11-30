@@ -72,8 +72,8 @@ interface Source {
   sourceFps: number | null;
 }
 
-/** The media files the timeline uses, opened read-only for the export. */
-class Sources {
+/** The media files the timeline uses, opened read-only for the export (and for listening to speech, stop 3f). */
+export class Sources {
   private open = new Map<string, Promise<Source | null>>();
   private stills = new Map<string, Promise<ImageBitmap | null>>();
 
@@ -220,7 +220,7 @@ interface ClipSound {
 }
 
 /** The sound track, mixed offline a piece at a time with the preview's mixer (mixGraph.ts). */
-class Sound {
+export class Sound {
   private streams = new Map<string, ClipSound | null>();
 
   constructor(

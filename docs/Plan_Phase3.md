@@ -156,9 +156,23 @@ Measured on the build PC (Ryzen 9 5900X, Radeon RX 7900 XTX), with Electron 44.7
 
 **Needs verification** (tested in the stop that needs it):
 - whether 10-bit HEVC footage keeps its extra precision when it reaches WebGL, or arrives as 8-bit;
-- how often the scopes can update while 4K plays;
-- how fast option A turns speech into text, and how much memory it uses;
-- the model's exact size once compressed.
+- how often the scopes can update while 4K plays.
+
+**Speech to text, measured at the start of stop 3f (2026-11-29),** in Electron 44.7.2 on the build PC, in a scratch folder outside the repo: 10 minutes of speech (141 sentences from Windows' text-to-speech, two voices), Transformers.js 4.3.2, Whisper base with word times (`onnx-community/whisper-base_timestamped`). No network request was made.
+
+| Setup | 10 minutes of speech took | Memory, all of the app's processes | Words wrong |
+|---|---|---|---|
+| Graphics card (WebGPU), 16-bit model | 2 min 12 s | 1.7 GB | 1.6% |
+| Graphics card, 4-bit decoder | 2 min 11 s | 1.5 GB | 1.7% |
+| Processor, 24 threads, 8-bit model | 2 min 10 s | 1.3 GB | 1.5% |
+| **Processor, 8 threads, 8-bit model** (chosen) | **1 min 54 s** | **1.2 GB** | **1.5%** |
+| Processor, 4 threads | 2 min 8 s | 1.2 GB | 1.5% |
+| Processor, 1 thread | 4 min 1 s | 1.2 GB | 1.5% |
+
+- **The graphics card is no faster here:** the time goes on writing the text a word or two at a time (about 30 ms each), not on the heavy maths. So the stop uses the processor, which also leaves the graphics card to the preview and the export, and works on PCs without WebGPU. Using several threads needs the window to be cross-origin isolated, which stop 3f added.
+- **Words wrong** doesn't count spelling differences: numbers written as digits and American spellings.
+- **Times:** the model's own times start about 0.1 seconds late and often end 1 to 2 seconds late (the last word stretches into the pause). Moving each caption's start and end to where the sound itself starts and stops put every start and 131 of 140 ends within 3 frames.
+- **The model's size:** 77 MB for the 8-bit model (the processor's), 146 MB for the 16-bit one. With ONNX Runtime's 14 MB program, the installer grows by about 52 MB once compressed.
 
 ---
 

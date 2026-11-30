@@ -8,6 +8,9 @@ import { carriesFiles, droppedPaths } from './drag';
 import { ExplorerPanel } from './ExplorerPanel';
 import { ExportDialog } from './ExportDialog';
 import { CaptionExportDialog } from './CaptionExportDialog';
+import { SpeechDialog, SpeechStrip } from './SpeechDialog';
+import { captionsFromSpeech, type SpeechProgress, type SpeechSource } from '../media/speech';
+import { CAPTION_LANGUAGES, languageName } from '../../../shared/captions';
 import { MediaPanel } from './MediaPanel';
 import { allClips, clipEnd, deleteClips, findClip, insertMedia, timelineEnd } from '../../../shared/timeline';
 import type { Update } from '../App';
@@ -270,6 +273,63 @@ export function Editor({
     });
     setMode('timeline');
   };
+
+  // ---- captions from speech (stop 3f) ----
+
+  /** The window asking what to listen to; `clipId` when opened from a sound clip's menu. */
+  const [speechAsk, setSpeechAsk] = useState<{ clipId?: string } | null>(null);
+  /** The work going on: how far it's got, and how to cancel it. Only one at a time. */
+  const [speechJob, setSpeechJob] = useState<{ progress: SpeechProgress; abort: AbortController } | null>(null);
+  const speechAbort = useRef<AbortController | null>(null);
+  // Closing the project (or the app) stops it.
+  useEffect(() => () => speechAbort.current?.abort(), []);
+
+  const askSpeech = (clipId?: string) => {
+    if (speechAbort.current) return onMessage({ text: 'Captions are already being made from speech. Wait for them, or cancel, first.' });
+    if (captionTracks(project).length >= MAX_CAPTION_TRACKS) return onMessage({ text: `There are already ${MAX_CAPTION_TRACKS} caption tracks, the most there can be. Remove one to make captions from speech.` });
+    setSpeechAsk({ clipId });
+  };
+
+  const startSpeech = async (source: SpeechSource, language: string | null) => {
+    setSpeechAsk(null);
+    const abort = new AbortController();
+    speechAbort.current = abort;
+    setSpeechJob({ progress: { stage: 'mixing', done: 0, total: 0 }, abort });
+    const r = await captionsFromSpeech({
+      project,
+      ready: readyMedia,
+      source,
+      language,
+      signal: abort.signal,
+      onProgress: (progress) => {
+        if (speechAbort.current === abort) setSpeechJob({ progress, abort });
+      },
+    });
+    if (speechAbort.current !== abort) return;
+    speechAbort.current = null;
+    setSpeechJob(null);
+    if (!r.ok) {
+      // Cancelled: nothing on the timeline changed.
+      if (r.cancelled) return onMessage({ text: 'Stopped making captions from speech. Nothing was added.' });
+      return onMessage({ text: r.message });
+    }
+    if (r.cues.length === 0) return onMessage({ text: 'No speech was heard, so no captions were made.' });
+    const offered = CAPTION_LANGUAGES.some((l) => l.id === r.language);
+    let added: { count: number; trackId: string | null } = { count: 0, trackId: null };
+    // On the project as it is now: you may have kept working meanwhile.
+    update((p) => {
+      const placed = placeCues(p, r.cues, 'From speech', 0);
+      added = { count: placed.count, trackId: placed.trackId };
+      if (!placed.trackId) return p;
+      return offered ? setCaptionLanguage(placed.project, placed.trackId, r.language) : placed.project;
+    });
+    if (!added.trackId) return onMessage({ text: `There are already ${MAX_CAPTION_TRACKS} caption tracks, so the captions from speech couldn't be added. Remove a caption track and try again.` });
+    onMessage({
+      text: `Made ${added.count === 1 ? '1 caption' : `${added.count} captions`} from speech, in ${offered ? languageName(r.language) : 'the language heard'}, on a new caption track, From speech. Check them: speech to text makes mistakes, especially with names. Ctrl+Z undoes this.`,
+    });
+  };
+
+  const cancelSpeech = () => speechAbort.current?.abort();
 
   // ---- typing captions (stop 3d) ----
 
@@ -747,6 +807,8 @@ export function Editor({
 
       {splitter.bar}
 
+      {speechJob && <SpeechStrip progress={speechJob.progress} onCancel={cancelSpeech} />}
+
       <Timeline
         grow={splitter.height !== null}
         visible={visible}
@@ -779,6 +841,7 @@ export function Editor({
         onEditCaption={editCaption}
         onDropCaptions={(paths) => void loadCaptions(paths)}
         onImportCaptions={() => void chooseCaptions()}
+        onCaptionsFromSpeech={askSpeech}
         selectRequest={selectRequest}
         onTrackLayer={(id) => {
           setLayerTrack(id);
@@ -787,6 +850,7 @@ export function Editor({
       />
 
       {exporting && <ExportDialog project={project} projectPath={path} name={name} ready={readyMedia} forceSoftware={exportSoftware} onClose={() => setExporting(false)} />}
+      {speechAsk && <SpeechDialog project={project} clipId={speechAsk.clipId} onStart={(source, language) => void startSpeech(source, language)} onCancel={() => setSpeechAsk(null)} />}
       {exportingCaptions && <CaptionExportDialog project={project} projectPath={path} name={name} onClose={() => setExportingCaptions(false)} />}
       {captionImport && (
         <Dialog title="Import captions" onCancel={() => setCaptionImport(null)} testId="caption-import-dialog">

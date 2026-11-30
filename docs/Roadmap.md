@@ -502,6 +502,20 @@ From the plan, section 3.4:
 - The `.srt` file written by the export, read back, has the same text and times as the timeline, to the frame.
 - Exporting captions only, as `.srt` and `.vtt`, gives files other programs read (checked against the SRT and WebVTT rules).
 
+### Stop 3f: captions from speech
+
+From the plan, section 4:
+- **Make captions from speech** (in a track's menu, or a sound clip's menu) listens to the timeline's mix, or one clip, and writes captions onto a new caption track.
+- The language is found by itself, or chosen. Words are grouped into captions of up to two lines of 42 letters and at most 7 seconds, breaking at pauses and sentence ends.
+- A progress bar and Cancel; it runs while you keep working. Everything runs on this PC.
+- Option A, measured first: Transformers.js and ONNX Runtime Web, with Whisper base shipped with the installer.
+
+**Required checks:**
+- Measured first: the speed and memory of option A on this PC, reported before any package is added.
+- Spoken test sentences (made with Windows' text-to-speech) come back with their words, allowing for small mistakes, at the right times, within a few frames.
+- Cancel stops it straight away and leaves the timeline as it was.
+- Zero network requests while it runs, on the development build and the packaged app.
+
 **Not in Phase 3:** colour over time, curves and masks, HDR and colour management, exporting LUTs, captions inside the video file, translation, and ASS/SSA captions (plan, section 7).
 
 ## Phase 4: the ecosystem

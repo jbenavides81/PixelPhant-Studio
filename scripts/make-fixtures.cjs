@@ -183,6 +183,97 @@ function wav(seconds, freq, sr = 48000, level = 0.2) {
   return Buffer.concat([h, data]);
 }
 
+// Spoken test sentences (stop 3f): made with Windows' own text-to-speech (System.Speech, built
+// into Windows), never recorded. Each sentence is spoken on its own, its silence trimmed, and they
+// are joined with known pauses, so the time each starts and ends is known to the sample.
+const SENTENCES = [
+  'The morning light came slowly over the hills behind the old farm.',
+  'She opened the window and listened to the birds in the garden.',
+  'A small boat was moving across the lake toward the wooden pier.',
+  'We need to finish the report before the meeting on Thursday afternoon.',
+  'He poured a cup of coffee and sat down to read the newspaper.',
+  'Please remember to turn off the lights when you leave the room.',
+  'The children were building a castle out of sand near the water.',
+  'At night you can see thousands of stars from the desert.',
+];
+const SPEECH_SCRIPT = `param([string]$List, [string]$Dir)
+Add-Type -AssemblyName System.Speech
+$voices = @('Microsoft David Desktop', 'Microsoft Zira Desktop')
+$fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
+$lines = Get-Content -Encoding UTF8 $List
+for ($i = 0; $i -lt $lines.Count; $i++) {
+  $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+  $s.SelectVoice($voices[$i % 2])
+  $s.SetOutputToWaveFile((Join-Path $Dir ('{0}.wav' -f $i)), $fmt)
+  $s.Speak($lines[$i])
+  $s.Dispose()
+}
+`;
+
+/** The sentences spoken, joined with pauses, as a 48 kHz stereo WAV, and when each is said. */
+function speech() {
+  const { execFileSync } = require('node:child_process');
+  const dir = fs.mkdtempSync(path.join(OUT, 'speech-'));
+  const list = path.join(dir, 'sentences.txt');
+  const script = path.join(dir, 'speak.ps1');
+  fs.writeFileSync(list, SENTENCES.join('\r\n'), 'utf8');
+  fs.writeFileSync(script, SPEECH_SCRIPT, 'utf8');
+  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, list, dir], { stdio: 'ignore' });
+  const IN = 16000;
+  const OUT_RATE = 48000;
+  const pauses = [0.8, 1.3, 0.6, 2.0, 0.9, 1.1, 0.7];
+  const parts = [];
+  const sentences = [];
+  let at = 1.0;
+  parts.push(new Int16Array(Math.round(at * IN)));
+  SENTENCES.forEach((text, i) => {
+    const b = fs.readFileSync(path.join(dir, `${i}.wav`));
+    const pcm = new Int16Array(b.buffer, b.byteOffset + 44, (b.length - 44) >> 1);
+    let s = 0;
+    while (s < pcm.length && Math.abs(pcm[s]) <= 300) s++;
+    let e = pcm.length;
+    while (e > s && Math.abs(pcm[e - 1]) <= 300) e--;
+    const said = pcm.slice(s, e);
+    sentences.push({ text, start: Math.round(at * 1000) / 1000, end: Math.round((at + said.length / IN) * 1000) / 1000 });
+    parts.push(said);
+    at += said.length / IN;
+    const gap = i < pauses.length ? pauses[i] : 1.5;
+    parts.push(new Int16Array(Math.round(gap * IN)));
+    at += Math.round(gap * IN) / IN;
+  });
+  fs.rmSync(dir, { recursive: true, force: true });
+  const all = new Int16Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    all.set(p, o);
+    o += p.length;
+  }
+  // Three times the samples (straight lines between them), on both sides.
+  const n = all.length * 3;
+  const data = Buffer.alloc(n * 4);
+  for (let i = 0; i < n; i++) {
+    const x = i / 3;
+    const j = Math.floor(x);
+    const v = Math.round(all[j] + ((all[Math.min(all.length - 1, j + 1)] - all[j]) * (x - j)));
+    data.writeInt16LE(v, i * 4);
+    data.writeInt16LE(v, i * 4 + 2);
+  }
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0);
+  h.writeUInt32LE(36 + data.length, 4);
+  h.write('WAVEfmt ', 8);
+  h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20);
+  h.writeUInt16LE(2, 22);
+  h.writeUInt32LE(OUT_RATE, 24);
+  h.writeUInt32LE(OUT_RATE * 4, 28);
+  h.writeUInt16LE(4, 32);
+  h.writeUInt16LE(16, 34);
+  h.write('data', 36);
+  h.writeUInt32LE(data.length, 40);
+  return { bytes: Buffer.concat([h, data]), sentences, seconds: n / OUT_RATE };
+}
+
 app.whenReady().then(async () => {
   try {
     fs.rmSync(OUT, { recursive: true, force: true });
@@ -246,6 +337,10 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(OUT, 'x-truncated.mp4'), a.subarray(0, Math.floor(a.length * 0.6)));
     fs.writeFileSync(path.join(OUT, 'y-not-video.mp4'), 'This is a text file with a video file name. It is not a video.\n');
     fs.writeFileSync(path.join(OUT, 'z-empty.mp4'), Buffer.alloc(0));
+    const spoken = speech();
+    fs.writeFileSync(path.join(OUT, 'w-speech.wav'), spoken.bytes);
+    manifest.speech = { 'w-speech.wav': { seconds: spoken.seconds, sentences: spoken.sentences } };
+    console.log(`ok   w-speech.wav: ${spoken.sentences.length} spoken sentences, ${spoken.seconds.toFixed(1)} s`);
     manifest.other = {
       'g-tone.wav': 'WAV, 3 s, 440 Hz, 48 kHz stereo',
       'j-tone-loud.wav': 'WAV, 3 s, 440 Hz, loudest point at half of full scale (-6.02 dB)',
@@ -269,6 +364,7 @@ app.whenReady().then(async () => {
       'x-truncated.mp4': 'the first 60% of a-1080p30.mp4 (damaged)',
       'y-not-video.mp4': 'a text file with a video name',
       'z-empty.mp4': 'zero bytes',
+      'w-speech.wav': "WAV, 48 kHz stereo: 8 sentences spoken by Windows' text-to-speech, with pauses; manifest.speech says when each is said",
     };
 
     // Read every video back and check every frame's number.

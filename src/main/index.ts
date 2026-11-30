@@ -14,6 +14,7 @@ import { Cache } from './cache';
 import { ExportFiles } from './exportFiles';
 import { chooseCaptions, chooseMedia, chooseOne, closeMedia, closeMediaUnder, facts, fingerprint, listFolder, openCount, openMedia, places, readMedia } from './media';
 import { buildMenu } from './menu';
+import { SPEECH_MODEL_FILES, speechModelFile, speechModelReady } from './models';
 import { APP_ORIGIN, blockNetwork, registerAppScheme, serveApp } from './network';
 import { isTestWindow, placeAndShow } from './placement';
 import { clearRecent, forgetRecent, openProjectDialog, openProjectPath, recentProjects, saveProject } from './projects';
@@ -267,6 +268,9 @@ function registerHandlers(): void {
     return suggestion(target);
   });
   ipcMain.handle('export:begin', (_e, target: unknown, mediaPaths: unknown, captions: unknown) => exportFiles.begin(target, mediaPaths, captions));
+  ipcMain.handle('speech:model-ready', () => speechModelReady());
+  ipcMain.handle('speech:model-files', () => [...SPEECH_MODEL_FILES]);
+  ipcMain.handle('speech:model-file', (_e, name: unknown) => speechModelFile(name));
   ipcMain.handle('captions:save', (_e, projectPath: unknown, base: unknown, ext: unknown, text: unknown) => saveCaptions(win(), projectPath, base, ext, text));
   ipcMain.handle('export:write', (_e, job: unknown, position: unknown, bytes: unknown) => exportFiles.write(job, position, bytes));
   ipcMain.handle('export:finish', (_e, job: unknown) => exportFiles.finish(job));

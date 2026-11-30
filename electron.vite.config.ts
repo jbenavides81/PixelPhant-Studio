@@ -25,6 +25,16 @@ export default defineConfig({
   },
   renderer: {
     root: path('src/renderer'),
+    // Trial mode's window is cross-origin isolated too, as the built app (src/main/network.ts).
+    server: { headers: { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp', 'Cross-Origin-Resource-Policy': 'same-origin' } },
+    resolve: {
+      alias: {
+        // Speech to text (stop 3f) runs on the processor only, so Transformers.js gets ONNX
+        // Runtime's processor-only build instead of the graphics-card one (half the size).
+        'onnxruntime-web/webgpu': path('node_modules/onnxruntime-web/dist/ort.wasm.bundle.min.mjs'),
+        'ort-runtime': path('node_modules/onnxruntime-web/dist'),
+      },
+    },
     worker: { format: 'es' },
     build: {
       outDir: path('out/renderer'),

@@ -256,6 +256,7 @@ export function Timeline({
   onEditCaption,
   onDropCaptions,
   onImportCaptions,
+  onCaptionsFromSpeech,
   selectRequest = null,
   grow = false,
 }: {
@@ -302,6 +303,8 @@ export function Timeline({
   onDropCaptions?: (paths: string[], frame: number) => void;
   /** Import captions, from a caption track's menu. */
   onImportCaptions?: () => void;
+  /** Make captions from speech (stop 3f): from the timeline's mix, or from one sound clip. */
+  onCaptionsFromSpeech?: (soundClipId?: string) => void;
   /** Clips to select, from outside the timeline (a title added from the Titles tab). */
   selectRequest?: { ids: string[]; n: number } | null;
 }) {
@@ -1742,6 +1745,7 @@ export function Timeline({
                 onRemoveFades={() => edit((p) => setFade(setFade(p, live.size ? live : [menu.id], 'in', 0), live.size ? live : [menu.id], 'out', 0))}
                 onResetLevel={() => edit((p) => setClipGain(p, live.size ? live : [menu.id], 0))}
                 onNormalize={() => void normalize(live.size ? [...live] : [menu.id])}
+                onSpeech={onCaptionsFromSpeech ? (id) => onCaptionsFromSpeech(id) : undefined}
                 onPanCrop={onPanCrop && !findClip(project, menu.id)?.clip.title ? () => onPanCrop(menu.id) : undefined}
                 onCopyColour={() => copyColour(menu.id)}
                 onPasteColour={() => pasteColour(menu.id)}
@@ -1791,6 +1795,7 @@ export function Timeline({
                 onRemove={removeTrackById}
                 onLayer={(id) => onTrackLayer?.(id)}
                 onImportCaptions={onImportCaptions}
+                onSpeech={onCaptionsFromSpeech ? () => onCaptionsFromSpeech() : undefined}
               />
             )}
             {end === 0 && !drop && (
@@ -2357,6 +2362,7 @@ function ClipMenuPopup({
   onRemoveFades,
   onResetLevel,
   onNormalize,
+  onSpeech,
   onPanCrop,
   onCopyColour,
   onPasteColour,
@@ -2378,6 +2384,8 @@ function ClipMenuPopup({
   onRemoveFades: () => void;
   onResetLevel: () => void;
   onNormalize: () => void;
+  /** Make captions from a sound clip's speech (stop 3f), given the sound clip's id. */
+  onSpeech?: (soundClipId: string) => void;
   onPanCrop?: () => void;
   onCopyColour: () => void;
   onPasteColour: () => void;
@@ -2392,6 +2400,8 @@ function ClipMenuPopup({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const hasSound = kind === 'audio' || (!!clip.linkedTo && !!findClip(project, clip.linkedTo));
+  // The sound clip itself: this one, or the sound linked to this picture.
+  const soundClip = kind === 'audio' ? clip.id : clip.linkedTo && findClip(project, clip.linkedTo)?.track.kind === 'audio' ? clip.linkedTo : null;
   // Kept inside the window: it opens upwards or leftwards when there's no room below or right.
   const [place, setPlace] = useState({ left: x, top: y });
   useLayoutEffect(() => {
@@ -2562,6 +2572,14 @@ function ClipMenuPopup({
       <button type="button" role="menuitem" className="pp-menu-item" disabled={!hasSound} onClick={act(onResetLevel)} data-testid="menu-reset-level">
         Reset the level to 0 dB
       </button>
+      {onSpeech && (
+        <>
+          <div className="pp-menu-sep" />
+          <button type="button" role="menuitem" className="pp-menu-item" disabled={!soundClip} onClick={act(() => soundClip && onSpeech(soundClip))} data-testid="menu-speech-clip">
+            Make captions from this clip's speech…
+          </button>
+        </>
+      )}
     </div>
   );
 }
@@ -2652,6 +2670,7 @@ function TrackHead({
       aria-label={`${name}, ${kindWord(track.kind)} track${track.lock ? ', locked' : ''}${track.hidden ? ', hidden' : ''}${track.mute ? ', muted' : ''}${track.solo ? ', solo' : ''}`}
       data-testid="track-head"
       data-track-head={track.id}
+      data-language={track.language ?? ''}
       data-kind={track.kind}
       data-locked={track.lock ? 'true' : undefined}
       style={{ height }}
@@ -2770,6 +2789,7 @@ function TrackMenuPopup({
   onRemove,
   onLayer,
   onImportCaptions,
+  onSpeech,
 }: {
   project: Project;
   track: Track | null;
@@ -2782,6 +2802,7 @@ function TrackMenuPopup({
   onRemove: (id: string) => void;
   onLayer: (id: string) => void;
   onImportCaptions?: () => void;
+  onSpeech?: () => void;
 }) {
   const menu = usePopupMenu(x, y, onClose);
   const act = (f: () => void) => () => {
@@ -2841,6 +2862,11 @@ function TrackMenuPopup({
       {onImportCaptions && (
         <button type="button" role="menuitem" className="pp-menu-item" disabled={full('caption')} onClick={act(onImportCaptions)} data-testid="menu-import-captions">
           Import captions… (Ctrl+Shift+I)
+        </button>
+      )}
+      {onSpeech && (
+        <button type="button" role="menuitem" className="pp-menu-item" disabled={full('caption') || !project.tracks.some((t) => t.kind === 'audio' && t.clips.length)} onClick={act(onSpeech)} data-testid="menu-speech">
+          Make captions from speech…
         </button>
       )}
       {track && (
