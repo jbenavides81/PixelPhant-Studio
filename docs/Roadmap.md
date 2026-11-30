@@ -572,6 +572,18 @@ From the plan, section 4:
 - A missing project, a damaged one, missing media, and a file already there each give a plain message and a non-zero exit code, and leave no `.partial` file.
 - Zero network requests, on the development build and the packaged app.
 
+### Stop 4c: the BC6 app kit
+
+From the plan, section 5:
+- A new repo, `bc6-app-kit`, next to this one, with the parts both apps share and their own tests: the network block, window placement, safe file writing, the settings store, the style guard and contrast check, BC6's theme presets, and trial mode.
+- This app carries an exact copy in `src/kit/`, with `kit.json` naming the kit's version and each file's checksum; `npm run kit:update` copies a newer version in.
+- Unchanged in what the app does. ScribeForge isn't touched: it takes up the kit in its own plan.
+
+**Required checks:**
+- Every existing test passes, on the development build and the packaged app.
+- The kit's own tests pass in its repo.
+- A copy changed by hand in `src/kit/` makes a test fail, naming the file.
+
 **Not in Phase 4:** backing up footage, live syncing between PCs, the app going online in any way, signing the installer, changing ScribeForge, and the ideas for later below (plan, section 10).
 
 ---

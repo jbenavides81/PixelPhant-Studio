@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 3.2.0:** a layered video editor with colour and captions, now keeping backups of your projects and rendering from the command line. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, adjust each clip's colour or give it a LUT and judge it on scopes, import or type captions, or make them from speech on your PC, and export an MP4 or a WebM, with the captions burned in or as a file beside it. 4K footage gets small preview copies, so it edits smoothly. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
+**Version 3.3.0:** a layered video editor with colour and captions, now keeping backups of your projects and rendering from the command line. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, adjust each clip's colour or give it a LUT and judge it on scopes, import or type captions, or make them from speech on your PC, and export an MP4 or a WebM, with the captions burned in or as a file beside it. 4K footage gets small preview copies, so it edits smoothly. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -277,7 +277,7 @@ Other graphics cards, and PCs without one, work too.
 
 ## Installing
 
-1. Run `PixelPhant-Studio-Setup-3.2.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+1. Run `PixelPhant-Studio-Setup-3.3.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
 2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
 3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
 4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.
@@ -329,6 +329,11 @@ PixelPhantΩ Studio is an Electron app (React and TypeScript).
 - **Preview copies** are made by Mediabunny too, from your file into the cache (`src/renderer/src/media/copies.ts`). Making them waits while the preview plays, so it never makes playback stutter.
 - **Speech to text** runs [Transformers.js](https://github.com/huggingface/transformers.js) and ONNX Runtime Web on the processor, in a worker (`src/renderer/src/media/speechWorker.ts`), with OpenAI's Whisper base model. The model's files are read from the app's own folder through the bridge; nothing is ever downloaded by the app.
 - **Media files are only ever read.** The app's main process opens them read-only and hands the window only the pieces it asks for, so a 20 GB file is never loaded whole.
+- **The BC6 app kit** in `src/kit/` holds the parts BC6's apps share: the network block, window placement, safe file writing, the settings store, the style rules, BC6's themes and the contrast check, and trial mode. It's an exact copy of the `bc6-app-kit` repo, checked by a test against its `kit.json`: a file changed by hand there makes the test fail. To change the kit, change it in `bc6-app-kit` and copy the new version in, with that repo next to this one:
+
+  ```bash
+  npm run kit:update
+  ```
 
 ## Running it from source
 
