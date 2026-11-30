@@ -516,6 +516,19 @@ From the plan, section 4:
 - Cancel stops it straight away and leaves the timeline as it was.
 - Zero network requests while it runs, on the development build and the packaged app.
 
+### Stop 3g: 3.0 release
+
+**Release:**
+- The full README.
+- A manual test covering all of Phase 3 (`docs/manual-tests/v3-full.md`), on the installed app.
+- The installer, built and tested.
+- Version 3.0.0.
+
+**Required checks:**
+- The whole suite passes on the installed app's files (the packaged app).
+- A fresh install, trial mode and an uninstall all work, and the uninstall leaves the owner's projects alone.
+- THIRD-PARTY-NOTICES.md lists everything shipped, the speech model included.
+
 **Not in Phase 3:** colour over time, curves and masks, HDR and colour management, exporting LUTs, captions inside the video file, translation, and ASS/SSA captions (plan, section 7).
 
 ## Phase 4: the ecosystem

@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 2.6.0:** a layered video editor, now with colour adjustments, LUTs, scopes and captions, made from speech on your PC if you like. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, adjust each clip's colour or give it a LUT and judge it on scopes, import, type or make captions from speech, and export an MP4 or a WebM, with the captions burned in or as a file beside it. 4K footage gets small preview copies, so it edits smoothly. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
+**Version 3.0.0:** a layered video editor with colour and captions. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, adjust each clip's colour or give it a LUT and judge it on scopes, import or type captions, or make them from speech on your PC, and export an MP4 or a WebM, with the captions burned in or as a file beside it. 4K footage gets small preview copies, so it edits smoothly. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -240,12 +240,12 @@ Other graphics cards, and PCs without one, work too.
 
 ## Installing
 
-1. Run `PixelPhant-Studio-Setup-2.6.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+1. Run `PixelPhant-Studio-Setup-3.0.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
 2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
 3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
 4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.
 
-You need Windows 10 or 11, 64-bit. A graphics card makes 4K editing and exporting much faster, but isn't required.
+You need Windows 10 or 11, 64-bit. A graphics card makes 4K editing and exporting much faster, but isn't required. Making captions from speech uses about 1.2 GB of memory while it runs. The installer is about 155 MB, most of it Electron and the speech-to-text model.
 
 ## Uninstalling
 
@@ -259,6 +259,7 @@ Open Windows **Settings > Apps > Installed apps**, find **PixelPhantΩ Studio**,
 | What | Where |
 |---|---|
 | The app | `%LOCALAPPDATA%\Programs\PixelPhant Studio` (or the folder you chose) |
+| The speech-to-text model | Inside the app's folder, in `resources\models`; uninstalling removes it |
 | Settings | `%APPDATA%\PixelPhant Studio\settings.json` |
 | Recovery copies | `%APPDATA%\PixelPhant Studio\Recovery` |
 | Thumbnails, waveforms and preview copies | `%APPDATA%\PixelPhant Studio\Cache` (5 GB by default; **Clear cache** in Settings) |
@@ -272,6 +273,8 @@ A project never depends on the cache: clearing it only means thumbnails, wavefor
 - **A clip shows as offline.** Its file was moved, renamed or deleted. Choose **Find file** in Project media to link it again. Exporting waits until every file on the timeline is found.
 - **A file won't import.** The message names the reason, such as a damaged file or a format it can't play yet (ProRes, for example). Converting the file to H.264 MP4 in another program works.
 - **The app closed unexpectedly.** Start it again and choose **Recover**.
+- **Captions from speech says the speech model isn't with the app.** Its files in the app's folder are missing or damaged. Installing again puts them back.
+- **Captions from speech gets a word wrong.** It often will, especially names: click the caption and type the right word in the Clip tab.
 - **Playback stutters on 4K.** Check About: if the graphics card isn't used for video, updating its driver usually helps.
 
 ## How it works
@@ -281,10 +284,10 @@ PixelPhantΩ Studio is an Electron app (React and TypeScript).
 - **Video** is decoded and encoded by WebCodecs, which is built into Electron and uses your graphics card where it can. [Mediabunny](https://github.com/Vanilagy/mediabunny) reads and writes the video files.
 - **No FFmpeg.** There's no separate FFmpeg program; the reasons and the measurements are in [docs/Phase0_Plan.md](docs/Phase0_Plan.md).
 - **Projects** are readable JSON, format version 11 (older projects still open; a project saved by a newer version says so plainly in an older one). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
-- **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, levels, pan and fades in `src/shared/mix.ts`, envelopes in `src/shared/envelopes.ts`, crossfades and transitions in `src/shared/transitions.ts`, titles in `src/shared/titles.ts` (drawn by `src/renderer/src/media/titles.ts`), speed in `src/shared/speed.ts` (the sound is stretched by `src/shared/stretch.ts`, keeping its pitch), and colour in `src/shared/colour.ts` (worked out on the graphics card by `src/renderer/src/media/colour.ts`), with `.cube` LUTs read by `src/shared/lut.ts` the scopes worked out by `src/shared/scopes.ts` (in a worker, so they never hold up playback), and captions in `src/shared/captions.ts`, with SRT and WebVTT files read and written by `src/shared/captionFiles.ts` and drawn by `src/renderer/src/media/captions.ts`, and captions from speech grouped by `src/shared/speech.ts`. Each is tested on its own, along with its undo.
+- **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, levels, pan and fades in `src/shared/mix.ts`, envelopes in `src/shared/envelopes.ts`, crossfades and transitions in `src/shared/transitions.ts`, titles in `src/shared/titles.ts` (drawn by `src/renderer/src/media/titles.ts`), speed in `src/shared/speed.ts` (the sound is stretched by `src/shared/stretch.ts`, keeping its pitch), and colour in `src/shared/colour.ts` (worked out on the graphics card by `src/renderer/src/media/colour.ts`), with `.cube` LUTs read by `src/shared/lut.ts`, the scopes worked out by `src/shared/scopes.ts` (in a worker, so they never hold up playback), and captions in `src/shared/captions.ts`, with SRT and WebVTT files read and written by `src/shared/captionFiles.ts` and drawn by `src/renderer/src/media/captions.ts`, and captions from speech grouped by `src/shared/speech.ts`. Each is tested on its own, along with its undo.
 - **Sound** is mixed by Chromium's built-in sound engine (the Web Audio API): each clip's level and fades, then its track's fader and pan, then the master. Every sound track plays at once.
 - **Pictures** from every video track that isn't hidden are decoded at once and drawn from Video 1 up (`src/renderer/src/media/draw.ts`), by the same code in the preview and the export, each with its position, size, crop, opacity and blend mode (`src/shared/layers.ts`). Blend modes are the canvas's own, drawn on the graphics card.
-- **The export** uses the same mixing code, rendered offline, and draws each picture with the same code as the preview. WebCodecs encodes the video (H.264, HEVC, VP9 or AV1) and the sound (AAC or Opus), and Mediabunny writes the MP4 or WebM in pieces that the app saves to disk.
+- **The export** uses the same mixing code, rendered offline, and draws each picture, and any burned-in captions, with the same code as the preview. WebCodecs encodes the video (H.264, HEVC, VP9 or AV1) and the sound (AAC or Opus), and Mediabunny writes the MP4 or WebM in pieces that the app saves to disk.
 - **Preview copies** are made by Mediabunny too, from your file into the cache (`src/renderer/src/media/copies.ts`). Making them waits while the preview plays, so it never makes playback stutter.
 - **Speech to text** runs [Transformers.js](https://github.com/huggingface/transformers.js) and ONNX Runtime Web on the processor, in a worker (`src/renderer/src/media/speechWorker.ts`), with OpenAI's Whisper base model. The model's files are read from the app's own folder through the bridge; nothing is ever downloaded by the app.
 - **Media files are only ever read.** The app's main process opens them read-only and hands the window only the pieces it asks for, so a 20 GB file is never loaded whole.
@@ -344,7 +347,7 @@ This gets the speech model first if it isn't in `models/` yet, then makes `relea
 The BC6 way: a plan first, then small stops, each tested and reviewed before it's committed.
 
 - Start with [docs/PixelPhant_Claude_Code_Prompt.md](docs/PixelPhant_Claude_Code_Prompt.md), [docs/PixelPhant_Video_Master_Outline.md](docs/PixelPhant_Video_Master_Outline.md) and [docs/Roadmap.md](docs/Roadmap.md).
-- Manual test scripts are in [docs/manual-tests](docs/manual-tests). [v2-full.md](docs/manual-tests/v2-full.md) covers all of version 2.0 on the installed app, and [v1-full.md](docs/manual-tests/v1-full.md) version 1.0.
+- Manual test scripts are in [docs/manual-tests](docs/manual-tests). [v3-full.md](docs/manual-tests/v3-full.md) covers all of version 3.0 on the installed app, [v2-full.md](docs/manual-tests/v2-full.md) version 2.0, and [v1-full.md](docs/manual-tests/v1-full.md) version 1.0.
 
 ## Licence
 

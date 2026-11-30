@@ -42,7 +42,7 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
     group: 'Tracks',
     keys: [
       ['Tab to a track name', 'Its buttons: show or hide (video), mute and solo (sound), lock, and the track menu'],
-      ['Menu key or Shift+F10 on a track name', 'Open the track menu: rename, move up or down, add a video or sound track, remove the track'],
+      ['Menu key or Shift+F10 on a track name', 'Open the track menu: rename, move up or down, add a video, sound or caption track, import captions, make captions from speech, remove the track'],
       ['F2 on a track name', 'Rename the track (Enter keeps the name, Escape doesn’t)'],
       ['Alt+Up arrow, Alt+Down arrow on a track name', 'Move the track up or down. The top video track is drawn over the ones below'],
     ],
@@ -69,7 +69,7 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
       ['Shift+]', "Fade out from the playhead to the selected clip's end"],
       ['Alt+Shift+[, Alt+Shift+]', 'The same fade on the picture and its sound together'],
       ['Alt while dragging a fade handle', 'Fade the picture and its sound together'],
-      ['Menu key or Shift+F10', 'Open the clip menu: fade shapes, match fades, remove fades, Normalize, reset the level'],
+      ['Menu key or Shift+F10', 'Open the clip menu: fade shapes, match fades, remove fades, Normalize, reset the level, make captions from the clip’s speech'],
       ['E', 'Envelopes: show volume, pan or opacity envelopes on the clips, or none (the Envelopes choice above the timeline)'],
       ['Double-click a clip, with envelopes showing', 'Add a point to its envelope, on the line'],
       ['Insert, with envelopes showing', 'Add a point at the playhead on the selected clip'],
