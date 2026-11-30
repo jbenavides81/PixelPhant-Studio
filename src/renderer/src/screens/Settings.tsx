@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { sizeText } from '../../../shared/media';
+import { BACKUPS_FOLDER, BACKUPS_KEEP_CHOICES } from '../../../shared/backups';
 import { AUTOSAVE_MINUTES, CACHE_LIMIT_GB, type Settings as SettingsType, type SettingsChange } from '../../../shared/settings';
 import { cssVariables, PRESETS, THEME_CHOICES, type TextSize } from '../../../shared/themes';
 
@@ -14,15 +15,20 @@ const api = window.pixelphant;
 export function Settings({
   settings,
   onChange,
+  onSettings,
   onClearCache,
 }: {
   settings: SettingsType;
   onChange: (change: SettingsChange) => void;
+  /** The settings after the backup folder is chosen (stop 4a). */
+  onSettings: (settings: SettingsType) => void;
   onClearCache: () => Promise<void>;
 }) {
   const [usage, setUsage] = useState<{ bytes: number; items: number } | null>(null);
+  const [oneDrive, setOneDrive] = useState<string | null>(null);
   useEffect(() => {
     void api.cacheUsage().then(setUsage);
+    void api.oneDriveFolder().then(setOneDrive);
   }, []);
   return (
     <div className="pp-screen pp-settings">
@@ -129,6 +135,47 @@ export function Settings({
           </button>
         </div>
         <p className="pp-muted">Clearing the cache never changes a project or your media. Thumbnails, waveforms and preview copies are simply made again.</p>
+      </fieldset>
+
+      <fieldset className="pp-section" data-testid="backups-settings">
+        <legend>
+          <h2>Backups</h2>
+        </legend>
+        <p className="pp-muted">
+          Each time you save a project with changes, a copy can be kept in a folder you choose. Choose a folder that OneDrive or Google Drive syncs, and the copies are kept safe in your cloud account
+          too. Only the project file is copied, never your videos, sounds or pictures.
+        </p>
+        <label className="pp-check">
+          <input type="checkbox" checked={settings.backupsOn} disabled={!settings.backupFolder} data-testid="backups-on" onChange={(e) => onChange({ backupsOn: e.target.checked })} />
+          Keep a backup of each project when it's saved
+        </label>
+        <div className="pp-row">
+          <span className="pp-ellipsis" data-testid="backup-folder" title={settings.backupFolder}>
+            {settings.backupFolder ? `In ${settings.backupFolder}\\${BACKUPS_FOLDER}` : 'No folder chosen yet.'}
+          </span>
+          <button type="button" className="pp-button" onClick={() => void api.chooseBackupFolder().then(onSettings)} data-testid="backup-choose">
+            Choose a folder…
+          </button>
+          {oneDrive && settings.backupFolder !== oneDrive && (
+            <button type="button" className="pp-button" onClick={() => void api.chooseBackupFolder(oneDrive).then(onSettings)} data-testid="backup-onedrive">
+              Use OneDrive
+            </button>
+          )}
+        </div>
+        <label className="pp-field">
+          <span>Copies kept of each project</span>
+          <select value={settings.backupsKeep} onChange={(e) => onChange({ backupsKeep: Number(e.target.value) as SettingsType['backupsKeep'] })} data-testid="backups-keep">
+            {BACKUPS_KEEP_CHOICES.map((n) => (
+              <option key={n} value={n}>
+                The newest {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="pp-muted">
+          A project file holds your media files' names and folders, your titles' and captions' text, and your edits. In a synced folder, these are in your cloud account, as readable as they are on this
+          PC. File &gt; Open a backup… opens a copy.
+        </p>
       </fieldset>
     </div>
   );

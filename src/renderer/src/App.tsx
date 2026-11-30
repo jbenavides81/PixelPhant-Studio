@@ -11,6 +11,7 @@ import { Icon, type IconName } from './components/Icon';
 import { About } from './screens/About';
 import { Editor } from './editor/Editor';
 import { RecoverDialog } from './screens/Recover';
+import { BackupsDialog } from './screens/BackupsDialog';
 import { forgetAll } from './media/thumbs';
 import { Settings } from './screens/Settings';
 import { Shortcuts } from './screens/Shortcuts';
@@ -31,6 +32,8 @@ interface OpenProject {
   history: History;
   /** Its recovery copy's name in the data folder's Recovery folder (autosave writes it). */
   recoveryId: string;
+  /** A backup opened as a copy (stop 4a): where it was read from, for finding media by relative path, and where Save starts. */
+  backup?: { base: string; suggest: string };
 }
 
 const newRecoveryId = () => crypto.randomUUID();
@@ -277,17 +280,54 @@ export function App() {
   const save = useCallback(async (saveAs: boolean) => {
     const current = projectRef.current;
     if (!current) return;
-    const result = await api.saveProject({ project: current.data, path: current.path, saveAs });
+    const result = await api.saveProject({ project: current.data, path: current.path, saveAs, ...(current.backup ? { suggest: current.backup.suggest } : {}) });
     if (result.ok) {
       // The saved copy has the media paths relative to the new place: that's now the project. It
       // replaces the current data in place, so undo steps still lead back from it.
-      setProject((p) => (p && p.data === current.data ? { ...p, data: result.project, path: result.path, saved: result.project } : p && { ...p, path: result.path }));
-      setMessage({ text: `Saved ${projectName(result.path)}.` });
+      setProject((p) => (p && p.data === current.data ? { ...p, data: result.project, path: result.path, saved: result.project, backup: undefined } : p && { ...p, path: result.path, backup: undefined }));
+      const b = result.backup;
+      setMessage({
+        text: `Saved ${projectName(result.path)}${b?.ok && b.made ? ', and kept a backup' : ''}.${b && !b.ok ? ` The backup couldn't be made: ${b.message}` : ''}`,
+      });
       setRecent(await api.recentProjects());
     } else if (result.reason === 'failed') {
       setMessage({ text: result.message });
     }
   }, []);
+
+  // ---- backups (stop 4a) ----
+
+  const [showBackups, setShowBackups] = useState(false);
+  const openBackups = useCallback(() => {
+    const current = projectRef.current;
+    if (!current?.path) {
+      setMessage({ text: current ? 'Save the project first: backups are kept for saved projects.' : 'Open a project first, then open one of its backups.' });
+      return;
+    }
+    setShowBackups(true);
+  }, []);
+
+  /** Opens a backup as a copy: unsaved, with no project file, so the project file isn't touched. */
+  const openBackup = useCallback(
+    async (backupPath: string) => {
+      const current = projectRef.current;
+      if (!current?.path) return;
+      setShowBackups(false);
+      if (!(await mayReplace())) return;
+      const result = await api.openBackup(current.path, backupPath);
+      if (!result.ok) {
+        setMessage({ text: result.message });
+        return;
+      }
+      const stamp = /(\d{4}-\d{2}-\d{2} \d{2})\.(\d{2})\.\d{2}\.pphant$/i.exec(backupPath);
+      const name = projectName(current.path);
+      const suggest = current.path.replace(/[^\\/]+$/, `${name} (backup${stamp ? ` ${stamp[1]}.${stamp[2]}` : ''}).pphant`);
+      setProject({ session: ++sessions, data: result.project, path: null, saved: null, history: emptyHistory(), recoveryId: newRecoveryId(), backup: { base: result.base, suggest } });
+      setMessage({ text: `Opened a backup of ${name} as a copy. Your project file hasn't been changed: save the copy to keep it (Ctrl+S).` });
+      setScreen('project');
+    },
+    [mayReplace],
+  );
 
   const close = useCallback(async () => {
     if (!projectRef.current || !(await mayReplace())) return;
@@ -385,6 +425,7 @@ export function App() {
       api.onMenu((command: MenuCommand) => {
         if (command === 'new-project') void startNew();
         else if (command === 'open-project') void open();
+        else if (command === 'open-backup') openBackups();
         else if (command === 'save-project') void save(false);
         else if (command === 'save-project-as') void save(true);
         else if (command === 'close-project') void close();
@@ -398,7 +439,7 @@ export function App() {
         else if (command === 'redo') redo();
         else if (command === 'show-shortcuts') setShowShortcuts(true);
       }),
-    [startNew, open, save, close, importMedia, importCaptions, exportVideo, exportCaptions, undo, redo],
+    [startNew, open, openBackups, save, close, importMedia, importCaptions, exportVideo, exportCaptions, undo, redo],
   );
 
   // Drops the editor doesn't take itself: a project file opens; media needs a project first.
@@ -486,8 +527,9 @@ export function App() {
             key={project.session}
             visible={screen === 'project'}
             project={project.data}
-            name={projectName(project.path)}
+            name={project.backup ? projectName(project.backup.suggest) : projectName(project.path)}
             path={project.path}
+            mediaBase={project.backup?.base ?? null}
             unsaved={isUnsaved(project)}
             canUndo={project.history.past.length > 0}
             canRedo={project.history.future.length > 0}
@@ -520,6 +562,7 @@ export function App() {
           <Settings
             settings={settings}
             onChange={(c) => void changeSettings(c)}
+            onSettings={setSettings}
             onClearCache={async () => {
               await api.cacheClear();
               forgetAll();
@@ -534,6 +577,7 @@ export function App() {
       </main>
 
       {showShortcuts && <Shortcuts onClose={() => setShowShortcuts(false)} />}
+      {showBackups && project?.path && <BackupsDialog projectPath={project.path} name={projectName(project.path)} onOpen={(p) => void openBackup(p)} onClose={() => setShowBackups(false)} />}
       {offerRecovery && recoverable.length > 0 && (
         <RecoverDialog items={recoverable} onRecover={(id) => void recover(id)} onDiscard={discardRecovered} onLater={() => setOfferRecovery(false)} />
       )}

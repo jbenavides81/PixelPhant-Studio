@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 3.0.0:** a layered video editor with colour and captions. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, adjust each clip's colour or give it a LUT and judge it on scopes, import or type captions, or make them from speech on your PC, and export an MP4 or a WebM, with the captions burned in or as a file beside it. 4K footage gets small preview copies, so it edits smoothly. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
+**Version 3.1.0:** a layered video editor with colour and captions, now keeping backups of your projects. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, adjust each clip's colour or give it a LUT and judge it on scopes, import or type captions, or make them from speech on your PC, and export an MP4 or a WebM, with the captions burned in or as a file beside it. 4K footage gets small preview copies, so it edits smoothly. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -217,6 +217,16 @@ Caption tracks sit below the sound tracks: up to 4, one for each language.
 - A file that's already there is replaced only after asking, and a file the project uses is never replaced.
 - On the build PC, 10 minutes of 1080p30 exports as MP4 in about 2 minutes, and 4K at about 1.5 times real time. 30 seconds of 1080p30 takes about 6 seconds as VP9 and about 9 seconds as AV1.
 
+### Backups
+
+- **Settings, Backups:** choose a folder, and each time you save a project with changes, a copy is kept there: `<folder>\PixelPhant Studio backups\<project name>\<project name> 2026-11-30 14.05.32.pphant`. Choose a folder that OneDrive or Google Drive syncs (**Use OneDrive** appears when Windows has one), and the copies are in your cloud account too. A USB drive works as well.
+- **Off at first.** Saving with nothing changed adds no copy. The newest 20 copies of each project are kept (5 to 100); older ones are removed, and nothing else in the folder is ever touched.
+- **Only the project file is copied,** never your videos, sounds, pictures or LUT files: they're far bigger, and already wherever you keep them.
+- **If the folder isn't there** (a drive unplugged, OneDrive signed out), the project still saves at once, and a message says why the backup couldn't be made.
+- **File > Open a backup…** lists the open project's backups, newest first, with how many clips each has. The one you choose opens as a copy, so your project file isn't changed; saving it asks where, starting with a name beside the project.
+- **On another PC,** open a backup like any project. Its media paths are worked out from where the backup is, so media in the same synced folder is found by itself; anything else shows as offline, with **Find file**.
+- **What a synced folder shows:** a project file holds your media files' names and folders, your titles' and captions' text, and your edits. They aren't encrypted: they're in your own cloud account, as readable as on this PC.
+
 ### Autosave and recovery
 
 - While a project has changes you haven't saved, a recovery copy is written about every minute (Settings, **Autosave and cache**), and straight away after a big edit such as adding media.
@@ -240,7 +250,7 @@ Other graphics cards, and PCs without one, work too.
 
 ## Installing
 
-1. Run `PixelPhant-Studio-Setup-3.0.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+1. Run `PixelPhant-Studio-Setup-3.1.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
 2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
 3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
 4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.
@@ -264,6 +274,7 @@ Open Windows **Settings > Apps > Installed apps**, find **PixelPhantΩ Studio**,
 | Recovery copies | `%APPDATA%\PixelPhant Studio\Recovery` |
 | Thumbnails, waveforms and preview copies | `%APPDATA%\PixelPhant Studio\Cache` (5 GB by default; **Clear cache** in Settings) |
 | Trial mode's data | `%APPDATA%\PixelPhant Studio Trial` |
+| Backups, when turned on | The folder you choose, in `PixelPhant Studio backups` (uninstalling leaves them) |
 | Projects and exports | Wherever you save them |
 
 A project never depends on the cache: clearing it only means thumbnails, waveforms and preview copies are made again.

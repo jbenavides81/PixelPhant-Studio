@@ -1072,3 +1072,64 @@ test('screenshots of captions from speech in every theme', async ({}, info) => {
   await answerDialogs(app, { messageResponse: 0 });
   await app.close();
 });
+
+// Backups (stop 4a): the Backups part of Settings, and File > Open a backup…, in every theme
+// (test-results/screens/backups-sheet.png).
+test('screenshots of backups in every theme', async ({}, info) => {
+  test.setTimeout(300_000);
+  mkdirSync(SCREENS, { recursive: true });
+  const folder = tempDir();
+  const work = tempDir();
+  const { app, win } = await launch(info.project.name);
+  await win.setViewportSize({ width: 1280, height: 800 });
+  await goTo(win, 'Settings');
+  await answerDialogs(app, { open: [folder] });
+  await win.getByTestId('backup-choose').click();
+  await expect(win.getByTestId('backups-on')).toBeChecked();
+  await newProject(win);
+  await importFiles(app, win, [path.join(FIXTURES, 'a-1080p30.mp4')]);
+  await expect(win.getByTestId('media-list').locator('[data-state="ready"]')).toHaveCount(1, { timeout: 30_000 });
+  await answerDialogs(app, { saveAs: path.join(work, 'Summer trip Ω.pphant'), messageResponse: 0 });
+  await menu(app, 'save-project');
+  await expect(win.getByTestId('save-state')).toHaveText('All changes saved');
+  await win.waitForTimeout(1100);
+  await win.getByTestId('media-list').locator('.pp-media-main').first().dragTo(win.getByTestId('timeline'), { targetPosition: { x: 1, y: 60 } });
+  await menu(app, 'save-project');
+  await expect(win.getByTestId('save-state')).toHaveText('All changes saved');
+  const shots: Buffer[] = [];
+  const themes = THEME_CHOICES.map((t) => t.id).filter((t) => t !== 'system');
+  for (const theme of themes) {
+    await setTheme(win, theme);
+    await goTo(win, 'Settings');
+    await win.getByTestId('backups-settings').scrollIntoViewIfNeeded();
+    shots.push(await win.screenshot());
+    await goTo(win, 'Project');
+    await menu(app, 'open-backup');
+    await expect(win.getByTestId('backup-item')).toHaveCount(2);
+    shots.push(await win.screenshot());
+    await win.getByTestId('backups-dialog').getByRole('button', { name: 'Cancel' }).click();
+    for (const [i, name] of ['backups-settings', 'backups-dialog'].entries()) writeFileSync(path.join(SCREENS, `${theme}-${name}.png`), shots[shots.length - 2 + i]);
+  }
+  const sheet = await win.evaluate(
+    async ({ images, columns }) => {
+      const W = 480;
+      const H = 300;
+      const c = document.createElement('canvas');
+      c.width = W * columns;
+      c.height = H * Math.ceil(images.length / columns);
+      const g = c.getContext('2d')!;
+      for (const [i, src] of images.entries()) {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        g.drawImage(img, (i % columns) * W, Math.floor(i / columns) * H, W, H);
+      }
+      return c.toDataURL('image/png');
+    },
+    { images: shots.map((x) => `data:image/png;base64,${x.toString('base64')}`), columns: 4 },
+  );
+  writeFileSync(path.join(SCREENS, 'backups-sheet.png'), Buffer.from(sheet.split(',')[1], 'base64'));
+  expect(shots.length).toBe(themes.length * 2);
+  await answerDialogs(app, { messageResponse: 0 });
+  await app.close();
+});

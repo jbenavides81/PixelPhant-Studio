@@ -533,11 +533,34 @@ From the plan, section 4:
 
 ## Phase 4: the ecosystem
 
-Its own plan first. Expected contents:
-- a shared BC6 app kit used by this app and ScribeForge;
-- project backups to a synced folder;
-- the contribution guide;
-- signed releases, following ScribeForge's process.
+Planned in [docs/Plan_Phase4.md](Plan_Phase4.md), approved with "go" on 2026-11-30, on the branch `phase-4`.
+
+| Stop | What | Version |
+|---|---|---|
+| 4a | Backups to a synced folder | 3.1.0 |
+| 4b | Rendering from the command line | 3.2.0 |
+| 4c | The BC6 app kit | 3.3.0 |
+| 4d | Contributing, and checks on GitHub | no new version |
+| 4e | Releases | 3.4.0 |
+
+Stops 4d and 4e wait until the repo is on GitHub (plan, question 9). Each stop's checks are added here as it starts.
+
+### Stop 4a: backups
+
+From the plan, section 3:
+- **Settings, Backups:** a folder you choose (OneDrive's suggested), off at first; a copy of the project file each time it's saved with changes; the newest 20 kept (5 to 100).
+- **File > Open a backup…** opens one as a copy, never replacing the project file.
+- Only the project file is copied, never media.
+
+**Required checks:**
+- A save makes one copy, and a second save with nothing changed makes none.
+- The copy opens with exactly the same project.
+- 20 kept: the 21st save removes the oldest copy, and nothing else in the folder.
+- A missing or unusable folder: the project still saves at once, and the message says why the backup failed.
+- No half-written copy is ever left under a real name.
+- Media files and LUTs are only read: checksums unchanged.
+
+**Not in Phase 4:** backing up footage, live syncing between PCs, the app going online in any way, signing the installer, changing ScribeForge, and the ideas for later below (plan, section 10).
 
 ---
 

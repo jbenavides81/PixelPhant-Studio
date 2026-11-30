@@ -9,6 +9,7 @@ export function buildMenu(win: BrowserWindow): void {
       submenu: [
         { label: '&New project', accelerator: 'CmdOrCtrl+N', click: send('new-project') },
         { label: '&Open project…', accelerator: 'CmdOrCtrl+O', click: send('open-project') },
+        { label: 'Open a &backup…', click: send('open-backup') },
         { label: '&Save project', accelerator: 'CmdOrCtrl+S', click: send('save-project') },
         { label: 'Save project &as…', accelerator: 'CmdOrCtrl+Shift+S', click: send('save-project-as') },
         { label: '&Close project', accelerator: 'CmdOrCtrl+W', click: send('close-project') },

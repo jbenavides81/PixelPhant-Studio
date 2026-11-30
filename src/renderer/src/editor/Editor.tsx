@@ -51,6 +51,7 @@ export function Editor({
   project,
   name,
   path,
+  mediaBase = null,
   unsaved,
   explorerFolder,
   previewVolume,
@@ -82,6 +83,8 @@ export function Editor({
   project: Project;
   name: string;
   path: string | null;
+  /** Where a backup opened as a copy was read from (stop 4a): its media's relative paths are from there. */
+  mediaBase?: string | null;
   unsaved: boolean;
   explorerFolder: string;
   previewVolume: number;
@@ -149,7 +152,7 @@ export function Editor({
       handle.timeline?.pause();
     }
   }, [visible, handle]);
-  const media = useProjectMedia(project, path, update, cacheGeneration);
+  const media = useProjectMedia(project, path ?? mediaBase, update, cacheGeneration);
   const readyKey = Object.entries(media.views)
     .filter(([, v]) => v.state === 'ready')
     .map(([id]) => id)

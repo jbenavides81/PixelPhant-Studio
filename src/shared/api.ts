@@ -57,12 +57,28 @@ export type OpenProjectResult =
   | { ok: false; reason: 'cancelled' }
   | { ok: false; reason: 'not-found' | 'unreadable' | 'too-large' | 'not-project'; path: string; message: string; detail: string[] };
 
-export type SaveProjectResult = { ok: true; path: string; project: Project } | { ok: false; reason: 'cancelled' } | { ok: false; reason: 'failed'; message: string };
+/** A backup made after saving (stop 4a): its path, or null when nothing had changed since the last one; or why it couldn't be made. */
+export type BackupResult = { ok: true; made: string | null } | { ok: false; message: string };
+
+/** `backup`: what happened to the backup, when backups are on. */
+export type SaveProjectResult = { ok: true; path: string; project: Project; backup?: BackupResult } | { ok: false; reason: 'cancelled' } | { ok: false; reason: 'failed'; message: string };
+
+/** One backup of a project: where it is, when it was saved (ISO time), and how many clips it has (null if it couldn't be read). */
+export interface BackupItem {
+  path: string;
+  savedAt: string;
+  clips: number | null;
+}
+export type BackupList = { ok: true; folder: string; items: BackupItem[] } | { ok: false; message: string };
+/** A backup opened as a copy: `project` with its media paths as they were; `base` is where it was read from, for finding moved media. */
+export type OpenBackupResult = { ok: true; project: Project; base: string } | { ok: false; message: string };
 
 export interface SaveProjectRequest {
   project: Project;
   /** Where it was opened from or last saved. Null: ask where to save. */
   path: string | null;
+  /** Where Save as starts, when `path` is null (a backup opened as a copy, stop 4a). */
+  suggest?: string;
   /** Always ask where to save (Save as). */
   saveAs: boolean;
 }
@@ -84,6 +100,7 @@ export type MenuCommand =
   | 'import-captions'
   | 'export'
   | 'export-captions'
+  | 'open-backup'
   | 'show-settings'
   | 'show-about'
   | 'undo'
@@ -159,6 +176,14 @@ export interface PixelPhantApi {
    * export folder, then the caption file's text written there safely.
    */
   saveCaptions(projectPath: string | null, base: string, ext: 'srt' | 'vtt', text: string): Promise<SaveCaptionsResult>;
+  /** Chooses the backup folder (stop 4a) with Windows' folder picker, or uses `folder` (OneDrive's, when suggested); the settings after. */
+  chooseBackupFolder(folder?: string): Promise<Settings>;
+  /** OneDrive's folder, when Windows says there is one. */
+  oneDriveFolder(): Promise<string | null>;
+  /** The open project's backups, newest first. */
+  listBackups(projectPath: string): Promise<BackupList>;
+  /** Reads one of the project's backups, to open as a copy. */
+  openBackup(projectPath: string, backupPath: string): Promise<OpenBackupResult>;
   /** Whether the speech-to-text model (stop 3f) is with the app. */
   speechModelReady(): Promise<boolean>;
   /** The names of the speech model's files. */

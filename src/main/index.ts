@@ -15,9 +15,10 @@ import { ExportFiles } from './exportFiles';
 import { chooseCaptions, chooseMedia, chooseOne, closeMedia, closeMediaUnder, facts, fingerprint, listFolder, openCount, openMedia, places, readMedia } from './media';
 import { buildMenu } from './menu';
 import { SPEECH_MODEL_FILES, speechModelFile, speechModelReady } from './models';
+import { isBackupOf, listBackups, oneDriveFolder } from './backups';
 import { APP_ORIGIN, blockNetwork, registerAppScheme, serveApp } from './network';
 import { isTestWindow, placeAndShow } from './placement';
-import { clearRecent, forgetRecent, openProjectDialog, openProjectPath, recentProjects, saveProject } from './projects';
+import { clearRecent, forgetRecent, openProjectDialog, openProjectPath, readProject, recentProjects, saveProject } from './projects';
 import { RecoveryStore } from './recovery';
 import { SettingsStore } from './settingsStore';
 
@@ -268,6 +269,22 @@ function registerHandlers(): void {
     return suggestion(target);
   });
   ipcMain.handle('export:begin', (_e, target: unknown, mediaPaths: unknown, captions: unknown) => exportFiles.begin(target, mediaPaths, captions));
+  ipcMain.handle('backups:choose-folder', async (_e, folder: unknown) => {
+    let chosen = typeof folder === 'string' && folder === oneDriveFolder() ? folder : null;
+    if (!chosen) {
+      const r = await dialog.showOpenDialog(win(), { title: 'Choose a folder for backups', properties: ['openDirectory', 'createDirectory'], defaultPath: store.get().backupFolder || oneDriveFolder() || undefined });
+      if (r.canceled || r.filePaths.length === 0) return store.get();
+      chosen = r.filePaths[0];
+    }
+    return store.set({ ...store.get(), backupFolder: chosen, backupsOn: true });
+  });
+  ipcMain.handle('backups:onedrive', () => oneDriveFolder());
+  ipcMain.handle('backups:list', (_e, projectPath: unknown) => (typeof projectPath === 'string' && path.isAbsolute(projectPath) ? listBackups(store.get(), projectPath) : { ok: false, message: 'Save the project first: backups are kept for saved projects.' }));
+  ipcMain.handle('backups:open', async (_e, projectPath: unknown, backupPath: unknown) => {
+    if (typeof projectPath !== 'string' || typeof backupPath !== 'string' || !isBackupOf(store.get(), projectPath, backupPath)) return { ok: false, message: "That backup couldn't be opened." };
+    const r = await readProject(backupPath);
+    return r.ok ? { ok: true, project: r.project, base: backupPath } : { ok: false, message: r.reason === 'cancelled' ? "That backup couldn't be opened." : r.message };
+  });
   ipcMain.handle('speech:model-ready', () => speechModelReady());
   ipcMain.handle('speech:model-files', () => [...SPEECH_MODEL_FILES]);
   ipcMain.handle('speech:model-file', (_e, name: unknown) => speechModelFile(name));
