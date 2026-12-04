@@ -114,6 +114,22 @@ export async function menu(app: ElectronApplication, command: string): Promise<v
   await app.evaluate(({ BrowserWindow }, c) => BrowserWindow.getAllWindows()[0].webContents.send('menu', c), command);
 }
 
+/** From now on, links the app opens in the web browser are recorded instead of opened (stop 4e). */
+export async function recordOpenedLinks(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ shell }) => {
+    const g = globalThis as Record<string, unknown>;
+    g.__openedLinks = [];
+    shell.openExternal = (async (address: string) => {
+      (g.__openedLinks as string[]).push(address);
+    }) as typeof shell.openExternal;
+  });
+}
+
+/** The links the app asked the web browser to open, since recordOpenedLinks. */
+export async function openedLinks(app: ElectronApplication): Promise<string[]> {
+  return app.evaluate(() => ((globalThis as Record<string, unknown>).__openedLinks as string[]) ?? []);
+}
+
 /** A checksum of every file in a folder and its subfolders. */
 export function hashes(dir: string, prefix = ''): Record<string, string> {
   const out: Record<string, string> = {};

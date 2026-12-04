@@ -6,6 +6,7 @@ import type { Project } from '../shared/project';
 const api: PixelPhantApi = {
   appInfo: () => ipcRenderer.invoke('app:info'),
   gpuInfo: () => ipcRenderer.invoke('app:gpu'),
+  openReleasesPage: () => ipcRenderer.invoke('app:open-releases'),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   changeSettings: (change: SettingsChange) => ipcRenderer.invoke('settings:change', change),
   openProjectDialog: () => ipcRenderer.invoke('project:open-dialog'),

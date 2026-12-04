@@ -134,6 +134,8 @@ export type MenuCommand =
 export interface PixelPhantApi {
   appInfo(): Promise<AppInfo>;
   gpuInfo(): Promise<GpuInfo>;
+  /** Opens the releases page in the web browser (stop 4e). Only that one address: the screens can't open any other. */
+  openReleasesPage(): Promise<void>;
   getSettings(): Promise<Settings>;
   changeSettings(change: SettingsChange): Promise<Settings>;
   openProjectDialog(): Promise<OpenProjectResult>;

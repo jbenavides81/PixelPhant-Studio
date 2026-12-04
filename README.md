@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 3.3.0:** a layered video editor with colour and captions, now keeping backups of your projects and rendering from the command line. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, adjust each clip's colour or give it a LUT and judge it on scopes, import or type captions, or make them from speech on your PC, and export an MP4 or a WebM, with the captions burned in or as a file beside it. 4K footage gets small preview copies, so it edits smoothly. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
+**Version 3.4.0:** a layered video editor with colour and captions, keeping backups of your projects and rendering from the command line, now published on GitHub with checksums for every download. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, adjust each clip's colour or give it a LUT and judge it on scopes, import or type captions, or make them from speech on your PC, and export an MP4 or a WebM, with the captions burned in or as a file beside it. 4K footage gets small preview copies, so it edits smoothly. What changed in each version is in [CHANGELOG.md](CHANGELOG.md), and what comes next in [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -279,10 +279,20 @@ Other graphics cards, and PCs without one, work too.
 
 ## Installing
 
-1. Run `PixelPhant-Studio-Setup-3.3.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+1. Download `PixelPhant-Studio-Setup-3.4.0.exe` from **Releases**, on the right of this project's page on GitHub, and run it. To make it yourself, see [Building the installer](#building-the-installer).
 2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
 3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
 4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.
+
+**Checking your download:** each release has a checksum file, `PixelPhant-Studio-<version>-SHA256SUMS.txt`, and its notes give the installer's checksum. In PowerShell, in the folder you downloaded it to:
+
+```powershell
+Get-FileHash ".\PixelPhant-Studio-Setup-3.4.0.exe"
+```
+
+The Hash it shows should match the one in the release's notes. The checksum file also lists the program, `app.asar` and the speech model as installed. The program and `app.asar` come out the same every time a version is built, so anyone can rebuild them from the source and compare.
+
+**New versions:** PixelPhantΩ Studio never checks for them itself. They're on the releases page, which **About** opens in your web browser.
 
 You need Windows 10 or 11, 64-bit. A graphics card makes 4K editing and exporting much faster, but isn't required. Making captions from speech uses about 1.2 GB of memory while it runs. The installer is about 155 MB, most of it Electron and the speech-to-text model.
 
@@ -386,6 +396,8 @@ npm run dist
 ```
 
 This gets the speech model first if it isn't in `models/` yet, then makes `release/PixelPhant-Studio-Setup-<version>.exe`. The file name has no spaces and no Ω, so it uploads cleanly to GitHub.
+
+A release (the installer, the checksum file and the notes, after every test) is made with `npm run release`, and published only when the owner chooses: see [docs/Releasing.md](docs/Releasing.md). `npm run release -- --practice` tries the build steps without the checks.
 
 ## How it's built
 

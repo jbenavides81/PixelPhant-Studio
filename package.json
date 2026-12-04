@@ -1,7 +1,7 @@
 {
   "name": "pixelphant-studio",
   "productName": "PixelPhantΩ Studio",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "description": "An open-source, offline video editor for Windows. A BC6 app.",
   "license": "Apache-2.0",
   "author": "BC6",
@@ -28,7 +28,8 @@
     "e2e:packaged": "npm run pack && npm run fixtures && playwright test --project=packaged",
     "dist": "npm run models && npm run build && electron-builder",
     "e2e:installer": "npm run dist && npm run fixtures && playwright test --project=installer",
-    "models": "node scripts/get-models.mjs"
+    "models": "node scripts/get-models.mjs",
+    "release": "node scripts/release.mjs"
   },
   "devDependencies": {
     "@huggingface/transformers": "^4.3.2",

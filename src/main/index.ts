@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AppInfo, ExportSuggestion, GpuInfo, SaveCaptionsResult, SaveProjectRequest, SettingsChange } from '../shared/api';
 import { MAX_CAPTION_BYTES } from '../shared/captionFiles';
+import { RELEASES_URL } from '../shared/links';
 import { captionFileFor, exportFileName, withCaptionExtension, withExtension } from '../shared/exportPlan';
 import { writeSafely } from './fileWrite';
 import { applyChange } from '../shared/settings';
@@ -245,6 +246,8 @@ function registerHandlers(): void {
   ipcMain.handle('recent:clear', () => clearRecent(store));
 
   ipcMain.handle('app:gpu', () => gpuInfo());
+  // The releases page, in the web browser (stop 4e). A fixed address: nothing from the screens is opened.
+  ipcMain.handle('app:open-releases', () => shell.openExternal(RELEASES_URL));
   ipcMain.handle('media:choose', () => chooseMedia(win()));
   ipcMain.handle('captions:choose', () => chooseCaptions(win()));
   ipcMain.handle('media:choose-replacement', (_e, missingName: unknown, startFolder: unknown) =>

@@ -282,6 +282,8 @@ input[type='checkbox']:checked::before {
 .pp-about-head h1 { margin: 0; }
 .pp-about-head p { margin: 0; }
 .pp-about-logo { color: var(--pp-accent); display: inline-flex; }
+/* A web address can be long: it breaks anywhere rather than running off the screen. */
+.pp-address { overflow-wrap: anywhere; }
 .pp-notices pre {
   max-height: 24rem;
   overflow: auto;

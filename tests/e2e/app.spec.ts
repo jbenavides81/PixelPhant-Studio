@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { RELEASES_URL } from '../../src/shared/links';
 import { PRESETS } from '../../src/shared/themes';
-import { blockedRequests, choose, goTo, launch, setTheme, VERSION } from './helpers';
+import { blockedRequests, choose, goTo, launch, openedLinks, recordOpenedLinks, setTheme, VERSION } from './helpers';
 
-test('starts on the Start screen, shows About with notices, and makes no network requests', async ({}, info) => {
+test('starts on the Start screen, shows About with notices and the releases page, and makes no network requests', async ({}, info) => {
   const { app, win } = await launch(info.project.name);
   await expect(win.getByRole('heading', { name: 'Start a project' })).toBeVisible();
   await expect(win.getByText('Projects you save or open will appear here.')).toBeVisible();
@@ -19,6 +20,11 @@ test('starts on the Start screen, shows About with notices, and makes no network
   await win.getByText('Third-party notices', { exact: true }).click();
   await expect(win.getByTestId('notices')).toContainText('mediabunny 1.66.2');
   await expect(win.getByTestId('notices')).toContainText('Mozilla Public License');
+  // The releases page opens in the web browser, only when asked (stop 4e); the app itself requests nothing.
+  await recordOpenedLinks(app);
+  await expect(win.getByTestId('releases-address')).toHaveText(RELEASES_URL);
+  await win.getByRole('button', { name: 'Open the releases page in your browser' }).click();
+  await expect.poll(() => openedLinks(app)).toEqual([RELEASES_URL]);
   expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle())).toBe('PixelPhantΩ Studio');
   expect(await blockedRequests(app)).toEqual([]);
   await app.close();

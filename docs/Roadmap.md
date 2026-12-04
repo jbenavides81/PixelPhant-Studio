@@ -602,6 +602,23 @@ From the plan, section 6:
 - Every whole-app test passes in a 1024 × 728 window as well as the usual one, and a test checks the small layout at every text size.
 - Stop, and removing a file, stop its preview copy and leave nothing in the cache; the Captions menu's items each work (tests).
 
+### Stop 4e: releases (3.4.0)
+
+From the plan, section 7:
+- `CHANGELOG.md`, with a section for every version back to 0.1.0, from each stop's commit message, in plain words.
+- `npm run release`: refuses uncommitted changes, a branch other than main, a version already released, a missing changelog section, out-of-date notices or a speech model that isn't the measured one; runs every test; builds the installer and the app a second time; writes the checksum file and the notes. It never publishes. `npm run release -- --practice` tries the build steps without the checks. How it's done: [docs/Releasing.md](Releasing.md).
+- About gains **New versions**, with a button that opens the releases page in the web browser. The app still never checks for a new version itself.
+- The README says where releases are, why Windows warns about the unsigned installer, and how to check a download with `Get-FileHash`.
+- Publishing (a `v3.4.0` tag and a GitHub release) only when the owner says so, after pull request #1 is merged into main.
+
+**Required checks:**
+- The release script refuses each of the cases above (tests).
+- The checksums in the checksum file match the files.
+- Two builds give the same `app.asar` and `PixelPhant Studio.exe`.
+- Only the release files: the installer, the checksum file and the notes, with no update files.
+- The notes and the checksum file contain no personal names or paths.
+- About's button opens only the releases page, in the web browser, and the app makes no network requests (tests).
+
 **Not in Phase 4:** backing up footage, live syncing between PCs, the app going online in any way, signing the installer, changing ScribeForge, and the ideas for later below (plan, section 10).
 
 ---
