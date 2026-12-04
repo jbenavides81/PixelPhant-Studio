@@ -592,11 +592,13 @@ From the plan, section 6:
 - GitHub checks on Windows for every pull request and push to main: install from the lock file, the speech model, typecheck, unit tests, and the whole-app tests on the development build (zero-network check included). The packaged-app tests run on request, before a release.
 - Settings only the owner can change on GitHub are listed in the stop's report.
 - Found by the first run on GitHub: the app decoded video only on the graphics card, so on a PC without one (as GitHub's machines are) previews and thumbnails stayed blank. Video now falls back to the processor; the two tests that check the graphics card is used check the processor is used instead there.
+- Found by the second run ([docs/Plan_SmallScreens.md](Plan_SmallScreens.md), approved with "go" on 2026-11-30): in a small window (GitHub's screen is 1024 × 768) the editor didn't fit, and its lists shrank to nothing under notes and tabs. Small windows now get an icons-only menu, a one-line header, a wider side panel, a timeline that leaves about 300 pixels above it, and a panel that scrolls when it must. In the app's first window size, or bigger, nothing changes. On GitHub, the 7 tests that check playback and export speed check everything except the speed figures, with a note saying so, because its machines have no graphics card.
 
 **Required checks:**
 - On GitHub, after the owner pushes: the checks run and pass on a pull request.
 - The issue forms and the pull request checklist show on GitHub.
 - Every command in `CONTRIBUTING.md` exists, and every link in it leads somewhere (a test).
+- Every whole-app test passes in a 1024 × 728 window as well as the usual one, and a test checks the small layout at every text size.
 
 **Not in Phase 4:** backing up footage, live syncing between PCs, the app going online in any way, signing the installer, changing ScribeForge, and the ideas for later below (plan, section 10).
 

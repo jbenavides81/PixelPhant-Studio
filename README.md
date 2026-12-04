@@ -266,6 +266,7 @@ The installer puts `pixelphant.cmd` next to the program, normally in `%LOCALAPPD
 
 - **Themes:** BC6's seven themes (Graphite, Void, Signal, Eclipse, Neon District, Mask and Emergence), Megalopolis, High Contrast, and Match system. Each passes a contrast test.
 - **Three text sizes.**
+- **Small windows and screens** (such as a 1366 × 768 laptop or a 1024 × 768 projector): the menu on the left shows only its icons, with each name when you point at it; the editor's header fits on one line; and the panel with the tabs gets wider. The timeline is shortened when it needs to be, so the panels above it keep about 300 pixels, and the height you chose comes back in a bigger window. If a panel is still too short, it scrolls. In a bigger window (from the app's first size, 1280 × 860) nothing changes.
 - Everything you can do by dragging, you can also do with the keyboard. **Help > Keyboard shortcuts** (F1) lists every shortcut.
 - **About** shows the version, the licence, the third-party notices, and whether this PC decodes and encodes video on its graphics card.
 

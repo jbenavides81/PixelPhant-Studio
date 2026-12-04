@@ -16,6 +16,7 @@ import { forgetAll } from './media/thumbs';
 import { Settings } from './screens/Settings';
 import { Shortcuts } from './screens/Shortcuts';
 import { Start } from './screens/Start';
+import { useSmallWindow } from './smallWindow';
 
 const api = window.pixelphant;
 let sessions = 0;
@@ -69,6 +70,7 @@ export function App() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [settings, setSettings] = useState<SettingsType | null>(null);
   const [recent, setRecent] = useState<RecentProject[]>([]);
+  const small = useSmallWindow();
   const [screen, setScreen] = useState<Screen>('start');
   const [project, setProject] = useState<OpenProject | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
@@ -471,16 +473,18 @@ export function App() {
                 aria-current={screen === item.id ? 'page' : undefined}
                 disabled={item.id === 'project' && !project}
                 onClick={() => setScreen(item.id)}
+                // In a small window the menu shows only its icons: the name shows on hover.
+                title={small ? item.label : undefined}
               >
                 <Icon name={item.icon} />
-                {item.label}
+                <span className="pp-nav-label">{item.label}</span>
               </button>
             </li>
           ))}
         </ul>
         {info.trial && (
-          <p className="pp-trial" data-testid="trial-badge">
-            Trial mode: separate test data
+          <p className="pp-trial" data-testid="trial-badge" title={small ? 'Trial mode: separate test data' : undefined}>
+            Trial<span className="pp-trial-more"> mode: separate test data</span>
           </p>
         )}
       </nav>

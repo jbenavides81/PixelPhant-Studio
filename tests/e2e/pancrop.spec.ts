@@ -30,6 +30,8 @@ async function dropOn(win: Page, name: string, frame: number, track: string) {
 }
 
 async function centre(l: Locator) {
+  // Scrolled into view first, as you would in a small window.
+  await l.scrollIntoViewIfNeeded();
   const b = (await l.boundingBox())!;
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 }

@@ -1,6 +1,6 @@
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import path from 'node:path';
-import { answerDialogs, blockedRequests, closeApp, FIXTURES, hashes, importFiles, launch, menu, newProject, tempDir } from './helpers';
+import { answerDialogs, blockedRequests, closeApp, dragOntoTimeline, FIXTURES, hashes, importFiles, launch, menu, newProject, tempDir } from './helpers';
 import { readBack } from './readBack';
 
 // Stop 2c: envelopes (docs/Plan_Phase2.md section 2.3): points over time for volume and pan
@@ -22,14 +22,9 @@ const row = (win: Page, id: string) => win.getByTestId('timeline').locator(`[dat
 const clipIn = (win: Page, track: string, name: string) => row(win, track).locator(`[data-testid="clip"][data-name="${name}"]`);
 
 async function dropOn(win: Page, name: string, frame: number, track: string) {
-  const zoom = Number(await win.getByTestId('timeline').getAttribute('data-zoom'));
   const r = (await row(win, track).boundingBox())!;
   const t = (await win.getByTestId('timeline').boundingBox())!;
-  await win
-    .getByTestId('media-list')
-    .locator(`[data-name="${name}"]`)
-    .locator('.pp-media-main')
-    .dragTo(win.getByTestId('timeline'), { targetPosition: { x: Math.max(1, frame * zoom), y: r.y - t.y + r.height / 2 } });
+  await dragOntoTimeline(win, win.getByTestId('media-list').locator(`[data-name="${name}"]`).locator('.pp-media-main'), frame, r.y - t.y + r.height / 2);
 }
 
 async function goToFrame(win: Page, frame: number) {
@@ -250,8 +245,10 @@ test('an opacity envelope fades a picture in on the exact frames, in the preview
   expect(Math.max(...(await pixel()))).toBeLessThanOrEqual(2);
   await goToFrame(win, 15);
   const half = await pixel();
-  // Near the clip's top, away from the line (right-clicking the line opens its shape menu instead).
-  await clip.click({ button: 'right', position: { x: 60, y: 6 } });
+  // Near the clip's top at frame 10, where the line is low down: away from it and the fade handle at any zoom
+  // (right-clicking the line opens its shape menu instead).
+  const zoom = Number(await win.getByTestId('timeline').getAttribute('data-zoom'));
+  await clip.click({ button: 'right', position: { x: 10 * zoom, y: 6 } });
   await win.getByTestId('clip-menu').getByTestId('menu-clear-opacity').click();
   const full = await pixel();
   for (let i = 0; i < 3; i++) expect(Math.abs(half[i] - full[i] * 0.5)).toBeLessThanOrEqual(2);

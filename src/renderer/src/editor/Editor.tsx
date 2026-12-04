@@ -35,6 +35,7 @@ import { captionFormatOf, MAX_CAPTION_BYTES, readCaptions, type Cue } from '../.
 import { captionTracks, insertCaption, languageFromFile, neighbourCaption, placeCues, setCaptionLanguage, trackNameFromFile } from '../../../shared/captions';
 import { MAX_CAPTION_TRACKS } from '../../../shared/project';
 import { timecode } from '../../../shared/media';
+import { useSmallWindow } from '../smallWindow';
 
 const api = window.pixelphant;
 
@@ -125,6 +126,7 @@ export function Editor({
   const [tab, setTab] = useState<Tab>('media');
   const editorRef = useRef<HTMLDivElement>(null);
   const splitter = useTimelineHeight(editorRef, timelineHeight, onTimelineHeight);
+  const small = useSmallWindow();
   const [preview, setPreview] = useState<PreviewSource | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // The clips selected on the timeline, for the Clip tab and the picture's outline in the preview.
@@ -593,7 +595,14 @@ export function Editor({
     <div
       className="pp-editor"
       ref={editorRef}
-      style={splitter.height !== null ? { gridTemplateRows: `auto minmax(14rem, 1fr) auto ${splitter.height}px` } : undefined}
+      style={
+        splitter.height !== null
+          ? { gridTemplateRows: `auto minmax(14rem, 1fr) auto ${splitter.height}px` }
+          : // In a small window the timeline's usual height grows with its tracks only while the panels above keep their room.
+            small && splitter.max !== null
+            ? { gridTemplateRows: `auto minmax(14rem, 1fr) auto fit-content(${splitter.max}px)` }
+            : undefined
+      }
       hidden={!visible}
       data-testid="project-screen"
       onDragOver={(e) => {
@@ -616,7 +625,10 @@ export function Editor({
       <header className="pp-editor-head">
         <div className="pp-editor-title">
           <div className="pp-editor-name">
-            <h1 data-testid="project-name">{name}</h1>
+            {/* In a small window the line under the name is hidden, and shows in the name's tooltip. */}
+            <h1 data-testid="project-name" title={small ? (path ?? 'Not saved yet.') : undefined}>
+              {name}
+            </h1>
             <span data-testid="save-state" className={unsaved ? 'pp-warning' : 'pp-muted'}>
               {unsaved ? 'Unsaved changes' : 'All changes saved'}
             </span>
@@ -626,7 +638,7 @@ export function Editor({
           </span>
         </div>
         <label className="pp-field pp-compact">
-          <span>Size and frame rate</span>
+          <span className="pp-editor-size-label">Size and frame rate</span>
           <select
             value={preset?.id ?? 'custom'}
             onChange={(e) => {

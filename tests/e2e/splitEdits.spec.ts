@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import path from 'node:path';
-import { blockedRequests, closeApp, FIXTURES, hashes, importFiles, launch, newProject } from './helpers';
+import { blockedRequests, closeApp, expectSpeed, FIXTURES, hashes, importFiles, launch, newProject } from './helpers';
 
 // Stop 1d2: separate picture and sound edits (docs/Plan_SplitEdits.md).
 
@@ -246,8 +246,10 @@ test('playing from a split, into a fade-in, starts on the playhead and skips no 
     await key(win, 'Space');
     await expect(screen).toHaveAttribute('data-rate', '1');
     await expect(screen).toHaveAttribute('data-rate', '0', { timeout: 30_000 });
-    // From the playhead to frame 89, each one drawn.
-    expect(await attrs(screen, ['data-shown', 'data-dropped'])).toEqual([45 - run, 0]);
+    // From the playhead to frame 89, each one drawn (or, where frames are dropped, counted as dropped).
+    const [shown, dropped] = await attrs(screen, ['data-shown', 'data-dropped']);
+    expect(shown + dropped).toBe(45 - run);
+    expectSpeed('playing from a split: no frames dropped', () => expect(dropped).toBe(0));
   }
   await closeApp(app);
 });

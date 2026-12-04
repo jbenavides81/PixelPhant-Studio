@@ -1,5 +1,5 @@
 // Adapted from ScribeForge's tests/e2e/helpers.ts.
-import { _electron as electron, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,19 @@ export const FIXTURES = path.join(ROOT, 'tests/fixtures/out');
 /** GitHub's Windows machines have no graphics card: video is decoded and encoded on the processor
  *  there, and the tests that check the graphics card is used check the processor is used instead. */
 export const NO_GRAPHICS_CARD = process.env.GITHUB_ACTIONS === 'true';
+
+/**
+ * Speed figures (frames dropped, frames shown, export time) are checked on a PC with a graphics
+ * card. GitHub's machines have none, so there the figure isn't checked: a note in the test's
+ * results says so. Everything else the test checks is still checked there.
+ */
+export function expectSpeed(what: string, check: () => void): void {
+  if (!NO_GRAPHICS_CARD) {
+    check();
+    return;
+  }
+  test.info().annotations.push({ type: 'speed not checked', description: `${what}: GitHub's machines have no graphics card.` });
+}
 export const SCREENS = path.join(ROOT, 'test-results/screens');
 export const PACKAGED_DIR = path.join(ROOT, 'release/win-unpacked');
 export const PACKAGED_EXE = path.join(PACKAGED_DIR, 'PixelPhant Studio.exe');
@@ -123,6 +136,35 @@ export async function setTheme(win: Page, id: string): Promise<void> {
   await goTo(win, 'Settings');
   await choose(win.locator(`input[name="theme"][value="${id}"]`));
   await win.waitForFunction((t) => document.documentElement.dataset.theme === t || t === 'system', id);
+}
+
+/**
+ * Drags `source` (a row in Project media) onto the timeline at `frame`, `y` pixels down from the
+ * timeline's top. The tracks are scrolled first so the spot is in view, as you would in a small
+ * window, where a late frame or a low track can be out of sight.
+ */
+export async function dragOntoTimeline(win: Page, source: Locator, frame: number, y: number): Promise<void> {
+  const tl = win.getByTestId('timeline');
+  const x = Math.max(1, frame * Number(await tl.getAttribute('data-zoom')));
+  await win.locator('.pp-tl-scroll').evaluate((el, p) => {
+    const view = el.getBoundingClientRect();
+    const content = el.querySelector('[data-testid="timeline"]')!.getBoundingClientRect();
+    const left = content.left - view.left + el.scrollLeft + p.x;
+    const top = content.top - view.top + el.scrollTop + p.y;
+    if (left < el.scrollLeft + 20 || left > el.scrollLeft + el.clientWidth - 20) el.scrollLeft = Math.max(0, left - el.clientWidth / 2);
+    // Below the ruler, which stays at the top.
+    if (top < el.scrollTop + 60 || top > el.scrollTop + el.clientHeight - 20) el.scrollTop = Math.max(0, top - el.clientHeight / 2);
+  }, { x, y });
+  await source.scrollIntoViewIfNeeded();
+  // By hand: Playwright's own drag scrolls the whole timeline into view again, losing the spot.
+  const from = (await source.boundingBox())!;
+  const to = (await tl.boundingBox())!;
+  await win.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await win.mouse.down();
+  // A step past the spot and back, so the drop lands exactly on it.
+  await win.mouse.move(to.x + x + 1, to.y + y, { steps: 5 });
+  await win.mouse.move(to.x + x, to.y + y, { steps: 2 });
+  await win.mouse.up();
 }
 
 /** New project with a preset, through the Start screen. */

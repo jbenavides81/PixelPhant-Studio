@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { isSmallWindow, SMALL_ROOM_ABOVE_PX } from '../smallWindow';
 import { TIMELINE_BASE_HEIGHT, TIMELINE_SMALLEST_HEIGHT, USUAL_ROOM_ABOVE_REM } from './Timeline';
 
 // The bar between the preview and the timeline (docs/Plan_TimelineLayout.md, part B). Dragging it
@@ -37,7 +38,9 @@ export function useTimelineHeight(editor: RefObject<HTMLElement | null>, saved: 
     // Everything around the tracks: the buttons, borders and the scrollbar.
     const chrome = area.offsetHeight - scroll.clientHeight;
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-    const max = Math.max(chrome + TIMELINE_SMALLEST_HEIGHT, el.clientHeight - head.offsetHeight - TOP_MIN_REM * rem);
+    // In a small window, at least about 300 pixels, so the panels above keep room for their lists.
+    const above = isSmallWindow() ? Math.max(TOP_MIN_REM * rem, SMALL_ROOM_ABOVE_PX) : TOP_MIN_REM * rem;
+    const max = Math.max(chrome + TIMELINE_SMALLEST_HEIGHT, el.clientHeight - head.offsetHeight - above);
     // The usual height, as the timeline works it out: two tracks of each kind where the window has room.
     const usual = Math.min(TIMELINE_BASE_HEIGHT, Math.max(TIMELINE_SMALLEST_HEIGHT, window.innerHeight - USUAL_ROOM_ABOVE_REM * rem));
     const min = Math.min(chrome + usual, max);
@@ -153,5 +156,6 @@ export function useTimelineHeight(editor: RefObject<HTMLElement | null>, saved: 
     />
   );
 
-  return { height, bar };
+  /** The most the timeline may take (null: not measured yet). In a small window, its usual height stays within it too. */
+  return { height, bar, max: limits?.max ?? null };
 }
