@@ -14,13 +14,22 @@ import { openInput } from './source';
 //   written in pieces into the app's cache
 //   folder (src/main/cache.ts), where they count towards the cache limit. Clear cache deletes them;
 //   they're made again when needed. A project never depends on them.
+// - A copy can be stopped (its Stop button), and stops by itself when its file is taken out of the
+//   project (docs/Plan_PreviewCopyFixes.md). The part made so far is deleted from the cache.
 // - The owner's footage is only read: a copy is a new file in the cache, never next to it.
 
 type Media = Project['media'][number];
 
 const api = window.pixelphant;
 
-export type CopyState = { state: 'none' } | { state: 'waiting' } | { state: 'making'; progress: number } | { state: 'ready'; path: string } | { state: 'failed'; message: string };
+export type CopyState =
+  | { state: 'none' }
+  | { state: 'waiting' }
+  | { state: 'making'; progress: number }
+  | { state: 'ready'; path: string }
+  | { state: 'failed'; message: string }
+  /** Stopped with its Stop button: not made again by itself until the project is opened again. */
+  | { state: 'stopped' };
 
 /** Footage bigger than this (in either direction) gets a copy by itself, unless that's turned off in Settings. */
 export const COPY_WIDTH = 1920;
@@ -39,7 +48,7 @@ class Copies {
   private states = new Map<string, CopyState>();
   private listeners = new Set<() => void>();
   private queue: { m: Media; key: string }[] = [];
-  private running: { key: string; cancel: () => void } | null = null;
+  private running: { key: string; cancel: (then: CopyState | null) => void } | null = null;
   /** Changes whenever any copy's state does, for the players to notice. */
   generation = 0;
   /** The previews playing now ('timeline', 'file'). */
@@ -60,13 +69,23 @@ class Copies {
     this.touched = performance.now();
   }
 
-  /** Resolves when no preview is playing, nor has jumped in the last moment. */
-  private async idle(): Promise<void> {
+  /** Resolves when no preview is playing, nor has jumped in the last moment, or when `stop` says so. */
+  private async idle(stop: () => boolean = () => false): Promise<void> {
     for (;;) {
+      if (stop()) return;
       if (this.playing.size) await new Promise<void>((r) => this.resume.push(r));
+      if (stop()) return;
       const wait = this.touched + QUIET_MS - performance.now();
       if (wait <= 0 && this.playing.size === 0) return;
-      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      // Woken early by a stop, as when waiting for playing to stop.
+      if (wait > 0)
+        await new Promise<void>((r) => {
+          const t = setTimeout(r, wait);
+          this.resume.push(() => {
+            clearTimeout(t);
+            r();
+          });
+        });
     }
   }
 
@@ -95,12 +114,16 @@ class Copies {
     return s?.state === 'ready' ? s.path : null;
   }
 
-  /** Finds a copy made before (in an earlier session), or, with `make`, makes one. */
-  async ensure(m: Media, make: boolean): Promise<void> {
+  /**
+   * Finds a copy made before (in an earlier session), or, with `make`, makes one. One stopped with
+   * its Stop button is only made again when the owner asks (`asked`: Make preview copy).
+   */
+  async ensure(m: Media, make: boolean, asked = false): Promise<void> {
     if (m.kind !== 'video' || !/^[0-9a-f]{16,64}$/.test(m.fingerprint)) return;
     const key = keyOf(m);
     const now = this.states.get(key)?.state;
     if (now === 'ready' || now === 'making' || now === 'waiting') return;
+    if (now === 'stopped' && !asked) return;
     if (now === 'failed' && !make) return;
     const found = await api.copyPath(key);
     if (found) return this.set(key, { state: 'ready', path: found });
@@ -110,22 +133,69 @@ class Copies {
     void this.pump();
   }
 
+  /** Makes a copy because the owner asked for one (its button), even one stopped or failed before. */
+  make(m: Media): Promise<void> {
+    return this.ensure(m, true, true);
+  }
+
+  /**
+   * Stops a copy waiting or being made, and deletes the part made so far. `then` is its state
+   * afterwards: 'stopped' (its Stop button) or nothing at all (its file was taken out).
+   */
+  private cancel(key: string, then: CopyState | null) {
+    const was = this.queue.length;
+    this.queue = this.queue.filter((q) => q.key !== key);
+    if (this.running?.key === key) return this.running.cancel(then);
+    if (this.queue.length !== was) {
+      if (then) this.states.set(key, then);
+      else this.states.delete(key);
+      this.changed();
+    }
+  }
+
+  /** The Stop button: the copy stops, and isn't made again by itself until the project is opened again. */
+  stop(m: Media) {
+    this.cancel(keyOf(m), { state: 'stopped' });
+  }
+
+  /** The project's files now: copies waiting or being made for any other file stop. */
+  keepOnly(media: readonly Media[]) {
+    const wanted = new Set(media.map(keyOf));
+    for (const key of [...this.queue.map((q) => q.key), ...(this.running ? [this.running.key] : [])]) if (!wanted.has(key)) this.cancel(key, null);
+  }
+
+  /** A project was opened: copies stopped with their Stop button may be made by themselves again. */
+  forgetStopped() {
+    let any = false;
+    for (const [key, s] of this.states)
+      if (s.state === 'stopped') {
+        this.states.delete(key);
+        any = true;
+      }
+    if (any) this.changed();
+  }
+
   private async pump() {
     if (this.running) return;
     const next = this.queue.shift();
     if (!next) return;
     let cancelled = false;
+    let after: CopyState | null = null;
     let conversion: Conversion | null = null;
     this.running = {
       key: next.key,
-      cancel: () => {
+      cancel: (then) => {
         cancelled = true;
+        after = then;
         void conversion?.cancel().catch(() => {});
+        // A copy waiting for the preview to be quiet stops straight away too.
+        for (const go of this.resume.splice(0)) go();
       },
     };
     this.set(next.key, { state: 'making', progress: 0 });
     try {
-      await this.idle();
+      await this.idle(() => cancelled);
+      if (cancelled) throw new Error('cancelled');
       // On the graphics card where it can; on the processor when the card can't (as the export does).
       let path: string | null = null;
       try {
@@ -137,7 +207,8 @@ class Copies {
       this.set(next.key, { state: 'ready', path });
     } catch (error) {
       if (cancelled) {
-        this.states.delete(next.key);
+        if (after) this.states.set(next.key, after);
+        else this.states.delete(next.key);
         this.changed();
       } else this.set(next.key, { state: 'failed', message: error instanceof Error && error.message ? error.message : "The preview copy couldn't be made." });
     } finally {
@@ -177,7 +248,7 @@ class Copies {
           forceTranscode: true,
           // Each picture waits while a preview is in use, so making a copy never slows it.
           process: async (sample) => {
-            await this.idle();
+            await this.idle(cancelled);
             return sample;
           },
         },
@@ -203,7 +274,7 @@ class Copies {
   /** The cache was cleared: every copy is gone, and any being made stops. They're made again when needed. */
   reset() {
     this.queue = [];
-    this.running?.cancel();
+    this.running?.cancel(null);
     // A copy waiting for playing to stop is let go of too.
     for (const go of this.resume.splice(0)) go();
     this.states.clear();

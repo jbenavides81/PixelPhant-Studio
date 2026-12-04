@@ -1,7 +1,7 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { copyFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { answerDialogs, blockedRequests, closeApp, FIXTURES, goTo, hashes, importFiles, launch, menu, newProject, tempDir } from './helpers';
+import { answerDialogs, blockedRequests, closeApp, dragOntoTimeline, FIXTURES, goTo, hashes, importFiles, launch, menu, newProject, tempDir } from './helpers';
 import { readBack } from './readBack';
 
 // Stop 2g: preview copies (Digital Ghosts; docs/Plan_Phase2.md section 2.7): a smaller copy of 4K
@@ -193,5 +193,87 @@ test('scrubbing 4K with a preview copy is at least as quick as 1080p; the previe
   expect([out.video!.width, out.video!.height]).toEqual([1920, 1080]);
   await win.getByTestId('preview-quality').selectOption('full');
   await expect.poll(width).toBe(1920);
+  await closeApp(app);
+});
+
+// docs/Plan_PreviewCopyFixes.md: a copy can be stopped, it stops when its file is taken out of the
+// project, and the file can be dropped on the timeline while its copy is being made.
+const LONG = 'x-4k30-long.mp4';
+const partsIn = (userData: string) => {
+  try {
+    return readdirSync(path.join(userData, 'Cache')).filter((n) => n.includes('-copy-v1'));
+  } catch {
+    return [];
+  }
+};
+/** The copy's progress, once it's being made and past `least` per cent. */
+async function making(win: Page, least = 1): Promise<number> {
+  const label = mediaRow(win, LONG).getByTestId('media-copy');
+  await expect(label).toHaveAttribute('data-copy', 'making', { timeout: 30_000 });
+  await expect.poll(async () => Number(/(\d+)%/.exec((await label.textContent()) ?? '')?.[1] ?? 0), { timeout: 60_000 }).toBeGreaterThanOrEqual(least);
+  return Number(/(\d+)%/.exec((await label.textContent()) ?? '')![1]);
+}
+
+test('Stop stops a preview copy and deletes the part made; removing the file stops it too, and adding it back starts afresh', async ({}, info) => {
+  test.setTimeout(240_000);
+  const before = hashes(FIXTURES);
+  const { app, win, userData } = await launch(info.project.name);
+  await newProject(win);
+  await importAll(app, win, [LONG]);
+
+  // Stop: straight away, nothing left in the cache, and Make preview copy is offered again.
+  await making(win, 2);
+  expect(partsIn(userData).some((n) => n.endsWith('.partial'))).toBe(true);
+  await mediaRow(win, LONG).getByRole('button', { name: `Stop making ${LONG}'s preview copy` }).click();
+  await expect(mediaRow(win, LONG).getByTestId('media-copy')).toHaveCount(0);
+  await expect(mediaRow(win, LONG).getByTestId('make-copy')).toBeVisible();
+  await expect.poll(() => partsIn(userData)).toEqual([]);
+  // It isn't started again by itself.
+  await win.waitForTimeout(2000);
+  await expect(mediaRow(win, LONG).getByTestId('media-copy')).toHaveCount(0);
+
+  // Make preview copy starts it from the beginning; removing the file stops it.
+  await mediaRow(win, LONG).getByTestId('make-copy').click();
+  await making(win, 2);
+  await mediaRow(win, LONG).getByRole('button', { name: `Remove ${LONG} from the project` }).click();
+  await expect(mediaRow(win, LONG)).toHaveCount(0);
+  await expect.poll(() => partsIn(userData)).toEqual([]);
+
+  // Added back, a 4K file's copy starts afresh, from 0.
+  await importAll(app, win, [LONG]);
+  expect(await making(win, 0)).toBeLessThan(5);
+  await mediaRow(win, LONG).getByTestId('stop-copy').click();
+  await expect.poll(() => partsIn(userData)).toEqual([]);
+
+  expect(hashes(FIXTURES)).toEqual(before);
+  expect(await blockedRequests(app)).toEqual([]);
+  await closeApp(app);
+});
+
+test('while its preview copy is made, a file drops onto the timeline every time, and again after it is removed and added back', async ({}, info) => {
+  test.setTimeout(240_000);
+  const { app, win } = await launch(info.project.name);
+  await newProject(win);
+  await importAll(app, win, [LONG]);
+  const clips = win.getByTestId('track-video').getByTestId('clip');
+  const dropAt = async (frame: number) => {
+    const n = await clips.count();
+    await dragOntoTimeline(win, mediaRow(win, LONG).locator('.pp-media-main'), frame, 60);
+    await expect(clips, `dropped at frame ${frame}`).toHaveCount(n + 1);
+  };
+  await making(win, 1);
+  // 40 seconds each: one after another, from the start.
+  for (let i = 0; i < 10; i++) await dropAt(i * 1200);
+  await expect(mediaRow(win, LONG).getByTestId('media-copy')).toHaveAttribute('data-copy', 'making');
+
+  // Removed with its clips, added back: its copy starts again, and it drops as before.
+  await mediaRow(win, LONG).getByRole('button', { name: `Remove ${LONG} from the project` }).click();
+  await win.getByTestId('remove-dialog').getByRole('button', { name: 'Remove the file and its clips' }).click();
+  await expect(mediaRow(win, LONG)).toHaveCount(0);
+  await expect(clips).toHaveCount(0);
+  await importAll(app, win, [LONG]);
+  await making(win, 0);
+  await dropAt(0);
+  expect(await blockedRequests(app)).toEqual([]);
   await closeApp(app);
 });

@@ -79,6 +79,9 @@ export function App() {
   const [captionRequests, setCaptionRequests] = useState(0);
   const [exportRequests, setExportRequests] = useState(0);
   const [captionExportRequests, setCaptionExportRequests] = useState(0);
+  /** Bumped by Captions > Add a caption, and Captions > Make captions from speech. */
+  const [addCaptionRequests, setAddCaptionRequests] = useState(0);
+  const [speechRequests, setSpeechRequests] = useState(0);
   const [cacheGeneration, setCacheGeneration] = useState(0);
   const [showShortcuts, setShowShortcuts] = useState(false);
   /** Recovery copies left by a crash or forced close. */
@@ -422,6 +425,17 @@ export function App() {
     setCaptionExportRequests((n) => n + 1);
   }, []);
 
+  /** Captions > Add a caption, or Make captions from speech: in the open project. */
+  const captionsMenu = useCallback((what: 'add' | 'speech') => {
+    if (!projectRef.current) {
+      setMessage({ text: what === 'add' ? 'Create or open a project first, then add captions to it.' : 'Create or open a project first, then make captions from its speech.' });
+      return;
+    }
+    setScreen('project');
+    if (what === 'add') setAddCaptionRequests((n) => n + 1);
+    else setSpeechRequests((n) => n + 1);
+  }, []);
+
   useEffect(
     () =>
       api.onMenu((command: MenuCommand) => {
@@ -435,13 +449,15 @@ export function App() {
         else if (command === 'import-captions') importCaptions();
         else if (command === 'export') exportVideo();
         else if (command === 'export-captions') exportCaptions();
+        else if (command === 'add-caption') captionsMenu('add');
+        else if (command === 'captions-from-speech') captionsMenu('speech');
         else if (command === 'show-settings') setScreen('settings');
         else if (command === 'show-about') setScreen('about');
         else if (command === 'undo') undo();
         else if (command === 'redo') redo();
         else if (command === 'show-shortcuts') setShowShortcuts(true);
       }),
-    [startNew, open, openBackups, save, close, importMedia, importCaptions, exportVideo, exportCaptions, undo, redo],
+    [startNew, open, openBackups, save, close, importMedia, importCaptions, exportVideo, exportCaptions, captionsMenu, undo, redo],
   );
 
   // Drops the editor doesn't take itself: a project file opens; media needs a project first.
@@ -555,6 +571,8 @@ export function App() {
             captionRequests={captionRequests}
             exportRequests={exportRequests}
             captionExportRequests={captionExportRequests}
+            addCaptionRequests={addCaptionRequests}
+            speechRequests={speechRequests}
             exportSoftware={info.exportSoftware}
             cacheGeneration={cacheGeneration}
             update={update}

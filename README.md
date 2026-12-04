@@ -144,9 +144,9 @@ The **Scopes** tab, next to Mixer, shows the timeline's picture at the playhead 
 
 ### Captions
 
-Caption tracks sit below the sound tracks: up to 4, one for each language.
+Caption tracks sit below the sound tracks: up to 4, one for each language. Every way to add them is in the **Captions** menu: **Add a caption**, **Import captions…**, **Make captions from speech…** and **Export captions…**.
 
-- **Import captions** (File > Import captions, Ctrl+Shift+I, or drag the file onto the timeline) reads **SRT** (`.srt`) and **WebVTT** (`.vtt`) files onto a new caption track, named after the file. You choose whether they start at the start of the timeline (their times as in the file) or at the playhead. Times are rounded to the nearest frame. The file is only ever read.
+- **Import captions** (Captions > Import captions, Ctrl+Shift+I, or drag the file onto the timeline) reads **SRT** (`.srt`) and **WebVTT** (`.vtt`) files onto a new caption track, named after the file. You choose whether they start at the start of the timeline (their times as in the file) or at the playhead. Times are rounded to the nearest frame. The file is only ever read.
 - **Awkward files** are read too: UTF-8 and UTF-16 text, older files in Windows' Western European encoding (with a note saying so), missing blank lines, captions that overlap (each is cut short where the next starts), and emoji and Ω. Bold and slanted text (`<b>`, `<i>`) is kept; colours, fonts and positions are left out, with a note. A damaged file gets a plain message naming the line that's wrong.
 - **Type captions yourself:** **Ctrl+Shift+K** adds an empty caption at the playhead (two seconds long, or up to the next caption; nothing else moves), and its text box opens in the Clip tab. **Enter** ends it, **Tab** goes on to the next one (or adds one at the playhead), **Shift+Enter** starts a second line, and **Escape** goes back to the timeline. **F2** types into the selected caption.
 - **A caption is a clip:** move it, trim it, split it and delete it like any other, with the mouse or the keys. Captions on a track never overlap.
@@ -157,12 +157,12 @@ Caption tracks sit below the sound tracks: up to 4, one for each language.
   - **burned into the picture:** drawn exactly as in the preview, so they show everywhere and can't be turned off;
   - **as a separate file** (ticked at first): an `.srt` file next to the video, with the same name (`My film.mp4` and `My film.srt`). Video players that find it show it when captions are turned on, and websites such as YouTube take it.
   - Both can be chosen at once. The `.srt` file is written as `.srt.partial` until the video is finished, and a caption file that's already there is replaced only after asking.
-- **File > Export captions** (Ctrl+Shift+E) writes one caption track as an **SRT** or **WebVTT** file, without making a video. The name starts as the project's, with the track's language (`My film.en.srt`).
+- **Captions > Export captions** (Ctrl+Shift+E) writes one caption track as an **SRT** or **WebVTT** file, without making a video. The name starts as the project's, with the track's language (`My film.en.srt`).
 - **Exported caption files** have their times from the start of the timeline, to the thousandth of a second, so reading one back puts each caption on the same frame. Bold and slanted text is kept. SRT files are UTF-8 with Windows line ends, which Windows programs and most players read; WebVTT files follow the W3C WebVTT rules.
 
 ### Captions from speech
 
-- **Make captions from speech** listens to the speech and writes captions onto a new caption track, **From speech**. It's in every track's menu (right-click a track's name, or press the Menu key on it), and in a sound clip's menu as **Make captions from this clip's speech**.
+- **Make captions from speech** listens to the speech and writes captions onto a new caption track, **From speech**. It's in the **Captions** menu (from the sound clip selected, if one is, or else from all the sound), in every track's menu (right-click a track's name, or press the Menu key on it), and in a sound clip's menu as **Make captions from this clip's speech**.
 - **It listens to the timeline's mix** (what you hear: muted tracks aren't heard), **or to one sound clip on its own**, chosen when it starts. The captions go where the speech is on the timeline.
 - **The language** is found by itself, from the first speech it hears, or you choose it from the list. The new caption track is set to that language.
 - **Words are grouped into captions** of up to two lines of 42 letters and at most 7 seconds, ending at pauses and at the end of sentences. Each caption starts where the speech starts and ends where it stops, measured from the sound itself. A caption shorter than a second is made a second long where there's room.
@@ -197,6 +197,7 @@ Caption tracks sit below the sound tracks: up to 4, one for each language.
 - Footage bigger than 1080p, such as 4K, gets a **preview copy** by itself: a smaller copy (at most 1920 × 1080) with a keyframe every 10 frames, so scrubbing is quick. Project media shows it being made, then **Preview copy ready**.
 - **Only the preview uses copies.** The export always uses your own files.
 - Any video can have one: **Make preview copy** in Project media. Making them by themselves can be turned off in Settings.
+- **Stop** next to a copy being made (or waiting its turn) stops it and deletes the part made so far; the next one in line starts. A stopped copy isn't started again by itself until the project is opened again: **Make preview copy** starts it. Removing a file from the project stops its copy too.
 - Copies are kept in the cache, and count towards its size limit. **Clear cache** deletes them; they're made again when needed. A project never depends on them, and your footage is only ever read.
 
 ### Export

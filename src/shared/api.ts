@@ -29,7 +29,7 @@ export interface ExportSuggestion {
 export type ExportBeginResult = { ok: true; job: number } | { ok: false; reason: 'cancelled' } | { ok: false; reason: 'failed'; message: string };
 /** `captions`: the caption file written next to the video (stop 3e), or why it couldn't be. */
 export type ExportFinishResult = { ok: true; path: string; bytes: number; captions?: { ok: true; path: string } | { ok: false; message: string } } | { ok: false; message: string };
-/** File > Export captions (stop 3e). */
+/** Captions > Export captions (stop 3e). */
 export type SaveCaptionsResult = { ok: true; path: string } | { ok: false; reason: 'cancelled' } | { ok: false; reason: 'failed'; message: string };
 
 /** What Electron reports about the graphics card (About, and the AMD checks). */
@@ -122,6 +122,8 @@ export type MenuCommand =
   | 'import-captions'
   | 'export'
   | 'export-captions'
+  | 'add-caption'
+  | 'captions-from-speech'
   | 'open-backup'
   | 'show-settings'
   | 'show-about'
@@ -159,7 +161,7 @@ export interface PixelPhantApi {
   // ---- media files (read only) ----
   /** File > Import: the media files chosen, or none. */
   chooseMedia(): Promise<string[]>;
-  /** File > Import captions (stop 3d): the `.srt` or `.vtt` file chosen, or null. */
+  /** Captions > Import captions (stop 3d): the `.srt` or `.vtt` file chosen, or null. */
   chooseCaptions(): Promise<string | null>;
   /** Find file: one replacement for a missing file. */
   chooseReplacement(missingName: string, startFolder: string): Promise<string | null>;
@@ -194,7 +196,7 @@ export interface PixelPhantApi {
   /** Shows a finished export in File Explorer. */
   showExport(path: string): Promise<void>;
   /**
-   * File > Export captions (stop 3e): Windows' Save dialog, starting at `<base>.srt` (or .vtt) in the
+   * Captions > Export captions (stop 3e): Windows' Save dialog, starting at `<base>.srt` (or .vtt) in the
    * export folder, then the caption file's text written there safely.
    */
   saveCaptions(projectPath: string | null, base: string, ext: 'srt' | 'vtt', text: string): Promise<SaveCaptionsResult>;

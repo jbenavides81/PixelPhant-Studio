@@ -69,6 +69,8 @@ export function Editor({
   captionRequests = 0,
   exportRequests,
   captionExportRequests = 0,
+  addCaptionRequests = 0,
+  speechRequests = 0,
   exportSoftware,
   cacheGeneration,
   update,
@@ -104,12 +106,15 @@ export function Editor({
   onEnvelopeHintSeen: () => void;
   /** Bumped by File > Import media. */
   importRequests: number;
-  /** Bumped by File > Import captions (stop 3d). */
+  /** Bumped by Captions > Import captions (stop 3d). */
   captionRequests?: number;
   /** Bumped by File > Export. */
   exportRequests: number;
-  /** Bumped by File > Export captions (stop 3e). */
+  /** Bumped by Captions > Export captions (stop 3e). */
   captionExportRequests?: number;
+  /** Bumped by Captions > Add a caption, and Make captions from speech (docs/Plan_PreviewCopyFixes.md). */
+  addCaptionRequests?: number;
+  speechRequests?: number;
   /** Whole-app tests only: export on the processor. */
   exportSoftware: boolean;
   /** Bumped when the cache is cleared. */
@@ -161,9 +166,13 @@ export function Editor({
     .sort()
     .join('|');
   const readyMedia = useMemo(() => new Set(readyKey ? readyKey.split('|') : []), [readyKey]);
+  // A project opened: copies stopped with their Stop button may be made by themselves again.
+  useEffect(() => copies.forgetStopped(), []);
   // Preview copies (stop 2g): copies made before are found for every video, and footage bigger than
   // 1080p gets one made in the background, unless that's turned off in Settings.
   useEffect(() => {
+    // Copies of files taken out of the project stop (docs/Plan_PreviewCopyFixes.md).
+    copies.keepOnly(project.media);
     for (const m of project.media) if (readyMedia.has(m.id)) void copies.ensure(m, previewCopies && wantsCopy(m));
   }, [project.media, readyMedia, previewCopies, cacheGeneration]);
 
@@ -223,7 +232,7 @@ export function Editor({
     }
   }, []);
 
-  /** Reads caption files (from File > Import captions, or dropped on the timeline), then asks where they start. */
+  /** Reads caption files (from Captions > Import captions, or dropped on the timeline), then asks where they start. */
   const loadCaptions = useCallback(
     async (paths: string[]) => {
       if (paths.length === 0) return;
@@ -250,7 +259,7 @@ export function Editor({
 
   useEffect(() => {
     if (captionRequests > 0) void chooseCaptions();
-    // Only when File > Import captions is chosen.
+    // Only when Captions > Import captions is chosen.
   }, [captionRequests]);
 
   /** Puts the read captions on new caption tracks, from the start or the playhead: one undo step. */
@@ -397,7 +406,7 @@ export function Editor({
   const [exportingCaptions, setExportingCaptions] = useState(false);
   useEffect(() => {
     if (captionExportRequests > 0) setExportingCaptions(true);
-    // Only when File > Export captions is chosen.
+    // Only when Captions > Export captions is chosen.
   }, [captionExportRequests]);
 
   const showItem = (item: MediaItem) => {
@@ -857,6 +866,8 @@ export function Editor({
         onDropCaptions={(paths) => void loadCaptions(paths)}
         onImportCaptions={() => void chooseCaptions()}
         onCaptionsFromSpeech={askSpeech}
+        addCaptionRequests={addCaptionRequests}
+        speechRequests={speechRequests}
         selectRequest={selectRequest}
         onTrackLayer={(id) => {
           setLayerTrack(id);

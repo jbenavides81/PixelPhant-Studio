@@ -102,7 +102,7 @@ function suggestExport(projectPath: unknown, name: unknown, ext?: unknown): Expo
   return suggestion(target);
 }
 
-/** File > Export captions (stop 3e): Windows' Save dialog, then the file written safely (a temporary file, then renamed). */
+/** Captions > Export captions (stop 3e): Windows' Save dialog, then the file written safely (a temporary file, then renamed). */
 async function saveCaptions(win: BrowserWindow, projectPath: unknown, base: unknown, ext: unknown, text: unknown): Promise<SaveCaptionsResult> {
   if ((ext !== 'srt' && ext !== 'vtt') || typeof text !== 'string' || text.length > MAX_CAPTION_BYTES) return { ok: false, reason: 'failed', message: "The captions couldn't be exported." };
   const result = await dialog.showSaveDialog(win, {

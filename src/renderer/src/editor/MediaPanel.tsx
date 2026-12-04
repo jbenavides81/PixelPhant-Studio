@@ -160,7 +160,10 @@ function MediaRow({
         onClick={onSelect}
         aria-pressed={selected}
         title={
-          item.kind === 'lut'
+          state === 'checking'
+            ? `${item.path}
+Checking the file. It can be dragged once that's done.`
+            : item.kind === 'lut'
             ? `${item.path}
 Drag onto a picture clip, or onto a video track for all of it.`
             : `${item.path}
@@ -176,6 +179,11 @@ Drag onto the timeline, or select and press Insert.`
         <span className="pp-media-text">
           <span className="pp-media-name">{name}</span>
           <span className="pp-muted">{details.join(' · ')}</span>
+          {state === 'checking' && (
+            <span className="pp-muted" data-testid="media-checking">
+              Checking the file…
+            </span>
+          )}
           {state === 'offline' && (
             <span className="pp-warning" data-testid="media-offline">
               Offline: this file isn't at {item.path}
@@ -186,7 +194,7 @@ Drag onto the timeline, or select and press Insert.`
               This file has changed since it was added
             </span>
           )}
-          {state === 'ready' && copy.state !== 'none' && (
+          {state === 'ready' && copy.state !== 'none' && copy.state !== 'stopped' && (
             <span className={copy.state === 'failed' ? 'pp-warning' : 'pp-muted'} data-testid="media-copy" data-copy={copy.state}>
               {copy.state === 'waiting'
                 ? 'Preview copy: waiting to be made'
@@ -222,7 +230,21 @@ Drag onto the timeline, or select and press Insert.`
           <Icon name="remove" size={18} />
         </button>
       </span>
-      {state === 'ready' && item.kind === 'video' && (copy.state === 'none' || copy.state === 'failed') && (
+      {state === 'ready' && (copy.state === 'waiting' || copy.state === 'making') && (
+        <span className="pp-media-extra">
+          <button
+            type="button"
+            className="pp-button pp-small"
+            data-testid="stop-copy"
+            aria-label={`Stop making ${name}'s preview copy`}
+            title="Stop making the preview copy. The part made so far is deleted; the preview uses your file."
+            onClick={() => copies.stop(item)}
+          >
+            Stop
+          </button>
+        </span>
+      )}
+      {state === 'ready' && item.kind === 'video' && (copy.state === 'none' || copy.state === 'failed' || copy.state === 'stopped') && (
         // On its own line, so the file's name and details keep their room.
         <span className="pp-media-extra">
           <button
@@ -230,7 +252,7 @@ Drag onto the timeline, or select and press Insert.`
             className="pp-button pp-small"
             data-testid="make-copy"
             title="A smaller copy for the preview only, so scrubbing is quick. Your file is only read, and the export always uses it, not the copy."
-            onClick={() => void copies.ensure(item, true)}
+            onClick={() => void copies.make(item)}
           >
             Make preview copy
           </button>
