@@ -96,7 +96,7 @@ export class Sources {
           const rate = m.video?.frameRate;
           return {
             opened,
-            video: v && m.kind === 'video' ? new VideoSampleSink(v, { hardwareAcceleration: 'prefer-hardware' }) : null,
+            video: v && m.kind === 'video' ? new VideoSampleSink(v, { hardwareAcceleration: 'no-preference' }) : null,
             audio: a ? new AudioBufferSink(a) : null,
             first: await opened.input.getFirstTimestamp(),
             sourceFps: rate ? rate.num / rate.den : null,

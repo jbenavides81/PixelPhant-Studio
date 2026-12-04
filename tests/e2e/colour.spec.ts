@@ -1,7 +1,7 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import path from 'node:path';
 import { applyColour, LOOKS, type ColourSettings } from '../../src/shared/colour';
-import { answerDialogs, blockedRequests, closeApp, FIXTURES, hashes, importFiles, launch, menu, newProject, tempDir } from './helpers';
+import { answerDialogs, blockedRequests, closeApp, dragOntoTimeline, FIXTURES, expectSpeed, hashes, importFiles, launch, menu, newProject, tempDir } from './helpers';
 import { readBack } from './readBack';
 
 // Stop 3a: colour adjustments (docs/Plan_Phase3.md, section 2.1): each setting in the preview
@@ -25,15 +25,10 @@ const clipIn = (win: Page, track: string, name: string) => row(win, track).locat
 
 async function dropOn(win: Page, name: string, frame: number, track: string) {
   await win.getByRole('tab', { name: /Project media/ }).click();
-  const zoom = Number(await win.getByTestId('timeline').getAttribute('data-zoom'));
   await row(win, track).scrollIntoViewIfNeeded();
   const r = (await row(win, track).boundingBox())!;
   const t = (await win.getByTestId('timeline').boundingBox())!;
-  await win
-    .getByTestId('media-list')
-    .locator(`[data-name="${name}"]`)
-    .locator('.pp-media-main')
-    .dragTo(win.getByTestId('timeline'), { targetPosition: { x: Math.max(1, frame * zoom), y: r.y - t.y + r.height / 2 } });
+  await dragOntoTimeline(win, win.getByTestId('media-list').locator(`[data-name="${name}"]`).locator('.pp-media-main'), frame, r.y - t.y + r.height / 2);
 }
 
 async function goToFrame(win: Page, frame: number) {
@@ -258,8 +253,11 @@ test('colour: a title has colour too, and four 1080p layers and two 4K layers wi
   };
   const four = await play(0, 6);
   console.log(`four 1080p30 layers with colour: ${four.shown} frames shown, ${four.dropped} dropped`);
-  expect(four.shown).toBeGreaterThan(150);
-  expect(four.dropped / (four.shown + four.dropped)).toBeLessThan(0.02);
+  expect(four.shown + four.dropped).toBeGreaterThan(0);
+  expectSpeed('four 1080p30 layers with colour', () => {
+    expect(four.shown).toBeGreaterThan(150);
+    expect(four.dropped / (four.shown + four.dropped)).toBeLessThan(0.02);
+  });
 
   await dropOn(win, 'd-4k30.mp4', 400, 'v1');
   await dropOn(win, 'd-4k30.mp4', 400, 'v2');
@@ -270,7 +268,8 @@ test('colour: a title has colour too, and four 1080p layers and two 4K layers wi
   }
   const k4 = await play(400, 2.5);
   console.log(`two 4K30 layers with colour: ${k4.shown} frames shown, ${k4.dropped} dropped`);
-  expect(k4.shown).toBeGreaterThan(30);
+  expect(k4.shown).toBeGreaterThan(0);
+  expectSpeed('two 4K30 layers', () => expect(k4.shown).toBeGreaterThan(30));
 
   // A title over everything, with the video tracks hidden: its white letters, two stops darker.
   await goToFrame(win, 30);

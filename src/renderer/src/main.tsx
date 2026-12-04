@@ -8,7 +8,10 @@ import { App } from './App';
 
 const root = createRoot(document.getElementById('root') as HTMLElement);
 
-if (window.pixelphant) {
+if (window.pixelphant && new URLSearchParams(location.search).has('render')) {
+  // The command line's hidden window (stop 4b): no screens, only the render.
+  void import('./cli/render').then((m) => m.renderFromCommandLine());
+} else if (window.pixelphant) {
   root.render(
     <StrictMode>
       <App />

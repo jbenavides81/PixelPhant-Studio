@@ -227,6 +227,11 @@ interface DropMark {
   hint?: boolean;
 }
 
+/** Said when pictures or sound are dropped on a caption track. */
+const CAPTION_ROW_REFUSED = 'Pictures and sound go on video and sound tracks, not caption tracks.';
+/** Said when something is dropped on a locked track. */
+const lockedRefused = (track: number) => `Track ${track} is locked, so nothing can be added to it.`;
+
 export function Timeline({
   visible,
   project,
@@ -257,6 +262,8 @@ export function Timeline({
   onDropCaptions,
   onImportCaptions,
   onCaptionsFromSpeech,
+  addCaptionRequests = 0,
+  speechRequests = 0,
   selectRequest = null,
   grow = false,
 }: {
@@ -305,6 +312,10 @@ export function Timeline({
   onImportCaptions?: () => void;
   /** Make captions from speech (stop 3f): from the timeline's mix, or from one sound clip. */
   onCaptionsFromSpeech?: (soundClipId?: string) => void;
+  /** Bumped by Captions > Add a caption: one at the playhead, as Ctrl+Shift+K. */
+  addCaptionRequests?: number;
+  /** Bumped by Captions > Make captions from speech: from the one sound clip selected, or from all the sound. */
+  speechRequests?: number;
   /** Clips to select, from outside the timeline (a title added from the Titles tab). */
   selectRequest?: { ids: string[]; n: number } | null;
 }) {
@@ -799,6 +810,30 @@ export function Timeline({
     setSelected(new Set([r.clipId]));
     onCaptionAdded?.(r.clipId);
   };
+
+  // The Captions menu (docs/Plan_PreviewCopyFixes.md). Only when it's chosen, not when the timeline first shows.
+  const menuAdd = useRef(addCaptionRequests);
+  useEffect(() => {
+    if (addCaptionRequests === menuAdd.current) return;
+    menuAdd.current = addCaptionRequests;
+    onActivate();
+    addCaption();
+  }, [addCaptionRequests]);
+  const menuSpeech = useRef(speechRequests);
+  useEffect(() => {
+    if (speechRequests === menuSpeech.current) return;
+    menuSpeech.current = speechRequests;
+    const p = projectRef.current;
+    // The sound clips selected, or linked to the picture clips selected: if it's just one, from that clip.
+    const sounds = new Set<string>();
+    for (const id of live) {
+      const f = findClip(p, id);
+      if (f?.track.kind === 'audio') sounds.add(id);
+      else if (f?.clip.linkedTo && findClip(p, f.clip.linkedTo)?.track.kind === 'audio') sounds.add(f.clip.linkedTo);
+    }
+    const sound = sounds.size === 1 ? [...sounds][0] : undefined;
+    onCaptionsFromSpeech?.(sound);
+  }, [speechRequests]);
 
   /** The one caption selected, if that's all that's selected. */
   const selectedCaption = (): string | null => {
@@ -1345,7 +1380,21 @@ export function Timeline({
     return row?.track.kind === 'caption' ? row : undefined;
   };
 
+  /** Why the timeline won't take what's being dragged where it is now, said when it's let go (docs/Plan_PreviewCopyFixes.md). */
+  const refused = useRef<string | null>(null);
+  useEffect(() => {
+    // Still set when the drag ends: it was let go there (a drop, or leaving the timeline, clears it).
+    const ended = () => {
+      const why = refused.current;
+      refused.current = null;
+      if (why) onMessage(why);
+    };
+    document.addEventListener('dragend', ended);
+    return () => document.removeEventListener('dragend', ended);
+  }, [onMessage]);
+
   const onDragOver = (e: React.DragEvent) => {
+    refused.current = null;
     if (carriesTitle(e)) return onTitleDrag(e);
     if (carriesTransition(e)) return onTransitionDrag(e);
     if (!carriesMedia(e) && !carriesFiles(e)) return;
@@ -1362,6 +1411,7 @@ export function Timeline({
     // Pictures and sound don't go on a caption track.
     if (captionRowAt(e.clientY) && !draggedMedia()?.every((id) => project.media.find((m) => m.id === id)?.kind === 'lut')) {
       e.dataTransfer.dropEffect = 'none';
+      refused.current = CAPTION_ROW_REFUSED;
       setDrop(null);
       return;
     }
@@ -1369,6 +1419,7 @@ export function Timeline({
     const track = dropTrack(e.clientY);
     if (ids && placementLocked(project, ids, track)) {
       e.dataTransfer.dropEffect = 'none';
+      refused.current = lockedRefused(track);
       setDrop(null);
       return;
     }
@@ -1384,6 +1435,7 @@ export function Timeline({
   };
 
   const onDrop = (e: React.DragEvent) => {
+    refused.current = null;
     if (carriesTitle(e)) return onTitleDrop(e);
     if (carriesTransition(e)) return onTransitionDrop(e);
     if (!carriesMedia(e) && !carriesFiles(e)) return;
@@ -1403,9 +1455,9 @@ export function Timeline({
       const lutIds = all.filter((id) => project.media.find((m) => m.id === id)?.kind === 'lut');
       const ids = all.filter((id) => !lutIds.includes(id));
       if (lutIds.length && !ids.length) return target ? applyLut(lutIds.at(-1)!, target) : noTarget();
-      if (!ids.length) return;
-      if (captionRowAt(e.clientY)) return onMessage('Pictures and sound go on video and sound tracks, not caption tracks.');
-      if (placementLocked(project, ids, track)) return onMessage(`Track ${track} is locked, so nothing can be added to it.`);
+      if (!ids.length) return onMessage("That file isn't in the project any more, so it can't be added to the timeline.");
+      if (captionRowAt(e.clientY)) return onMessage(CAPTION_ROW_REFUSED);
+      if (placementLocked(project, ids, track)) return onMessage(lockedRefused(track));
       const r = insertMedia(project, ids, at, track, e.ctrlKey);
       if (r.overlapped) onMessage('The clips overlap: a crossfade. Right-click it to choose the transition.');
       edit(() => r.project);
@@ -1417,7 +1469,7 @@ export function Timeline({
     if (paths.some((p) => /\.pphant$/i.test(p))) onMessage("Projects can't be added to the timeline.");
     const captionPaths = paths.filter(isCaptionFile);
     if (captionPaths.length) onDropCaptions?.(captionPaths, Math.round(frameAt(e.clientX)));
-    if (captionRowAt(e.clientY) && paths.some((p) => !isCaptionFile(p) && kindOf(p) !== 'lut')) return onMessage('Pictures and sound go on video and sound tracks, not caption tracks.');
+    if (captionRowAt(e.clientY) && paths.some((p) => !isCaptionFile(p) && kindOf(p) !== 'lut')) return onMessage(CAPTION_ROW_REFUSED);
     const lutPaths = paths.filter((p) => kindOf(p) === 'lut');
     const media = paths.filter((p) => !/\.pphant$/i.test(p) && kindOf(p) !== 'lut' && !isCaptionFile(p));
     if (lutPaths.length && !media.length) return target ? onDropLuts(lutPaths, target) : noTarget();
@@ -1593,6 +1645,8 @@ export function Timeline({
             onDragOver={onDragOver}
             onDragLeave={(e) => {
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                // Let go over a spot that won't take it, the drag leaves with nowhere to go: the reason stays, for the drag's end.
+                if (e.relatedTarget) refused.current = null;
                 setDrop(null);
                 setTransitionDrop(null);
                 setLutDrop(null);
@@ -1801,6 +1855,8 @@ export function Timeline({
             {end === 0 && !drop && (
               <p className="pp-tl-empty pp-muted" style={{ left: view.left + 16 }}>
                 Drag clips here from Project media, the Explorer tab or File Explorer. Or select a file in Project media and press Insert.
+                <br />
+                Captions: the Captions menu.
               </p>
             )}
           </div>

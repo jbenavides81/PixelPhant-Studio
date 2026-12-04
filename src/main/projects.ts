@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { OpenProjectResult, RecentProject, SaveProjectRequest, SaveProjectResult } from '../shared/api';
 import { MAX_PROJECT_BYTES, parseProject, PROJECT_EXTENSION, projectName, serializeProject, type Project } from '../shared/project';
 import { addRecent, removeRecent } from '../shared/settings';
+import { backupProject } from './backups';
 import { writeSafely } from './fileWrite';
 import type { SettingsStore } from './settingsStore';
 
@@ -55,7 +56,7 @@ export async function saveProject(win: BrowserWindow, store: SettingsStore, requ
   if (target === null) {
     const result = await dialog.showSaveDialog(win, {
       title: 'Save the project',
-      defaultPath: request.path ?? `${projectName(null)}.${PROJECT_EXTENSION}`,
+      defaultPath: request.path ?? (typeof request.suggest === 'string' && path.isAbsolute(request.suggest) ? request.suggest : `${projectName(null)}.${PROJECT_EXTENSION}`),
       filters: FILTERS,
     });
     if (result.canceled || !result.filePath) return { ok: false, reason: 'cancelled' };
@@ -76,7 +77,9 @@ export async function saveProject(win: BrowserWindow, store: SettingsStore, requ
     return { ok: false, reason: 'failed', message: `The project couldn't be saved to ${target}. Check the folder exists and you can save there.` };
   }
   remember(store, target);
-  return { ok: true, path: target, project: saved };
+  // A copy in the backup folder, when backups are on (stop 4a). A failed backup never fails the save.
+  const backup = backupProject(store.get(), target, (dir) => serializeProject(withRelativePaths(request.project, dir)));
+  return { ok: true, path: target, project: saved, ...(backup ? { backup } : {}) };
 }
 
 /** Each media file's path relative to the project's folder, so a moved project folder still finds its media. */

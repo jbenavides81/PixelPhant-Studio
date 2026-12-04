@@ -282,6 +282,8 @@ input[type='checkbox']:checked::before {
 .pp-about-head h1 { margin: 0; }
 .pp-about-head p { margin: 0; }
 .pp-about-logo { color: var(--pp-accent); display: inline-flex; }
+/* A web address can be long: it breaks anywhere rather than running off the screen. */
+.pp-address { overflow-wrap: anywhere; }
 .pp-notices pre {
   max-height: 24rem;
   overflow: auto;
@@ -823,3 +825,44 @@ input[type='text'].pp-tl-rename { min-height: 1.6rem; width: 100%; min-width: 0;
 .pp-scope-vector { position: relative; width: min(100%, 20rem); }
 .pp-scope-target { position: absolute; transform: translate(-50%, -50%); font-size: 13px; line-height: 1.2; padding: 0 0.25rem; border-radius: 3px; background: var(--pp-surface); color: var(--pp-text); white-space: nowrap; pointer-events: none; }
 .pp-scope-ends { display: flex; justify-content: space-between; font-size: 13px; }
+
+/* ---------- small windows (docs/Plan_SmallScreens.md) ---------- */
+/* The same query as SMALL_WINDOW_QUERY in smallWindow.ts. In the app's first window size, or bigger, nothing here applies. */
+@media (max-width: 1179px), (max-height: 759px) {
+  /* The menu shows only its icons; the names are in tooltips, and still there for screen readers. */
+  .pp-nav { width: auto; padding: 0.75rem 0.4rem; gap: 0.75rem; }
+  .pp-brand { justify-content: center; padding: 0; }
+  .pp-brand-name, .pp-nav-label, .pp-trial-more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .pp-nav-item { justify-content: center; padding: 0.5rem; }
+  .pp-trial { padding: 0.25rem; text-align: center; }
+
+  /* The editor never gets wider than the window: what doesn't fit shrinks or wraps instead. */
+  .pp-editor { grid-template-columns: minmax(0, 1fr); }
+
+  /* The header on one line: the line under the name moves into its tooltip, and the size's label into the list's. */
+  .pp-editor-head { flex-wrap: nowrap; gap: 0.75rem; padding: 0.4rem 0.75rem; }
+  .pp-editor-title { min-width: 0; }
+  .pp-editor-name { gap: 0.5rem; }
+  .pp-editor-name h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pp-editor-name [data-testid='save-state'] { flex: none; white-space: nowrap; }
+  .pp-editor-path, .pp-editor-size-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .pp-editor-head > .pp-field { flex: 0 1 auto; min-width: 7rem; }
+  .pp-editor-head select { width: 15.5rem; max-width: 100%; }
+  .pp-editor-head > .pp-button { flex: none; white-space: nowrap; }
+
+  /* A wider side panel, so its tabs need fewer rows. */
+  .pp-editor-body { grid-template-columns: minmax(18rem, 50%) minmax(0, 1fr); }
+
+  /* When the panel is too short for everything, it scrolls as a whole; its lists keep room for three rows. */
+  .pp-tabpanel { overflow-y: auto; }
+  .pp-media-panel, .pp-explorer { flex: 1 0 auto; min-height: 0; }
+  /* Project media's lists don't scroll on their own here: the panel does, with every row in it. */
+  .pp-media-panel .pp-media-list { flex: none; overflow: visible; }
+  .pp-media-luts { flex: none; max-height: none; }
+  /* The Explorer's list can be long, so it keeps its own scrolling, and the Add button stays in view. */
+  .pp-explorer-list { flex: 1 1 0; min-height: 7.5rem; }
+
+  /* A little tighter, so the timeline's buttons fit on one row where they can. */
+  .pp-tl-bar { padding: 0.3rem 0.5rem; }
+  .pp-tl-bar > .pp-button { padding: 0.3rem 0.45rem; }
+}

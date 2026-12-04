@@ -1,7 +1,7 @@
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { blockedRequests, closeApp, FIXTURES, hashes, importFiles, launch, newProject } from './helpers';
+import { blockedRequests, closeApp, dragOntoTimeline, FIXTURES, hashes, importFiles, launch, newProject } from './helpers';
 
 // Stop 3f: captions from speech (docs/Plan_Phase3.md section 4). Spoken test sentences, made with
 // Windows' own text-to-speech by the fixtures script, come back with their words (allowing for
@@ -23,14 +23,9 @@ async function importAll(app: ElectronApplication, win: Page, names: string[]) {
 }
 
 async function dropOn(win: Page, name: string, frame: number, track: string) {
-  const zoom = Number(await win.getByTestId('timeline').getAttribute('data-zoom'));
   const r = (await row(win, track).boundingBox())!;
   const t = (await win.getByTestId('timeline').boundingBox())!;
-  await win
-    .getByTestId('media-list')
-    .locator(`[data-name="${name}"]`)
-    .locator('.pp-media-main')
-    .dragTo(win.getByTestId('timeline'), { targetPosition: { x: Math.max(1, frame * zoom), y: r.y - t.y + r.height / 2 } });
+  await dragOntoTimeline(win, win.getByTestId('media-list').locator(`[data-name="${name}"]`).locator('.pp-media-main'), frame, r.y - t.y + r.height / 2);
   await expect(clipIn(win, track, name)).toBeVisible();
 }
 

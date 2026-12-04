@@ -119,7 +119,7 @@ class SourcePool {
         key,
         opened,
         copy: cv ? copy : (await copy?.close(), null),
-        video: v && m.kind === 'video' ? new VideoSampleSink(v, { hardwareAcceleration: 'prefer-hardware' }) : null,
+        video: v && m.kind === 'video' ? new VideoSampleSink(v, { hardwareAcceleration: 'no-preference' }) : null,
         audio: a ? new AudioBufferSink(a) : null,
         first,
         vfirst,

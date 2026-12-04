@@ -39,6 +39,8 @@ async function mouseDrag(win: Page, from: { x: number; y: number }, to: { x: num
 }
 
 async function centre(l: Locator) {
+  // Scrolled into view first, as you would in a small window.
+  await l.scrollIntoViewIfNeeded();
   const b = (await l.boundingBox())!;
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 }
@@ -125,6 +127,7 @@ test('the mixer: levels measured while playing match what was set within 0.1 dB;
 
   // A fader dragged with the mouse is one undo step, however far it moves.
   const track = win.getByTestId('fader-a1');
+  await track.scrollIntoViewIfNeeded();
   const b = (await track.boundingBox())!;
   await mouseDrag(win, { x: b.x + b.width / 2, y: b.y + b.height * 0.17 }, { x: b.x + b.width / 2, y: b.y + b.height * 0.6 });
   const dragged = await win.getByTestId('level-a1').textContent();

@@ -5,8 +5,10 @@ import { frameTiming } from './probe';
 import { openInput, readWhole, type OpenedInput } from './source';
 
 // The preview player (Phase 0 plan, section 10).
-// - Frames are decoded on the graphics card where it can (prefer-hardware) and drawn straight to
-//   the canvas, never read back to the processor.
+// - Frames are decoded on the graphics card where it can, and on the processor where it can't (a
+//   PC with no graphics card, or one that can't decode that format), and drawn straight to the
+//   canvas, never read back to the processor. Windows chooses (no-preference); asking for the
+//   graphics card only (prefer-hardware) left the preview blank on a PC without one.
 // - When sound plays, its clock leads: the picture shows whichever frame belongs at the sound's
 //   time, dropping frames if it falls behind rather than letting the sound drift.
 // - J/K/L: L plays forwards (press again for 2× and 4×), K pauses, J plays backwards (1×, 2×, 4×).
@@ -131,7 +133,7 @@ export class Player {
       if (this.video) {
         fps = (await frameTiming(this.video)).fps ?? ((await this.video.computePacketStats(120)).averagePacketRate || 30);
         hardware = await this.decodesOnCard(this.video);
-        this.videoSink = new VideoSampleSink(this.video, { hardwareAcceleration: 'prefer-hardware' });
+        this.videoSink = new VideoSampleSink(this.video, { hardwareAcceleration: 'no-preference' });
         this.size(this.video.displayWidth, this.video.displayHeight);
       } else {
         this.wave = wave;

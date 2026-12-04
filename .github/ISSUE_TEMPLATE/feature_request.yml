@@ -1,0 +1,24 @@
+name: Suggest an idea
+description: Something PixelPhantΩ Studio could do, or do better.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. PixelPhantΩ Studio is built in planned steps (see docs/Roadmap.md), and some things it will never do: it never goes online, and it never changes your media files. An idea that keeps to those rules is the most likely to be taken up.
+  - type: textarea
+    id: need
+    attributes:
+      label: What you'd like to do
+      description: The task, in your own words. For example, "fade the music down whenever someone speaks".
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How you do it today
+      description: With PixelPhantΩ Studio or another program, if at all.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else

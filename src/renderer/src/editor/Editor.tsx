@@ -35,6 +35,7 @@ import { captionFormatOf, MAX_CAPTION_BYTES, readCaptions, type Cue } from '../.
 import { captionTracks, insertCaption, languageFromFile, neighbourCaption, placeCues, setCaptionLanguage, trackNameFromFile } from '../../../shared/captions';
 import { MAX_CAPTION_TRACKS } from '../../../shared/project';
 import { timecode } from '../../../shared/media';
+import { useSmallWindow } from '../smallWindow';
 
 const api = window.pixelphant;
 
@@ -51,6 +52,7 @@ export function Editor({
   project,
   name,
   path,
+  mediaBase = null,
   unsaved,
   explorerFolder,
   previewVolume,
@@ -67,6 +69,8 @@ export function Editor({
   captionRequests = 0,
   exportRequests,
   captionExportRequests = 0,
+  addCaptionRequests = 0,
+  speechRequests = 0,
   exportSoftware,
   cacheGeneration,
   update,
@@ -82,6 +86,8 @@ export function Editor({
   project: Project;
   name: string;
   path: string | null;
+  /** Where a backup opened as a copy was read from (stop 4a): its media's relative paths are from there. */
+  mediaBase?: string | null;
   unsaved: boolean;
   explorerFolder: string;
   previewVolume: number;
@@ -100,12 +106,15 @@ export function Editor({
   onEnvelopeHintSeen: () => void;
   /** Bumped by File > Import media. */
   importRequests: number;
-  /** Bumped by File > Import captions (stop 3d). */
+  /** Bumped by Captions > Import captions (stop 3d). */
   captionRequests?: number;
   /** Bumped by File > Export. */
   exportRequests: number;
-  /** Bumped by File > Export captions (stop 3e). */
+  /** Bumped by Captions > Export captions (stop 3e). */
   captionExportRequests?: number;
+  /** Bumped by Captions > Add a caption, and Make captions from speech (docs/Plan_PreviewCopyFixes.md). */
+  addCaptionRequests?: number;
+  speechRequests?: number;
   /** Whole-app tests only: export on the processor. */
   exportSoftware: boolean;
   /** Bumped when the cache is cleared. */
@@ -122,6 +131,7 @@ export function Editor({
   const [tab, setTab] = useState<Tab>('media');
   const editorRef = useRef<HTMLDivElement>(null);
   const splitter = useTimelineHeight(editorRef, timelineHeight, onTimelineHeight);
+  const small = useSmallWindow();
   const [preview, setPreview] = useState<PreviewSource | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // The clips selected on the timeline, for the Clip tab and the picture's outline in the preview.
@@ -149,16 +159,20 @@ export function Editor({
       handle.timeline?.pause();
     }
   }, [visible, handle]);
-  const media = useProjectMedia(project, path, update, cacheGeneration);
+  const media = useProjectMedia(project, path ?? mediaBase, update, cacheGeneration);
   const readyKey = Object.entries(media.views)
     .filter(([, v]) => v.state === 'ready')
     .map(([id]) => id)
     .sort()
     .join('|');
   const readyMedia = useMemo(() => new Set(readyKey ? readyKey.split('|') : []), [readyKey]);
+  // A project opened: copies stopped with their Stop button may be made by themselves again.
+  useEffect(() => copies.forgetStopped(), []);
   // Preview copies (stop 2g): copies made before are found for every video, and footage bigger than
   // 1080p gets one made in the background, unless that's turned off in Settings.
   useEffect(() => {
+    // Copies of files taken out of the project stop (docs/Plan_PreviewCopyFixes.md).
+    copies.keepOnly(project.media);
     for (const m of project.media) if (readyMedia.has(m.id)) void copies.ensure(m, previewCopies && wantsCopy(m));
   }, [project.media, readyMedia, previewCopies, cacheGeneration]);
 
@@ -218,7 +232,7 @@ export function Editor({
     }
   }, []);
 
-  /** Reads caption files (from File > Import captions, or dropped on the timeline), then asks where they start. */
+  /** Reads caption files (from Captions > Import captions, or dropped on the timeline), then asks where they start. */
   const loadCaptions = useCallback(
     async (paths: string[]) => {
       if (paths.length === 0) return;
@@ -245,7 +259,7 @@ export function Editor({
 
   useEffect(() => {
     if (captionRequests > 0) void chooseCaptions();
-    // Only when File > Import captions is chosen.
+    // Only when Captions > Import captions is chosen.
   }, [captionRequests]);
 
   /** Puts the read captions on new caption tracks, from the start or the playhead: one undo step. */
@@ -392,7 +406,7 @@ export function Editor({
   const [exportingCaptions, setExportingCaptions] = useState(false);
   useEffect(() => {
     if (captionExportRequests > 0) setExportingCaptions(true);
-    // Only when File > Export captions is chosen.
+    // Only when Captions > Export captions is chosen.
   }, [captionExportRequests]);
 
   const showItem = (item: MediaItem) => {
@@ -590,7 +604,14 @@ export function Editor({
     <div
       className="pp-editor"
       ref={editorRef}
-      style={splitter.height !== null ? { gridTemplateRows: `auto minmax(14rem, 1fr) auto ${splitter.height}px` } : undefined}
+      style={
+        splitter.height !== null
+          ? { gridTemplateRows: `auto minmax(14rem, 1fr) auto ${splitter.height}px` }
+          : // In a small window the timeline's usual height grows with its tracks only while the panels above keep their room.
+            small && splitter.max !== null
+            ? { gridTemplateRows: `auto minmax(14rem, 1fr) auto fit-content(${splitter.max}px)` }
+            : undefined
+      }
       hidden={!visible}
       data-testid="project-screen"
       onDragOver={(e) => {
@@ -613,7 +634,10 @@ export function Editor({
       <header className="pp-editor-head">
         <div className="pp-editor-title">
           <div className="pp-editor-name">
-            <h1 data-testid="project-name">{name}</h1>
+            {/* In a small window the line under the name is hidden, and shows in the name's tooltip. */}
+            <h1 data-testid="project-name" title={small ? (path ?? 'Not saved yet.') : undefined}>
+              {name}
+            </h1>
             <span data-testid="save-state" className={unsaved ? 'pp-warning' : 'pp-muted'}>
               {unsaved ? 'Unsaved changes' : 'All changes saved'}
             </span>
@@ -623,7 +647,7 @@ export function Editor({
           </span>
         </div>
         <label className="pp-field pp-compact">
-          <span>Size and frame rate</span>
+          <span className="pp-editor-size-label">Size and frame rate</span>
           <select
             value={preset?.id ?? 'custom'}
             onChange={(e) => {
@@ -842,6 +866,8 @@ export function Editor({
         onDropCaptions={(paths) => void loadCaptions(paths)}
         onImportCaptions={() => void chooseCaptions()}
         onCaptionsFromSpeech={askSpeech}
+        addCaptionRequests={addCaptionRequests}
+        speechRequests={speechRequests}
         selectRequest={selectRequest}
         onTrackLayer={(id) => {
           setLayerTrack(id);

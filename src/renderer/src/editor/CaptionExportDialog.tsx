@@ -9,7 +9,7 @@ import { Dialog } from '../components/Dialog';
 const api = window.pixelphant;
 
 /**
- * File > Export captions (stop 3e, docs/Plan_Phase3.md section 3.4): one caption track written as
+ * Captions > Export captions (stop 3e, docs/Plan_Phase3.md section 3.4): one caption track written as
  * an SRT or WebVTT file, without making a video. Its times are from the start of the timeline.
  */
 export function CaptionExportDialog({ project, projectPath, name, onClose }: { project: Project; projectPath: string | null; name: string; onClose: () => void }) {

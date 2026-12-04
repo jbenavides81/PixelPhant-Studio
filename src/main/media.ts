@@ -39,7 +39,7 @@ export async function chooseMedia(win: BrowserWindow, title = 'Import media'): P
   return result.canceled ? [] : result.filePaths;
 }
 
-/** File > Import captions (stop 3d): one SRT or WebVTT file. */
+/** Captions > Import captions (stop 3d): one SRT or WebVTT file. */
 export async function chooseCaptions(win: BrowserWindow): Promise<string | null> {
   const result = await dialog.showOpenDialog(win, { title: 'Import captions', properties: ['openFile'], filters: [{ name: 'Captions (SRT and WebVTT)', extensions: ['srt', 'vtt'] }] });
   return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];

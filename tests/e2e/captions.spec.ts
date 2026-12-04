@@ -2,7 +2,7 @@ import { expect, test, type ElectronApplication, type Page } from '@playwright/t
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { answerDialogs, blockedRequests, closeApp, FIXTURES, hashes, launch, menu, newProject, tempDir } from './helpers';
+import { answerDialogs, blockedRequests, closeApp, dragOntoTimeline, FIXTURES, hashes, importFiles, launch, menu, newProject, tempDir } from './helpers';
 
 // Stop 3d: caption tracks (docs/Plan_Phase3.md section 3): importing SRT and WebVTT files, including
 // awkward ones (UTF-16, the Western European encoding, missing blank lines, overlapping times, emoji
@@ -244,6 +244,79 @@ test('captions are edited entirely by keyboard: add, type, Enter, Tab, move, tri
   expect(await cues(win)).toEqual(saved);
   expect(JSON.parse(readFileSync(file, 'utf8')).version).toBe(11);
 
+  expect(await blockedRequests(app)).toEqual([]);
+  await closeApp(app);
+});
+
+/** The menu bar's items under a menu, as shown. */
+const menuLabels = (app: ElectronApplication, top: string) =>
+  app.evaluate(({ Menu }, t) => Menu.getApplicationMenu()!.items.find((i) => i.label === t)!.submenu!.items.filter((i) => i.type !== 'separator').map((i) => i.label), top);
+
+/** Chooses an item in the menu bar, as a click on it does. */
+async function choose(app: ElectronApplication, top: string, label: string) {
+  await app.evaluate(
+    ({ Menu, BrowserWindow }, [t, l]) => {
+      const item = Menu.getApplicationMenu()!.items.find((i) => i.label === t)!.submenu!.items.find((i) => i.label === l)!;
+      item.click(undefined, BrowserWindow.getAllWindows()[0], undefined as never);
+    },
+    [top, label],
+  );
+}
+
+test('the Captions menu has every way to add captions, and each one works; a drop that is turned down says why', async ({}, info) => {
+  test.setTimeout(120_000);
+  const { app, win } = await launch(info.project.name);
+  // docs/Plan_PreviewCopyFixes.md: one menu for captions, between Edit and Help.
+  expect(await app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.items.map((i) => i.label))).toEqual(['&File', '&Edit', '&Captions', '&Help']);
+  expect(await menuLabels(app, '&Captions')).toEqual(['&Add a caption', '&Import captions…', '&Make captions from speech…', '&Export captions…']);
+  expect((await menuLabels(app, '&File')).filter((l) => /caption/i.test(l))).toEqual([]);
+
+  // Without a project, it says what to do first.
+  await choose(app, '&Captions', '&Add a caption');
+  await expect(win.getByTestId('message')).toContainText('Create or open a project first, then add captions to it.');
+
+  await newProject(win);
+  await expect(win.getByText('Captions: the Captions menu.')).toBeVisible();
+  // Add a caption: one at the playhead, its text box open, as Ctrl+Shift+K.
+  await choose(app, '&Captions', '&Add a caption');
+  await expect(captions(win)).toHaveCount(1);
+  await expect(win.getByTestId('caption-text')).toBeFocused();
+  await key(win, 'Escape');
+
+  // Make captions from speech: from the timeline's mix, or, with a sound clip selected, that clip.
+  await choose(app, '&Captions', '&Make captions from speech…');
+  const speech = win.getByTestId('speech-dialog');
+  await expect(speech.getByTestId('speech-mix')).toBeChecked();
+  await expect(speech.getByTestId('speech-clip')).toHaveCount(0);
+  await speech.getByRole('button', { name: 'Cancel' }).click();
+  await win.getByRole('tab', { name: /Project media/ }).click();
+  await importFiles(app, win, [path.join(FIXTURES, 'w-speech.wav')]);
+  const media = win.getByTestId('media-list').locator('[data-name="w-speech.wav"]');
+  await expect(media).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
+  await dragOntoTimeline(win, media.locator('.pp-media-main'), 0, (await row(win, 'a1').boundingBox())!.y - (await win.getByTestId('timeline').boundingBox())!.y + 20);
+  const sound = row(win, 'a1').getByTestId('clip');
+  await expect(sound).toHaveCount(1);
+  await sound.click();
+  await choose(app, '&Captions', '&Make captions from speech…');
+  await expect(speech.getByTestId('speech-clip')).toBeChecked();
+  await speech.getByRole('button', { name: 'Cancel' }).click();
+
+  // Import and Export captions open their windows.
+  await answerDialogs(app, { open: [path.join(FIXTURES, 'v-captions.en.srt')], messageResponse: 0 });
+  await choose(app, '&Captions', '&Import captions…');
+  await expect(win.getByTestId('caption-import-dialog')).toBeVisible();
+  await win.getByTestId('caption-import-dialog').getByRole('button', { name: 'Cancel' }).click();
+  await choose(app, '&Captions', '&Export captions…');
+  await expect(win.getByTestId('caption-export-dialog')).toBeVisible();
+  await key(win, 'Escape');
+  await expect(win.getByTestId('caption-export-dialog')).toHaveCount(0);
+
+  // A drop on a locked track says why nothing happened.
+  await win.locator('[data-track-head="a1"]').getByTestId('track-lock').click();
+  await expect(row(win, 'a1')).toHaveAttribute('data-locked', 'true');
+  await dragOntoTimeline(win, media.locator('.pp-media-main'), 30, (await row(win, 'a1').boundingBox())!.y - (await win.getByTestId('timeline').boundingBox())!.y + 20);
+  await expect(win.getByTestId('message')).toContainText('is locked, so nothing can be added to it.');
+  await expect(sound).toHaveCount(1);
   expect(await blockedRequests(app)).toEqual([]);
   await closeApp(app);
 });

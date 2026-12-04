@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import notices from '../../../../THIRD-PARTY-NOTICES.md?raw';
 import type { GpuInfo } from '../../../shared/api';
+import { RELEASES_URL } from '../../../shared/links';
 import { Icon } from '../components/Icon';
 
 const api = window.pixelphant;
@@ -76,6 +77,16 @@ export function About({ version, trial }: { version: string; trial: boolean }) {
         {gpu?.vendor === 'AMD' && <p className="pp-muted">AMD graphics card found: decoding and encoding use it through Windows' own video support.</p>}
       </section>
       <p>PixelPhantΩ Studio is open-source software under the Apache License 2.0.</p>
+      <section className="pp-section" aria-labelledby="about-releases">
+        <h2 id="about-releases">New versions</h2>
+        <p>PixelPhantΩ Studio never checks for new versions itself. They're published on its releases page, with what's new and how to check the download.</p>
+        <button type="button" className="pp-button" onClick={() => void api.openReleasesPage()}>
+          Open the releases page in your browser
+        </button>
+        <p className="pp-muted pp-address" data-testid="releases-address">
+          {RELEASES_URL}
+        </p>
+      </section>
       <details className="pp-section pp-notices">
         <summary>Third-party notices</summary>
         <pre data-testid="notices">{notices}</pre>
