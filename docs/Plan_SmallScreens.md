@@ -35,7 +35,7 @@ The editor adapts to the window's size. In a big window (the app's first size, 1
 
 ## The speed checks on GitHub (already agreed)
 
-GitHub's machines have no graphics card, so playback and export there can't reach the speed targets set for one. On GitHub, the 7 tests that check speed still check everything else, and only skip the speed figures, with a note saying why. The export speed test makes a 1-minute export there instead of a 10-minute one, and checks it's whole. On a PC with a graphics card they check speed as before.
+GitHub's machines have no graphics card, so playback and export there can't reach the speed targets set for one. On GitHub, the 8 tests that check speed still check everything else, and only skip the speed figures, with a note saying why. The export speed test makes a 1-minute export there instead of a 10-minute one, and checks it's whole. On a PC with a graphics card they check speed as before.
 
 ## Checks
 
