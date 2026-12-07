@@ -35,6 +35,12 @@ export default defineConfig({
         'ort-runtime': path('node_modules/onnxruntime-web/dist'),
       },
     },
+    // Trial mode's development server prepares the speech library before the window opens. It's
+    // only imported by the speech worker, so the server otherwise finds it the first time captions
+    // are made from speech, and reloads the window to use it, losing what was on screen
+    // (docs/Plan_ReloadRecovery.md). ONNX Runtime's files are only ever loaded by address (`?url`),
+    // so they're left as they are: preparing them made the server reload the window too.
+    optimizeDeps: { include: ['@huggingface/transformers'], exclude: ['ort-runtime'] },
     worker: { format: 'es' },
     build: {
       outDir: path('out/renderer'),

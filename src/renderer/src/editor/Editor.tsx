@@ -71,6 +71,7 @@ export function Editor({
   captionExportRequests = 0,
   addCaptionRequests = 0,
   speechRequests = 0,
+  onSaveCopy,
   exportSoftware,
   cacheGeneration,
   update,
@@ -115,6 +116,8 @@ export function Editor({
   /** Bumped by Captions > Add a caption, and Make captions from speech (docs/Plan_PreviewCopyFixes.md). */
   addCaptionRequests?: number;
   speechRequests?: number;
+  /** Writes the project's recovery copy now, before something long (docs/Plan_ReloadRecovery.md). */
+  onSaveCopy?: () => void;
   /** Whole-app tests only: export on the processor. */
   exportSoftware: boolean;
   /** Bumped when the cache is cleared. */
@@ -306,6 +309,8 @@ export function Editor({
 
   const startSpeech = async (source: SpeechSource, language: string | null) => {
     setSpeechAsk(null);
+    // Making captions is long and uses a lot of memory: the work so far is kept first.
+    onSaveCopy?.();
     const abort = new AbortController();
     speechAbort.current = abort;
     setSpeechJob({ progress: { stage: 'mixing', done: 0, total: 0 }, abort });

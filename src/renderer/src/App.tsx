@@ -191,8 +191,10 @@ export function App() {
       a.changes = 0;
       return;
     }
-    // A big edit: many changes since the last copy, or media added or removed.
-    if (a.changes >= BIG_EDIT_CHANGES || (a.written && a.written.media.length !== project.data.media.length)) writeCopy();
+    // A big edit: many changes since the last copy, or media added or removed. The first copy is
+    // written as soon as the project has a file in it, without waiting for the timer
+    // (docs/Plan_ReloadRecovery.md).
+    if (a.changes >= BIG_EDIT_CHANGES || (a.written ? a.written.media.length !== project.data.media.length : !a.onDisk && project.data.media.length > 0)) writeCopy();
   }, [project, dropCopy, writeCopy]);
 
   const autosaveMs = info?.autosaveSeconds ? info.autosaveSeconds * 1000 : (settings?.autosaveMinutes ?? 1) * 60_000;
@@ -573,6 +575,7 @@ export function App() {
             captionExportRequests={captionExportRequests}
             addCaptionRequests={addCaptionRequests}
             speechRequests={speechRequests}
+            onSaveCopy={writeCopy}
             exportSoftware={info.exportSoftware}
             cacheGeneration={cacheGeneration}
             update={update}

@@ -15,6 +15,7 @@ What the three numbers mean:
 - **Small windows and screens:** in a window narrower than 1180 or shorter than 760 pixels, as on a 1366 × 768 laptop, the editor fits at every text size. The menu shows only its icons, the header stays on one line, and the panels keep room above the timeline. Bigger windows are as before.
 - A drop the timeline turns down, on a locked track or a caption track, now says why. A file still being checked says so in Project media.
 - Video falls back to the processor on a PC whose graphics card can't decode it, instead of showing a blank preview. With a graphics card, nothing changes.
+- **Recovering work is safer.** A new project's first recovery copy is written as soon as a file is added, and again just before captions are made from speech, instead of up to a minute later. If the window ever starts over while the app keeps running, its work is offered under **Recover**, and closing the app no longer deletes it.
 - **For contributors:** issue forms, a pull request checklist, `CONTRIBUTING.md`, `SECURITY.md` and a code of conduct, and checks on GitHub for every pull request.
 
 ## 3.3.0 (2026-11-30)

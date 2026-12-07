@@ -30,6 +30,7 @@ Tick these off as you go; the step numbers are below.
 - [ ] A practice release makes the three files (steps 3 and 4)
 - [ ] A download checks out with Get-FileHash (step 5)
 - [ ] A real release refuses until everything is ready (step 6)
+- [ ] Captions from speech while playing doesn't lose your work (step 7)
 
 ## Steps
 
@@ -59,5 +60,7 @@ Tick these off as you go; the step numbers are below.
    npm run release
    ```
    **It stops straight away with "No release made:" and says this is the "phase-4" branch, and releases are made from main.** Nothing is built.
+
+7. **The fix for the lost work** ([docs/Plan_ReloadRecovery.md](../Plan_ReloadRecovery.md)). Run `npm run trial`, make a new project, add `2026-11-21 15-55-05.mkv`, put it on the timeline, choose **Captions > Make captions from speech…**, start it, and press play. **The window doesn't start over, and the captions arrive.** Close the app and choose **Continue without saving**, and start `npm run trial` again: **nothing is offered**, because you chose not to keep the changes.
 
 When this stop is approved and the pull request is merged into main, `npm run release` on main makes the real files, and I publish them only when you say so.

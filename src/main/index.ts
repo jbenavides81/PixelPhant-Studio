@@ -198,6 +198,18 @@ function createWindow(): BrowserWindow {
     if (!ownScreens) event.preventDefault();
   });
   win.webContents.on('will-attach-webview', (event) => event.preventDefault());
+  // The window starting over while the app keeps running (trial mode's development server can
+  // reload it): the project that was open is gone from the screen, so its recovery copy is handed
+  // back, to be offered on Start (docs/Plan_ReloadRecovery.md).
+  let loaded = false;
+  win.webContents.on('did-start-navigation', (details) => {
+    if (!details.isMainFrame || details.isSameDocument) return;
+    if (loaded) {
+      unsaved = false;
+      recovery.releaseMine();
+    }
+    loaded = true;
+  });
   win.webContents.on('render-process-gone', () => {
     screensGone = true;
     // An export can't finish without the screens: its partial file goes.

@@ -257,9 +257,10 @@ The installer puts `pixelphant.cmd` next to the program, normally in `%LOCALAPPD
 
 ### Autosave and recovery
 
-- While a project has changes you haven't saved, a recovery copy is written about every minute (Settings, **Autosave and cache**), and straight away after a big edit such as adding media.
+- While a project has changes you haven't saved, a recovery copy is written about every minute (Settings, **Autosave and cache**), and straight away after a big edit such as adding media, and just before captions are made from speech.
 - The copy goes in the app's data folder, never over or next to your project. Saving removes it, and so does choosing not to keep the changes.
 - If the app crashes or is forced to close, the next launch offers to **Recover** your work, showing when the copy was saved.
+- If the window starts over while the app keeps running (trial mode's development server can do this), the Start screen offers the work under **Recover** straight away.
 - **Decide later** keeps the copies on the Start screen until you recover or discard them.
 - Closing the window, closing the project or opening another one with unsaved changes asks first.
 
