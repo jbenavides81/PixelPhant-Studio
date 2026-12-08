@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AppInfo, ExportSuggestion, GpuInfo, SaveCaptionsResult, SaveProjectRequest, SettingsChange } from '../shared/api';
 import { MAX_CAPTION_BYTES } from '../shared/captionFiles';
+import { RELEASES_URL } from '../shared/links';
 import { captionFileFor, exportFileName, withCaptionExtension, withExtension } from '../shared/exportPlan';
 import { writeSafely } from './fileWrite';
 import { applyChange } from '../shared/settings';
@@ -14,10 +15,13 @@ import { Cache } from './cache';
 import { ExportFiles } from './exportFiles';
 import { chooseCaptions, chooseMedia, chooseOne, closeMedia, closeMediaUnder, facts, fingerprint, listFolder, openCount, openMedia, places, readMedia } from './media';
 import { buildMenu } from './menu';
+import { runCli } from './cli';
+import { cliWords } from '../shared/cli';
 import { SPEECH_MODEL_FILES, speechModelFile, speechModelReady } from './models';
+import { isBackupOf, listBackups, oneDriveFolder } from './backups';
 import { APP_ORIGIN, blockNetwork, registerAppScheme, serveApp } from './network';
 import { isTestWindow, placeAndShow } from './placement';
-import { clearRecent, forgetRecent, openProjectDialog, openProjectPath, recentProjects, saveProject } from './projects';
+import { clearRecent, forgetRecent, openProjectDialog, openProjectPath, readProject, recentProjects, saveProject } from './projects';
 import { RecoveryStore } from './recovery';
 import { SettingsStore } from './settingsStore';
 
@@ -99,7 +103,7 @@ function suggestExport(projectPath: unknown, name: unknown, ext?: unknown): Expo
   return suggestion(target);
 }
 
-/** File > Export captions (stop 3e): Windows' Save dialog, then the file written safely (a temporary file, then renamed). */
+/** Captions > Export captions (stop 3e): Windows' Save dialog, then the file written safely (a temporary file, then renamed). */
 async function saveCaptions(win: BrowserWindow, projectPath: unknown, base: unknown, ext: unknown, text: unknown): Promise<SaveCaptionsResult> {
   if ((ext !== 'srt' && ext !== 'vtt') || typeof text !== 'string' || text.length > MAX_CAPTION_BYTES) return { ok: false, reason: 'failed', message: "The captions couldn't be exported." };
   const result = await dialog.showSaveDialog(win, {
@@ -194,6 +198,18 @@ function createWindow(): BrowserWindow {
     if (!ownScreens) event.preventDefault();
   });
   win.webContents.on('will-attach-webview', (event) => event.preventDefault());
+  // The window starting over while the app keeps running (trial mode's development server can
+  // reload it): the project that was open is gone from the screen, so its recovery copy is handed
+  // back, to be offered on Start (docs/Plan_ReloadRecovery.md).
+  let loaded = false;
+  win.webContents.on('did-start-navigation', (details) => {
+    if (!details.isMainFrame || details.isSameDocument) return;
+    if (loaded) {
+      unsaved = false;
+      recovery.releaseMine();
+    }
+    loaded = true;
+  });
   win.webContents.on('render-process-gone', () => {
     screensGone = true;
     // An export can't finish without the screens: its partial file goes.
@@ -242,6 +258,8 @@ function registerHandlers(): void {
   ipcMain.handle('recent:clear', () => clearRecent(store));
 
   ipcMain.handle('app:gpu', () => gpuInfo());
+  // The releases page, in the web browser (stop 4e). A fixed address: nothing from the screens is opened.
+  ipcMain.handle('app:open-releases', () => shell.openExternal(RELEASES_URL));
   ipcMain.handle('media:choose', () => chooseMedia(win()));
   ipcMain.handle('captions:choose', () => chooseCaptions(win()));
   ipcMain.handle('media:choose-replacement', (_e, missingName: unknown, startFolder: unknown) =>
@@ -268,6 +286,22 @@ function registerHandlers(): void {
     return suggestion(target);
   });
   ipcMain.handle('export:begin', (_e, target: unknown, mediaPaths: unknown, captions: unknown) => exportFiles.begin(target, mediaPaths, captions));
+  ipcMain.handle('backups:choose-folder', async (_e, folder: unknown) => {
+    let chosen = typeof folder === 'string' && folder === oneDriveFolder() ? folder : null;
+    if (!chosen) {
+      const r = await dialog.showOpenDialog(win(), { title: 'Choose a folder for backups', properties: ['openDirectory', 'createDirectory'], defaultPath: store.get().backupFolder || oneDriveFolder() || undefined });
+      if (r.canceled || r.filePaths.length === 0) return store.get();
+      chosen = r.filePaths[0];
+    }
+    return store.set({ ...store.get(), backupFolder: chosen, backupsOn: true });
+  });
+  ipcMain.handle('backups:onedrive', () => oneDriveFolder());
+  ipcMain.handle('backups:list', (_e, projectPath: unknown) => (typeof projectPath === 'string' && path.isAbsolute(projectPath) ? listBackups(store.get(), projectPath) : { ok: false, message: 'Save the project first: backups are kept for saved projects.' }));
+  ipcMain.handle('backups:open', async (_e, projectPath: unknown, backupPath: unknown) => {
+    if (typeof projectPath !== 'string' || typeof backupPath !== 'string' || !isBackupOf(store.get(), projectPath, backupPath)) return { ok: false, message: "That backup couldn't be opened." };
+    const r = await readProject(backupPath);
+    return r.ok ? { ok: true, project: r.project, base: backupPath } : { ok: false, message: r.reason === 'cancelled' ? "That backup couldn't be opened." : r.message };
+  });
   ipcMain.handle('speech:model-ready', () => speechModelReady());
   ipcMain.handle('speech:model-files', () => [...SPEECH_MODEL_FILES]);
   ipcMain.handle('speech:model-file', (_e, name: unknown) => speechModelFile(name));
@@ -335,9 +369,14 @@ async function gpuInfo(): Promise<GpuInfo> {
   };
 }
 
-// One window per data folder. Test runs each have their own folder.
-const onlyInstance = isTestWindow() || app.requestSingleInstanceLock();
-if (!onlyInstance) {
+// Started from the command line (pixelphant --render ...): render and exit, without the window.
+const words = cliWords(process.argv, process.defaultApp === true);
+
+// Otherwise one window per data folder. Test runs each have their own folder.
+const onlyInstance = words !== null || isTestWindow() || app.requestSingleInstanceLock();
+if (words !== null) {
+  runCli(words, rendererDir, devServer);
+} else if (!onlyInstance) {
   app.quit();
 } else {
   registerAppScheme();

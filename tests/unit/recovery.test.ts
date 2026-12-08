@@ -117,6 +117,17 @@ describe('recovery copies: the store in the data folder', () => {
     expect(new RecoveryStore(data).list().map((r) => r.id)).toEqual([ID]);
   });
 
+  it('the window starting over hands back the copies it wrote: offered, and kept on closing', () => {
+    const data = tempDir();
+    const run = new RecoveryStore(data);
+    run.write(ID, null, withClips());
+    expect(run.list()).toEqual([]);
+    run.releaseMine();
+    expect(run.list().map((r) => r.id)).toEqual([ID]);
+    run.discardMine();
+    expect(new RecoveryStore(data).list().map((r) => r.id)).toEqual([ID]);
+  });
+
   it('a recovered copy becomes this run\'s: a normal close removes it', () => {
     const data = tempDir();
     new RecoveryStore(data).write(ID, null, newProject());

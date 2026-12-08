@@ -89,7 +89,7 @@ async function videoThumb(path: string, duration: number | null): Promise<Uint8A
   try {
     const track = await opened.input.getPrimaryVideoTrack();
     if (!track) return null;
-    const sink = new VideoSampleSink(track, { hardwareAcceleration: 'prefer-hardware' });
+    const sink = new VideoSampleSink(track, { hardwareAcceleration: 'no-preference' });
     const first = await track.getFirstTimestamp();
     const at = first + Math.min(3, (duration ?? 0) * 0.1);
     const sample = (await sink.getSample(at)) ?? (await sink.getSample(first));

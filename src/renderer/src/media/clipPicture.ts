@@ -31,7 +31,7 @@ export class ClipPicture {
       await this.close(false);
       const input = await openInput(m.path);
       const track = await input.input.getPrimaryVideoTrack();
-      this.opened = { key: m.path, input, sink: track ? new VideoSampleSink(track, { hardwareAcceleration: 'prefer-hardware' }) : null, first: await input.input.getFirstTimestamp() };
+      this.opened = { key: m.path, input, sink: track ? new VideoSampleSink(track, { hardwareAcceleration: 'no-preference' }) : null, first: await input.input.getFirstTimestamp() };
     }
     const o = this.opened!;
     if (!o.sink) return null;

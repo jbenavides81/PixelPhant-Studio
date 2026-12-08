@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BACKUPS_KEEP_CHOICES, DEFAULT_BACKUPS_KEEP } from './backups';
 import { DEFAULT_THEME, PRESETS, type TextSize, type ThemeId } from './themes';
 
 // settings.json, checked with zod when it's read (Phase 0 plan, section 7). Anything missing or
@@ -33,6 +34,12 @@ export interface Settings {
   previewCopies: boolean;
   /** How sharp the timeline's preview is drawn: smaller is smoother on slower PCs. Never the export. */
   previewQuality: PreviewQuality;
+  /** Keep a copy of each project in `backupFolder` each time it's saved with changes (stop 4a). Off at first. */
+  backupsOn: boolean;
+  /** The folder the backups go in (a "PixelPhant Studio backups" folder is made inside it). Empty: none chosen. */
+  backupFolder: string;
+  /** How many copies of each project are kept. */
+  backupsKeep: (typeof BACKUPS_KEEP_CHOICES)[number];
 }
 
 export type PreviewQuality = 'full' | 'half' | 'quarter';
@@ -58,6 +65,9 @@ export const DEFAULT_SETTINGS: Settings = {
   envelopeHintSeen: false,
   previewCopies: true,
   previewQuality: 'full',
+  backupsOn: false,
+  backupFolder: '',
+  backupsKeep: DEFAULT_BACKUPS_KEEP,
 };
 
 const THEME_IDS = [...PRESETS.map((p) => p.id), 'system'] as unknown as [ThemeId, ...ThemeId[]];
@@ -78,6 +88,9 @@ const FIELDS = {
   envelopeHintSeen: z.boolean(),
   previewCopies: z.boolean(),
   previewQuality: z.enum(['full', 'half', 'quarter']),
+  backupsOn: z.boolean(),
+  backupFolder: z.string().max(4096),
+  backupsKeep: z.union(BACKUPS_KEEP_CHOICES.map((n) => z.literal(n)) as [z.ZodLiteral<5>, ...z.ZodLiteral<number>[]]),
 } as const;
 
 type Field = keyof typeof FIELDS;
@@ -96,6 +109,8 @@ export function validateSettings(raw: unknown): { settings: Settings; problems: 
     else problems.push(key);
   }
   settings.recentProjects = dedupePaths(settings.recentProjects).slice(0, MAX_RECENT);
+  // Backups need a folder.
+  if (!settings.backupFolder) settings.backupsOn = false;
   if (!settings.rememberRecent) {
     settings.recentProjects = [];
     settings.explorerFolder = '';
@@ -124,7 +139,7 @@ export function removeRecent(list: readonly string[], path: string): string[] {
 }
 
 export type SettingsChange = Partial<
-  Pick<Settings, 'theme' | 'textSize' | 'rememberRecent' | 'autosaveMinutes' | 'cacheLimitGb' | 'previewVolume' | 'previewMuted' | 'timelineHeight' | 'envelopeHintSeen' | 'previewCopies' | 'previewQuality'>
+  Pick<Settings, 'theme' | 'textSize' | 'rememberRecent' | 'autosaveMinutes' | 'cacheLimitGb' | 'previewVolume' | 'previewMuted' | 'timelineHeight' | 'envelopeHintSeen' | 'previewCopies' | 'previewQuality' | 'backupsOn' | 'backupsKeep'>
 >;
 
 /** How loud the preview is, as a gain. The slider follows a square curve, so it feels even to the ear. */
@@ -136,7 +151,7 @@ export function previewGain(volume: number, muted: boolean): number {
 
 /** Applies a change from the Settings screen or the preview's volume. Turning recent projects off also clears the list, and the Explorer tab's last folder. */
 export function applyChange(current: Settings, change: SettingsChange): Settings {
-  const allowed = ['theme', 'textSize', 'rememberRecent', 'autosaveMinutes', 'cacheLimitGb', 'previewVolume', 'previewMuted', 'timelineHeight', 'envelopeHintSeen', 'previewCopies', 'previewQuality'] as const;
+  const allowed = ['theme', 'textSize', 'rememberRecent', 'autosaveMinutes', 'cacheLimitGb', 'previewVolume', 'previewMuted', 'timelineHeight', 'envelopeHintSeen', 'previewCopies', 'previewQuality', 'backupsOn', 'backupsKeep'] as const;
   const picked = Object.fromEntries(allowed.filter((k) => change[k] !== undefined).map((k) => [k, change[k]]));
   return validateSettings({ ...current, ...picked }).settings;
 }

@@ -1,6 +1,7 @@
 // The bridge between the screens and the rest of the app (src/preload/index.ts). The screens
 // can ask for these things and nothing else.
 import type { ExplorerListing, ExplorerPlace, FileFacts, OpenMediaResult } from './media';
+import type { ExportFormat, ExportPresetId } from './exportPlan';
 import type { Project } from './project';
 import type { Settings, SettingsChange } from './settings';
 
@@ -28,7 +29,7 @@ export interface ExportSuggestion {
 export type ExportBeginResult = { ok: true; job: number } | { ok: false; reason: 'cancelled' } | { ok: false; reason: 'failed'; message: string };
 /** `captions`: the caption file written next to the video (stop 3e), or why it couldn't be. */
 export type ExportFinishResult = { ok: true; path: string; bytes: number; captions?: { ok: true; path: string } | { ok: false; message: string } } | { ok: false; message: string };
-/** File > Export captions (stop 3e). */
+/** Captions > Export captions (stop 3e). */
 export type SaveCaptionsResult = { ok: true; path: string } | { ok: false; reason: 'cancelled' } | { ok: false; reason: 'failed'; message: string };
 
 /** What Electron reports about the graphics card (About, and the AMD checks). */
@@ -57,12 +58,49 @@ export type OpenProjectResult =
   | { ok: false; reason: 'cancelled' }
   | { ok: false; reason: 'not-found' | 'unreadable' | 'too-large' | 'not-project'; path: string; message: string; detail: string[] };
 
-export type SaveProjectResult = { ok: true; path: string; project: Project } | { ok: false; reason: 'cancelled' } | { ok: false; reason: 'failed'; message: string };
+/** What the hidden window renders, from the command line (stop 4b): the project (its media found), where the video goes, and the choices. */
+export interface CliJob {
+  project: Project;
+  projectPath: string;
+  target: string;
+  preset: ExportPresetId;
+  format: ExportFormat;
+  /** Caption track ids: burned in, and written as an .srt next to the video. */
+  burnCaptions: string | null;
+  captionFile: string | null;
+  /** Whole-app tests only: the processor, not the graphics card. */
+  software: boolean;
+}
+
+/** What the hidden window tells the command line as it renders. */
+export type CliReport =
+  | { type: 'start'; line: string }
+  | { type: 'progress'; frame: number; total: number; left: string | null }
+  | { type: 'done'; ok: true; path: string; bytes: number; captions?: { ok: true; path: string } | { ok: false; message: string } }
+  | { type: 'done'; ok: false; code: number; message: string };
+
+/** A backup made after saving (stop 4a): its path, or null when nothing had changed since the last one; or why it couldn't be made. */
+export type BackupResult = { ok: true; made: string | null } | { ok: false; message: string };
+
+/** `backup`: what happened to the backup, when backups are on. */
+export type SaveProjectResult = { ok: true; path: string; project: Project; backup?: BackupResult } | { ok: false; reason: 'cancelled' } | { ok: false; reason: 'failed'; message: string };
+
+/** One backup of a project: where it is, when it was saved (ISO time), and how many clips it has (null if it couldn't be read). */
+export interface BackupItem {
+  path: string;
+  savedAt: string;
+  clips: number | null;
+}
+export type BackupList = { ok: true; folder: string; items: BackupItem[] } | { ok: false; message: string };
+/** A backup opened as a copy: `project` with its media paths as they were; `base` is where it was read from, for finding moved media. */
+export type OpenBackupResult = { ok: true; project: Project; base: string } | { ok: false; message: string };
 
 export interface SaveProjectRequest {
   project: Project;
   /** Where it was opened from or last saved. Null: ask where to save. */
   path: string | null;
+  /** Where Save as starts, when `path` is null (a backup opened as a copy, stop 4a). */
+  suggest?: string;
   /** Always ask where to save (Save as). */
   saveAs: boolean;
 }
@@ -84,6 +122,9 @@ export type MenuCommand =
   | 'import-captions'
   | 'export'
   | 'export-captions'
+  | 'add-caption'
+  | 'captions-from-speech'
+  | 'open-backup'
   | 'show-settings'
   | 'show-about'
   | 'undo'
@@ -93,6 +134,8 @@ export type MenuCommand =
 export interface PixelPhantApi {
   appInfo(): Promise<AppInfo>;
   gpuInfo(): Promise<GpuInfo>;
+  /** Opens the releases page in the web browser (stop 4e). Only that one address: the screens can't open any other. */
+  openReleasesPage(): Promise<void>;
   getSettings(): Promise<Settings>;
   changeSettings(change: SettingsChange): Promise<Settings>;
   openProjectDialog(): Promise<OpenProjectResult>;
@@ -120,7 +163,7 @@ export interface PixelPhantApi {
   // ---- media files (read only) ----
   /** File > Import: the media files chosen, or none. */
   chooseMedia(): Promise<string[]>;
-  /** File > Import captions (stop 3d): the `.srt` or `.vtt` file chosen, or null. */
+  /** Captions > Import captions (stop 3d): the `.srt` or `.vtt` file chosen, or null. */
   chooseCaptions(): Promise<string | null>;
   /** Find file: one replacement for a missing file. */
   chooseReplacement(missingName: string, startFolder: string): Promise<string | null>;
@@ -155,10 +198,22 @@ export interface PixelPhantApi {
   /** Shows a finished export in File Explorer. */
   showExport(path: string): Promise<void>;
   /**
-   * File > Export captions (stop 3e): Windows' Save dialog, starting at `<base>.srt` (or .vtt) in the
+   * Captions > Export captions (stop 3e): Windows' Save dialog, starting at `<base>.srt` (or .vtt) in the
    * export folder, then the caption file's text written there safely.
    */
   saveCaptions(projectPath: string | null, base: string, ext: 'srt' | 'vtt', text: string): Promise<SaveCaptionsResult>;
+  /** Chooses the backup folder (stop 4a) with Windows' folder picker, or uses `folder` (OneDrive's, when suggested); the settings after. */
+  chooseBackupFolder(folder?: string): Promise<Settings>;
+  /** OneDrive's folder, when Windows says there is one. */
+  oneDriveFolder(): Promise<string | null>;
+  /** The open project's backups, newest first. */
+  listBackups(projectPath: string): Promise<BackupList>;
+  /** Reads one of the project's backups, to open as a copy. */
+  openBackup(projectPath: string, backupPath: string): Promise<OpenBackupResult>;
+  /** The render job, in the command line's hidden window (stop 4b); null in the app's own window. */
+  cliJob(): Promise<CliJob | null>;
+  /** Tells the command line how the render is going. */
+  cliReport(report: CliReport): void;
   /** Whether the speech-to-text model (stop 3f) is with the app. */
   speechModelReady(): Promise<boolean>;
   /** The names of the speech model's files. */

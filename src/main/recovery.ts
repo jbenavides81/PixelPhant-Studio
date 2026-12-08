@@ -52,6 +52,15 @@ export class RecoveryStore {
     for (const id of [...this.mine]) this.discard(id);
   }
 
+  /**
+   * The window started over (it reloaded) while the app kept running: this run's copies are no
+   * longer on screen, so they're offered on Start like any other, and closing leaves them alone
+   * (docs/Plan_ReloadRecovery.md).
+   */
+  releaseMine(): void {
+    this.mine.clear();
+  }
+
   /** Copies left from before this launch. A damaged one is listed last, with a message. */
   list(): RecoveryItem[] {
     let names: string[];

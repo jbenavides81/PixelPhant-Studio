@@ -533,11 +533,93 @@ From the plan, section 4:
 
 ## Phase 4: the ecosystem
 
-Its own plan first. Expected contents:
-- a shared BC6 app kit used by this app and ScribeForge;
-- project backups to a synced folder;
-- the contribution guide;
-- signed releases, following ScribeForge's process.
+Planned in [docs/Plan_Phase4.md](Plan_Phase4.md), approved with "go" on 2026-11-30, on the branch `phase-4`.
+
+| Stop | What | Version |
+|---|---|---|
+| 4a | Backups to a synced folder | 3.1.0 |
+| 4b | Rendering from the command line | 3.2.0 |
+| 4c | The BC6 app kit | 3.3.0 |
+| 4d | Contributing, and checks on GitHub | no new version |
+| 4e | Releases | 3.4.0 |
+
+Stops 4d and 4e wait until the repo is on GitHub (plan, question 9). Each stop's checks are added here as it starts.
+
+### Stop 4a: backups
+
+From the plan, section 3:
+- **Settings, Backups:** a folder you choose (OneDrive's suggested), off at first; a copy of the project file each time it's saved with changes; the newest 20 kept (5 to 100).
+- **File > Open a backup…** opens one as a copy, never replacing the project file.
+- Only the project file is copied, never media.
+
+**Required checks:**
+- A save makes one copy, and a second save with nothing changed makes none.
+- The copy opens with exactly the same project.
+- 20 kept: the 21st save removes the oldest copy, and nothing else in the folder.
+- A missing or unusable folder: the project still saves at once, and the message says why the backup failed.
+- No half-written copy is ever left under a real name.
+- Media files and LUTs are only read: checksums unchanged.
+
+### Stop 4b: rendering from the command line
+
+From the plan, section 4:
+- `pixelphant --render "My film.pphant" --out "My film.mp4"` renders a project without showing the window, with the same export code as File > Export.
+- Choices as the Export dialog: `--preset`, `--kind`, `--captions`, `--caption-file`, `--replace`; `--help` lists them.
+- Plain progress and messages, and exit codes for scripts; the same rules as the window (no network, files only read, `.partial` until finished).
+
+**Required checks:**
+- A command-line render and a window export of the same project give the same frames and sound.
+- A missing project, a damaged one, missing media, and a file already there each give a plain message and a non-zero exit code, and leave no `.partial` file.
+- Zero network requests, on the development build and the packaged app.
+
+### Stop 4c: the BC6 app kit
+
+From the plan, section 5:
+- A new repo, `bc6-app-kit`, next to this one, with the parts both apps share and their own tests: the network block, window placement, safe file writing, the settings store, the style guard and contrast check, BC6's theme presets, and trial mode.
+- This app carries an exact copy in `src/kit/`, with `kit.json` naming the kit's version and each file's checksum; `npm run kit:update` copies a newer version in.
+- Unchanged in what the app does. ScribeForge isn't touched: it takes up the kit in its own plan.
+
+**Required checks:**
+- Every existing test passes, on the development build and the packaged app.
+- The kit's own tests pass in its repo.
+- A copy changed by hand in `src/kit/` makes a test fail, naming the file.
+
+### Stop 4d: contributing
+
+From the plan, section 6:
+- Issue forms (Report a problem, Suggest an idea), blank issues off, and security problems sent to GitHub's private reporting.
+- A pull request checklist, `CONTRIBUTING.md`, `SECURITY.md` and a short code of conduct.
+- GitHub checks on Windows for every pull request and push to main: install from the lock file, the speech model, typecheck, unit tests, and the whole-app tests on the development build (zero-network check included). The packaged-app tests run on request, before a release.
+- Settings only the owner can change on GitHub are listed in the stop's report.
+- Found by the first run on GitHub: the app decoded video only on the graphics card, so on a PC without one (as GitHub's machines are) previews and thumbnails stayed blank. Video now falls back to the processor; the two tests that check the graphics card is used check the processor is used instead there.
+- Found by the second run ([docs/Plan_SmallScreens.md](Plan_SmallScreens.md), approved with "go" on 2026-11-30): in a small window (GitHub's screen is 1024 × 768) the editor didn't fit, and its lists shrank to nothing under notes and tabs. Small windows now get an icons-only menu, a one-line header, a wider side panel, a timeline that leaves about 300 pixels above it, and a panel that scrolls when it must. In the app's first window size, or bigger, nothing changes. On GitHub, the 8 tests that check playback and export speed check everything except the speed figures, with a note saying so, because its machines have no graphics card.
+- Found by the owner's testing ([docs/Plan_PreviewCopyFixes.md](Plan_PreviewCopyFixes.md), approved with "go" on 2026-12-03): a preview copy kept being made after its file was removed, and couldn't be stopped. Removing a file now stops its copy, and a **Stop** button stops one. A drop the timeline turns down (a locked track, a caption track) now says why, and a file still being checked says so. A new **Captions** menu has every way to add captions. The owner once saw a drop do nothing while a copy was made; a test drops a file 10 times during a copy, on a new 40-second 4K test file, and it hasn't happened again.
+
+**Required checks:**
+- On GitHub, after the owner pushes: the checks run and pass on a pull request.
+- The issue forms and the pull request checklist show on GitHub.
+- Every command in `CONTRIBUTING.md` exists, and every link in it leads somewhere (a test).
+- Every whole-app test passes in a 1024 × 728 window as well as the usual one, and a test checks the small layout at every text size.
+- Stop, and removing a file, stop its preview copy and leave nothing in the cache; the Captions menu's items each work (tests).
+
+### Stop 4e: releases (3.4.0)
+
+From the plan, section 7:
+- `CHANGELOG.md`, with a section for every version back to 0.1.0, from each stop's commit message, in plain words.
+- `npm run release`: refuses uncommitted changes, a branch other than main, a version already released, a missing changelog section, out-of-date notices or a speech model that isn't the measured one; runs every test; builds the installer and the app a second time; writes the checksum file and the notes. It never publishes. `npm run release -- --practice` tries the build steps without the checks. How it's done: [docs/Releasing.md](Releasing.md).
+- About gains **New versions**, with a button that opens the releases page in the web browser. The app still never checks for a new version itself.
+- The README says where releases are, why Windows warns about the unsigned installer, and how to check a download with `Get-FileHash`.
+- Publishing (a `v3.4.0` tag and a GitHub release) only when the owner says so, after pull request #1 is merged into main.
+
+**Required checks:**
+- The release script refuses each of the cases above (tests).
+- The checksums in the checksum file match the files.
+- Two builds give the same `app.asar` and `PixelPhant Studio.exe`.
+- Only the release files: the installer, the checksum file and the notes, with no update files.
+- The notes and the checksum file contain no personal names or paths.
+- About's button opens only the releases page, in the web browser, and the app makes no network requests (tests).
+
+**Not in Phase 4:** backing up footage, live syncing between PCs, the app going online in any way, signing the installer, changing ScribeForge, and the ideas for later below (plan, section 10).
 
 ---
 

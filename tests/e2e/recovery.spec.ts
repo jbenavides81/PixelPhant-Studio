@@ -52,7 +52,8 @@ test('killed mid-edit: the next launch recovers the edit, and the saved project 
   await menu(app, 'save-project');
   await expect(win.getByTestId('save-state')).toHaveText('All changes saved');
   const savedBytes = readFileSync(file);
-  expect(copies(userData)).toEqual([]);
+  // The copy written when the file was added goes once it's saved.
+  await expect.poll(() => copies(userData)).toEqual([]);
 
   // An edit that isn't saved: autosave writes a copy, never the project file.
   await dropOnVideoTrack(win, 'a-1080p30.mp4');
@@ -190,4 +191,37 @@ test('autosave keeps a copy only while there are unsaved changes, and discarding
   expect(copies(userData)).toEqual([]);
   // The saved project still has its saved settings.
   expect(JSON.parse(readFileSync(file, 'utf8')).settings.frameRate).toEqual({ num: 30, den: 1 });
+});
+
+// docs/Plan_ReloadRecovery.md: trial mode's development server reloaded the window while the app
+// kept running, and the only copy of the work was hidden, then deleted when the app closed.
+test('the window starting over: its work is offered back, and survives closing the app', async ({}, info) => {
+  test.setTimeout(120_000);
+  // The usual autosave timer (a minute): the first copy mustn't wait for it.
+  const { app, win, userData } = await launch(info.project.name);
+  await newProject(win);
+  await importClip(app, win, 'a-1080p30.mp4');
+  await expect.poll(() => copies(userData).length, { timeout: 10_000 }).toBe(1);
+
+  // The window starts over; the app keeps running.
+  await win.reload();
+  await win.waitForSelector('.pp-nav');
+  const dialog = win.getByTestId('recover-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId('recovery-list').locator('li')).toHaveCount(1);
+
+  // Deciding later, then closing the app normally, keeps the copy for next time.
+  await dialog.getByRole('button', { name: /later/i }).click();
+  await closeApp(app);
+  expect(copies(userData).length).toBe(1);
+
+  const next = await launch(info.project.name, userData);
+  const item = next.win.getByTestId('recover-dialog').getByTestId('recovery-list').locator('li');
+  await expect(item).toHaveCount(1);
+  await item.getByRole('button', { name: 'Recover', exact: true }).click();
+  await expect(next.win.getByTestId('project-screen')).toBeVisible();
+  // The copy written when the file was added: the file is back in Project media.
+  await expect(next.win.getByTestId('media-list').locator('[data-name="a-1080p30.mp4"]')).toHaveCount(1);
+  expect(await blockedRequests(next.app)).toEqual([]);
+  await closeApp(next.app);
 });

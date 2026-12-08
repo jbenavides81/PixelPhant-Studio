@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { LEVELS, luma, TARGETS, targetAt, vectorAt } from '../../src/shared/scopes';
-import { blockedRequests, closeApp, FIXTURES, hashes, importFiles, launch, newProject } from './helpers';
+import { blockedRequests, closeApp, expectSpeed, FIXTURES, hashes, importFiles, launch, newProject } from './helpers';
 
 // Stop 3c: scopes (docs/Plan_Phase3.md, section 2.3): the waveform, vectorscope and histogram of
 // the timeline's frame, read from the scope canvases in the app: a grey ramp and colour bars give
@@ -243,9 +243,12 @@ test('scopes: playing 4K with the Scopes tab open drops no more frames than with
     expect(b.updates).toBeGreaterThan(80);
   }
   console.log(`4K30 in all: without scopes ${off.shown} shown, ${off.dropped} dropped; with scopes ${on.shown} shown, ${on.dropped} dropped`);
-  expect(on.shown).toBeGreaterThan(600);
-  expect(on.dropped).toBeLessThanOrEqual(off.dropped + 2);
-  expect(on.dropped / (on.shown + on.dropped)).toBeLessThan(0.01);
+  expect(on.shown).toBeGreaterThan(0);
+  expectSpeed('4K30 with the scopes open', () => {
+    expect(on.shown).toBeGreaterThan(600);
+    expect(on.dropped).toBeLessThanOrEqual(off.dropped + 2);
+    expect(on.dropped / (on.shown + on.dropped)).toBeLessThan(0.01);
+  });
   expect(await blockedRequests(app)).toEqual([]);
   await closeApp(app);
 });

@@ -6,6 +6,8 @@ import { blockedRequests, closeApp, FIXTURES, hashes, importFiles, launch, newPr
 // the timeline taller.
 
 const fx = (name: string) => path.join(FIXTURES, name);
+/** The inside of the app's first window (1280 × 860). */
+const FIRST_WINDOW = { width: 1266, height: 797 };
 const key = (win: Page, k: string) => win.keyboard.press(k);
 
 async function importAll(app: Parameters<typeof importFiles>[0], win: Page, names: string[]) {
@@ -35,6 +37,8 @@ async function mouseDrag(win: Page, from: { x: number; y: number }, to: { x: num
 }
 
 async function centre(l: Locator) {
+  // Scrolled into view first, as you would in a small window.
+  await l.scrollIntoViewIfNeeded();
   const b = (await l.boundingBox())!;
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 }
@@ -121,6 +125,8 @@ test('the bar above the timeline: drag or keys make it taller, tracks grow, it i
   const first = await launch(info.project.name);
   const before = hashes(FIXTURES);
   let { app, win } = first;
+  // In the app's first window size, whatever the screen: a small window keeps more room above the timeline (smallWindow.spec.ts).
+  await win.setViewportSize(FIRST_WINDOW);
   await newProject(win);
   await importAll(app, win, ['a-1080p30.mp4', 'g-tone.wav']);
 
@@ -199,6 +205,7 @@ test('the bar above the timeline: drag or keys make it taller, tracks grow, it i
   await expect.poll(() => height(area)).toBeCloseTo(h0 + 40, -0.5);
   await closeApp(app);
   ({ app, win } = await launch(info.project.name, first.userData));
+  await win.setViewportSize(FIRST_WINDOW);
   await newProject(win);
   await expect.poll(() => height(win.getByTestId('timeline-area'))).toBeCloseTo(h0 + 40, -0.5);
 
@@ -214,6 +221,7 @@ test('the bar above the timeline: drag or keys make it taller, tracks grow, it i
 
 test('on a tall window the timeline starts with room for two video and two sound tracks; on the first window size, as before', async ({}, info) => {
   const { app, win } = await launch(info.project.name);
+  await win.setViewportSize(FIRST_WINDOW);
   await newProject(win);
   const scroll = win.locator('.pp-tl-scroll');
   const inside = () => scroll.evaluate((el) => el.clientHeight);

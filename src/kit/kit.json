@@ -1,0 +1,17 @@
+{
+  "name": "bc6-app-kit",
+  "version": "1.0.0",
+  "files": {
+    "fileWrite.ts": "f14a8d7753f42ad5ea58469fe089a316908e943c518a08223f8dc22468b5a04e",
+    "kitCheck.ts": "59da91234fbee21cdfda52c6c30ff9f70e16b8c8d81b691659b10645c3309f48",
+    "network.ts": "7ac3f126c8b86739b97cdb416809a977564d1ae16d781b4bf9a2b37fed33ebcf",
+    "networkRules.ts": "2a1cb275ce6af87aeb5b7644eee07763cd2f61b35eca923c80c3988215045680",
+    "placement.ts": "04f46d8c06c2146891c64bda2e3f9cc97aa66be8a2329296ced79eb18d124d44",
+    "placementRules.ts": "1dc2ec0002035ef39d122fdbb9056b0d1f0b06b36b3017cb918b47d99e1bb145",
+    "settingsStore.ts": "738eed6e01c72bf6c1251b0373fdbd53d50711521094542b00c53dee446da65f",
+    "styleGuard.ts": "b92d02655971efebfddf81b4fe3604c2fc118b2177f08d61603e2118785f5d6f",
+    "themes.ts": "b50befe99272155b48de521d4499db567ecaa6aecfaa4e913bfbfb898113089c",
+    "trial.mjs": "ccc535ab0828c24357bbc19a31866aaf15f4a5d1e5d5c17d9a81cbd75b9f9745",
+    "update.mjs": "79103e52d267cf60473bf7956d8e0691879d471b42ce66ef45c62acf63fef69a"
+  }
+}

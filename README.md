@@ -6,7 +6,7 @@ An open-source, offline video editor for Windows. A BC6 app.
 - **Your footage is never changed.** A project only points at your video, sound and picture files, and every export is a new file.
 - **Plain words.** Menus and messages say what they mean.
 
-**Version 3.0.0:** a layered video editor with colour and captions. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, adjust each clip's colour or give it a LUT and judge it on scopes, import or type captions, or make them from speech on your PC, and export an MP4 or a WebM, with the captions burned in or as a file beside it. 4K footage gets small preview copies, so it edits smoothly. What comes next is in [docs/Roadmap.md](docs/Roadmap.md).
+**Version 3.4.0:** a layered video editor with colour and captions, keeping backups of your projects and rendering from the command line, now published on GitHub with checksums for every download. Bring in your footage, cut it on a timeline of up to 10 video and 10 sound tracks, place and crop pictures anywhere in the frame, draw volume, pan and opacity envelopes, crossfade between clips with five transitions, add titles, change a clip's speed with the sound's pitch kept, adjust each clip's colour or give it a LUT and judge it on scopes, import or type captions, or make them from speech on your PC, and export an MP4 or a WebM, with the captions burned in or as a file beside it. 4K footage gets small preview copies, so it edits smoothly. What changed in each version is in [CHANGELOG.md](CHANGELOG.md), and what comes next in [docs/Roadmap.md](docs/Roadmap.md).
 
 ## What it does
 
@@ -144,9 +144,9 @@ The **Scopes** tab, next to Mixer, shows the timeline's picture at the playhead 
 
 ### Captions
 
-Caption tracks sit below the sound tracks: up to 4, one for each language.
+Caption tracks sit below the sound tracks: up to 4, one for each language. Every way to add them is in the **Captions** menu: **Add a caption**, **Import captions…**, **Make captions from speech…** and **Export captions…**.
 
-- **Import captions** (File > Import captions, Ctrl+Shift+I, or drag the file onto the timeline) reads **SRT** (`.srt`) and **WebVTT** (`.vtt`) files onto a new caption track, named after the file. You choose whether they start at the start of the timeline (their times as in the file) or at the playhead. Times are rounded to the nearest frame. The file is only ever read.
+- **Import captions** (Captions > Import captions, Ctrl+Shift+I, or drag the file onto the timeline) reads **SRT** (`.srt`) and **WebVTT** (`.vtt`) files onto a new caption track, named after the file. You choose whether they start at the start of the timeline (their times as in the file) or at the playhead. Times are rounded to the nearest frame. The file is only ever read.
 - **Awkward files** are read too: UTF-8 and UTF-16 text, older files in Windows' Western European encoding (with a note saying so), missing blank lines, captions that overlap (each is cut short where the next starts), and emoji and Ω. Bold and slanted text (`<b>`, `<i>`) is kept; colours, fonts and positions are left out, with a note. A damaged file gets a plain message naming the line that's wrong.
 - **Type captions yourself:** **Ctrl+Shift+K** adds an empty caption at the playhead (two seconds long, or up to the next caption; nothing else moves), and its text box opens in the Clip tab. **Enter** ends it, **Tab** goes on to the next one (or adds one at the playhead), **Shift+Enter** starts a second line, and **Escape** goes back to the timeline. **F2** types into the selected caption.
 - **A caption is a clip:** move it, trim it, split it and delete it like any other, with the mouse or the keys. Captions on a track never overlap.
@@ -157,12 +157,12 @@ Caption tracks sit below the sound tracks: up to 4, one for each language.
   - **burned into the picture:** drawn exactly as in the preview, so they show everywhere and can't be turned off;
   - **as a separate file** (ticked at first): an `.srt` file next to the video, with the same name (`My film.mp4` and `My film.srt`). Video players that find it show it when captions are turned on, and websites such as YouTube take it.
   - Both can be chosen at once. The `.srt` file is written as `.srt.partial` until the video is finished, and a caption file that's already there is replaced only after asking.
-- **File > Export captions** (Ctrl+Shift+E) writes one caption track as an **SRT** or **WebVTT** file, without making a video. The name starts as the project's, with the track's language (`My film.en.srt`).
+- **Captions > Export captions** (Ctrl+Shift+E) writes one caption track as an **SRT** or **WebVTT** file, without making a video. The name starts as the project's, with the track's language (`My film.en.srt`).
 - **Exported caption files** have their times from the start of the timeline, to the thousandth of a second, so reading one back puts each caption on the same frame. Bold and slanted text is kept. SRT files are UTF-8 with Windows line ends, which Windows programs and most players read; WebVTT files follow the W3C WebVTT rules.
 
 ### Captions from speech
 
-- **Make captions from speech** listens to the speech and writes captions onto a new caption track, **From speech**. It's in every track's menu (right-click a track's name, or press the Menu key on it), and in a sound clip's menu as **Make captions from this clip's speech**.
+- **Make captions from speech** listens to the speech and writes captions onto a new caption track, **From speech**. It's in the **Captions** menu (from the sound clip selected, if one is, or else from all the sound), in every track's menu (right-click a track's name, or press the Menu key on it), and in a sound clip's menu as **Make captions from this clip's speech**.
 - **It listens to the timeline's mix** (what you hear: muted tracks aren't heard), **or to one sound clip on its own**, chosen when it starts. The captions go where the speech is on the timeline.
 - **The language** is found by itself, from the first speech it hears, or you choose it from the list. The new caption track is set to that language.
 - **Words are grouped into captions** of up to two lines of 42 letters and at most 7 seconds, ending at pauses and at the end of sentences. Each caption starts where the speech starts and ends where it stops, measured from the sound itself. A caption shorter than a second is made a second long where there's room.
@@ -197,6 +197,7 @@ Caption tracks sit below the sound tracks: up to 4, one for each language.
 - Footage bigger than 1080p, such as 4K, gets a **preview copy** by itself: a smaller copy (at most 1920 × 1080) with a keyframe every 10 frames, so scrubbing is quick. Project media shows it being made, then **Preview copy ready**.
 - **Only the preview uses copies.** The export always uses your own files.
 - Any video can have one: **Make preview copy** in Project media. Making them by themselves can be turned off in Settings.
+- **Stop** next to a copy being made (or waiting its turn) stops it and deletes the part made so far; the next one in line starts. A stopped copy isn't started again by itself until the project is opened again: **Make preview copy** starts it. Removing a file from the project stops its copy too.
 - Copies are kept in the cache, and count towards its size limit. **Clear cache** deletes them; they're made again when needed. A project never depends on them, and your footage is only ever read.
 
 ### Export
@@ -217,11 +218,49 @@ Caption tracks sit below the sound tracks: up to 4, one for each language.
 - A file that's already there is replaced only after asking, and a file the project uses is never replaced.
 - On the build PC, 10 minutes of 1080p30 exports as MP4 in about 2 minutes, and 4K at about 1.5 times real time. 30 seconds of 1080p30 takes about 6 seconds as VP9 and about 9 seconds as AV1.
 
+### Backups
+
+- **Settings, Backups:** choose a folder, and each time you save a project with changes, a copy is kept there: `<folder>\PixelPhant Studio backups\<project name>\<project name> 2026-11-30 14.05.32.pphant`. Choose a folder that OneDrive or Google Drive syncs (**Use OneDrive** appears when Windows has one), and the copies are in your cloud account too. A USB drive works as well.
+- **Off at first.** Saving with nothing changed adds no copy. The newest 20 copies of each project are kept (5 to 100); older ones are removed, and nothing else in the folder is ever touched.
+- **Only the project file is copied,** never your videos, sounds, pictures or LUT files: they're far bigger, and already wherever you keep them.
+- **If the folder isn't there** (a drive unplugged, OneDrive signed out), the project still saves at once, and a message says why the backup couldn't be made.
+- **File > Open a backup…** lists the open project's backups, newest first, with how many clips each has. The one you choose opens as a copy, so your project file isn't changed; saving it asks where, starting with a name beside the project.
+- **On another PC,** open a backup like any project. Its media paths are worked out from where the backup is, so media in the same synced folder is found by itself; anything else shows as offline, with **Find file**.
+- **What a synced folder shows:** a project file holds your media files' names and folders, your titles' and captions' text, and your edits. They aren't encrypted: they're in your own cloud account, as readable as on this PC.
+
+### Command line
+
+The installer puts `pixelphant.cmd` next to the program, normally in `%LOCALAPPDATA%\Programs\PixelPhant Studio`. It renders a project to a video file without opening the window, with the same export as File > Export, so the file is the same.
+
+```bash
+"%LOCALAPPDATA%\Programs\PixelPhant Studio\pixelphant.cmd" --render "My film.pphant" --out "My film.mp4"
+```
+
+| Choice | What it does |
+|---|---|
+| `--render FILE` | The project to render |
+| `--out FILE` | Where the video goes. Without it, next to the project, named after it (`My film.mp4`) |
+| `--preset NAME` | `project` (the project's own size and frame rate; the usual), `1080p30`, `1080p60`, `4k30`, or `4k30-hevc` (MP4 only, where the PC can make HEVC) |
+| `--kind NAME` | `mp4` (H.264 and AAC; the usual), `webm-vp9` or `webm-av1` (with Opus sound) |
+| `--captions TRACK` | Burns that caption track into the picture (its name, as on the timeline) |
+| `--caption-file TRACK` | Writes that caption track as an `.srt` file next to the video |
+| `--replace` | Replaces the video (and its `.srt`) if they're already there. Without it, nothing is ever replaced |
+| `--help`, `--version` | The help, and the version |
+
+- **A line of progress** every couple of seconds, then what was made.
+- **Exit codes,** for scripts: 0 made; 1 the words couldn't be followed; 2 a problem with a file (the project, its media, or where the video goes); 3 the video couldn't be made.
+- **The same rules as the window:** no network requests, the project and its media only ever read, and the video written as `<name>.partial` until it's finished. Ctrl+C stops it. _Needs verification:_ that a `.partial` file is never left behind then (if one is, it can simply be deleted).
+- **It can run while the app is open,** and never touches the app's settings, cache or recent projects.
+- **Media that's moved** is found by its path relative to the project, as the app does; anything still missing is named, and nothing is rendered.
+- The installer doesn't change your PATH. To type just `pixelphant` from any folder, add the install folder to your PATH yourself: Windows **Settings > System > About > Advanced system settings > Environment Variables**, then edit **Path** under your user's variables.
+- From the source code, after `npm run build`: `npx electron . --cli --render "My film.pphant"`.
+
 ### Autosave and recovery
 
-- While a project has changes you haven't saved, a recovery copy is written about every minute (Settings, **Autosave and cache**), and straight away after a big edit such as adding media.
+- While a project has changes you haven't saved, a recovery copy is written about every minute (Settings, **Autosave and cache**), and straight away after a big edit such as adding media, and just before captions are made from speech.
 - The copy goes in the app's data folder, never over or next to your project. Saving removes it, and so does choosing not to keep the changes.
 - If the app crashes or is forced to close, the next launch offers to **Recover** your work, showing when the copy was saved.
+- If the window starts over while the app keeps running (trial mode's development server can do this), the Start screen offers the work under **Recover** straight away.
 - **Decide later** keeps the copies on the Start screen until you recover or discard them.
 - Closing the window, closing the project or opening another one with unsaved changes asks first.
 
@@ -229,6 +268,7 @@ Caption tracks sit below the sound tracks: up to 4, one for each language.
 
 - **Themes:** BC6's seven themes (Graphite, Void, Signal, Eclipse, Neon District, Mask and Emergence), Megalopolis, High Contrast, and Match system. Each passes a contrast test.
 - **Three text sizes.**
+- **Small windows and screens** (such as a 1366 × 768 laptop or a 1024 × 768 projector): the menu on the left shows only its icons, with each name when you point at it; the editor's header fits on one line; and the panel with the tabs gets wider. The timeline is shortened when it needs to be, so the panels above it keep about 300 pixels, and the height you chose comes back in a bigger window. If a panel is still too short, it scrolls. In a bigger window (from the app's first size, 1280 × 860) nothing changes.
 - Everything you can do by dragging, you can also do with the keyboard. **Help > Keyboard shortcuts** (F1) lists every shortcut.
 - **About** shows the version, the licence, the third-party notices, and whether this PC decodes and encodes video on its graphics card.
 
@@ -240,10 +280,20 @@ Other graphics cards, and PCs without one, work too.
 
 ## Installing
 
-1. Run `PixelPhant-Studio-Setup-3.0.0.exe`. To make it yourself, see [Building the installer](#building-the-installer).
+1. Download `PixelPhant-Studio-Setup-3.4.0.exe` from **Releases**, on the right of this project's page on GitHub, and run it. To make it yourself, see [Building the installer](#building-the-installer).
 2. The installer isn't signed yet, so Windows may say "Windows protected your PC". If you trust where the file came from, choose **More info**, then **Run anyway**.
 3. Keep **Only for me**: it needs no administrator permission, and installs into `%LOCALAPPDATA%\Programs\PixelPhant Studio`. You can choose another folder.
 4. Start **PixelPhantΩ Studio** from the Start menu or the desktop.
+
+**Checking your download:** each release has a checksum file, `PixelPhant-Studio-<version>-SHA256SUMS.txt`, and its notes give the installer's checksum. In PowerShell, in the folder you downloaded it to:
+
+```powershell
+Get-FileHash ".\PixelPhant-Studio-Setup-3.4.0.exe"
+```
+
+The Hash it shows should match the one in the release's notes. The checksum file also lists the program, `app.asar` and the speech model as installed. The program and `app.asar` come out the same every time a version is built, so anyone can rebuild them from the source and compare.
+
+**New versions:** PixelPhantΩ Studio never checks for them itself. They're on the releases page, which **About** opens in your web browser.
 
 You need Windows 10 or 11, 64-bit. A graphics card makes 4K editing and exporting much faster, but isn't required. Making captions from speech uses about 1.2 GB of memory while it runs. The installer is about 155 MB, most of it Electron and the speech-to-text model.
 
@@ -258,12 +308,13 @@ Open Windows **Settings > Apps > Installed apps**, find **PixelPhantΩ Studio**,
 
 | What | Where |
 |---|---|
-| The app | `%LOCALAPPDATA%\Programs\PixelPhant Studio` (or the folder you chose) |
+| The app | `%LOCALAPPDATA%\Programs\PixelPhant Studio` (or the folder you chose), with `pixelphant.cmd` for the command line |
 | The speech-to-text model | Inside the app's folder, in `resources\models`; uninstalling removes it |
 | Settings | `%APPDATA%\PixelPhant Studio\settings.json` |
 | Recovery copies | `%APPDATA%\PixelPhant Studio\Recovery` |
 | Thumbnails, waveforms and preview copies | `%APPDATA%\PixelPhant Studio\Cache` (5 GB by default; **Clear cache** in Settings) |
 | Trial mode's data | `%APPDATA%\PixelPhant Studio Trial` |
+| Backups, when turned on | The folder you choose, in `PixelPhant Studio backups` (uninstalling leaves them) |
 | Projects and exports | Wherever you save them |
 
 A project never depends on the cache: clearing it only means thumbnails, waveforms and preview copies are made again.
@@ -281,7 +332,7 @@ A project never depends on the cache: clearing it only means thumbnails, wavefor
 
 PixelPhantΩ Studio is an Electron app (React and TypeScript).
 
-- **Video** is decoded and encoded by WebCodecs, which is built into Electron and uses your graphics card where it can. [Mediabunny](https://github.com/Vanilagy/mediabunny) reads and writes the video files.
+- **Video** is decoded and encoded by WebCodecs, which is built into Electron and uses your graphics card where it can, and the processor where it can't. [Mediabunny](https://github.com/Vanilagy/mediabunny) reads and writes the video files.
 - **No FFmpeg.** There's no separate FFmpeg program; the reasons and the measurements are in [docs/Phase0_Plan.md](docs/Phase0_Plan.md).
 - **Projects** are readable JSON, format version 11 (older projects still open; a project saved by a newer version says so plainly in an older one). Times on the timeline are counted in whole frames, so they can't drift. Each media file's path is also saved relative to the project, so moving a project folder together with its footage still works.
 - **Edits** are plain functions in `src/shared/timeline.ts`, tracks in `src/shared/tracks.ts`, levels, pan and fades in `src/shared/mix.ts`, envelopes in `src/shared/envelopes.ts`, crossfades and transitions in `src/shared/transitions.ts`, titles in `src/shared/titles.ts` (drawn by `src/renderer/src/media/titles.ts`), speed in `src/shared/speed.ts` (the sound is stretched by `src/shared/stretch.ts`, keeping its pitch), and colour in `src/shared/colour.ts` (worked out on the graphics card by `src/renderer/src/media/colour.ts`), with `.cube` LUTs read by `src/shared/lut.ts`, the scopes worked out by `src/shared/scopes.ts` (in a worker, so they never hold up playback), and captions in `src/shared/captions.ts`, with SRT and WebVTT files read and written by `src/shared/captionFiles.ts` and drawn by `src/renderer/src/media/captions.ts`, and captions from speech grouped by `src/shared/speech.ts`. Each is tested on its own, along with its undo.
@@ -291,6 +342,11 @@ PixelPhantΩ Studio is an Electron app (React and TypeScript).
 - **Preview copies** are made by Mediabunny too, from your file into the cache (`src/renderer/src/media/copies.ts`). Making them waits while the preview plays, so it never makes playback stutter.
 - **Speech to text** runs [Transformers.js](https://github.com/huggingface/transformers.js) and ONNX Runtime Web on the processor, in a worker (`src/renderer/src/media/speechWorker.ts`), with OpenAI's Whisper base model. The model's files are read from the app's own folder through the bridge; nothing is ever downloaded by the app.
 - **Media files are only ever read.** The app's main process opens them read-only and hands the window only the pieces it asks for, so a 20 GB file is never loaded whole.
+- **The BC6 app kit** in `src/kit/` holds the parts BC6's apps share: the network block, window placement, safe file writing, the settings store, the style rules, BC6's themes and the contrast check, and trial mode. It's an exact copy of the `bc6-app-kit` repo, checked by a test against its `kit.json`: a file changed by hand there makes the test fail. To change the kit, change it in `bc6-app-kit` and copy the new version in, with that repo next to this one:
+
+  ```bash
+  npm run kit:update
+  ```
 
 ## Running it from source
 
@@ -342,12 +398,18 @@ npm run dist
 
 This gets the speech model first if it isn't in `models/` yet, then makes `release/PixelPhant-Studio-Setup-<version>.exe`. The file name has no spaces and no Ω, so it uploads cleanly to GitHub.
 
+A release (the installer, the checksum file and the notes, after every test) is made with `npm run release`, and published only when the owner chooses: see [docs/Releasing.md](docs/Releasing.md). `npm run release -- --practice` tries the build steps without the checks.
+
 ## How it's built
 
 The BC6 way: a plan first, then small stops, each tested and reviewed before it's committed.
 
 - Start with [docs/PixelPhant_Claude_Code_Prompt.md](docs/PixelPhant_Claude_Code_Prompt.md), [docs/PixelPhant_Video_Master_Outline.md](docs/PixelPhant_Video_Master_Outline.md) and [docs/Roadmap.md](docs/Roadmap.md).
 - Manual test scripts are in [docs/manual-tests](docs/manual-tests). [v3-full.md](docs/manual-tests/v3-full.md) covers all of version 3.0 on the installed app, [v2-full.md](docs/manual-tests/v2-full.md) version 2.0, and [v1-full.md](docs/manual-tests/v1-full.md) version 1.0.
+
+## Contributing
+
+Problem reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how to build and test the app, and the rules every change keeps. Please never attach personal footage to an issue. Security problems are reported privately: see [SECURITY.md](SECURITY.md). Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Licence
 

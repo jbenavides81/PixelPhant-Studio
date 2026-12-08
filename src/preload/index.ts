@@ -1,11 +1,12 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { MenuCommand, PixelPhantApi, SaveProjectRequest, SettingsChange } from '../shared/api';
+import type { CliReport, MenuCommand, PixelPhantApi, SaveProjectRequest, SettingsChange } from '../shared/api';
 import type { Project } from '../shared/project';
 
 // The only things the screens can ask the rest of the app to do.
 const api: PixelPhantApi = {
   appInfo: () => ipcRenderer.invoke('app:info'),
   gpuInfo: () => ipcRenderer.invoke('app:gpu'),
+  openReleasesPage: () => ipcRenderer.invoke('app:open-releases'),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   changeSettings: (change: SettingsChange) => ipcRenderer.invoke('settings:change', change),
   openProjectDialog: () => ipcRenderer.invoke('project:open-dialog'),
@@ -49,6 +50,12 @@ const api: PixelPhantApi = {
   showExport: (path: string) => ipcRenderer.invoke('export:show', path),
   saveCaptions: (projectPath: string | null, base: string, ext: 'srt' | 'vtt', text: string) => ipcRenderer.invoke('captions:save', projectPath, base, ext, text),
   speechModelReady: () => ipcRenderer.invoke('speech:model-ready'),
+  cliJob: () => (new URLSearchParams(location.search).has('render') ? ipcRenderer.invoke('cli:job') : Promise.resolve(null)),
+  cliReport: (report: CliReport) => ipcRenderer.send('cli:report', report),
+  chooseBackupFolder: (folder?: string) => ipcRenderer.invoke('backups:choose-folder', folder),
+  oneDriveFolder: () => ipcRenderer.invoke('backups:onedrive'),
+  listBackups: (projectPath: string) => ipcRenderer.invoke('backups:list', projectPath),
+  openBackup: (projectPath: string, backupPath: string) => ipcRenderer.invoke('backups:open', projectPath, backupPath),
   speechModelFiles: () => ipcRenderer.invoke('speech:model-files'),
   speechModelFile: (name: string) => ipcRenderer.invoke('speech:model-file', name),
   cacheGet: (key: string) => ipcRenderer.invoke('cache:get', key),

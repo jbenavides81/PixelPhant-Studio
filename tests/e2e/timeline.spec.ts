@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { answerDialogs, blockedRequests, closeApp, FIXTURES, hashes, importFiles, launch, menu, newProject, openFiles, tempDir } from './helpers';
+import { answerDialogs, blockedRequests, closeApp, expectSpeed, FIXTURES, hashes, importFiles, launch, menu, newProject, openFiles, tempDir } from './helpers';
 
 // Stop 1c: the timeline. Every drag is done with the mouse here, and again by keyboard.
 
@@ -237,9 +237,10 @@ test('playing the timeline goes from clip to clip with no gap, with the sound in
   const order = [...new Set(seen.map((s) => s.media).filter(Boolean))];
   expect(order).toEqual(['m1', 'm2', 'm3']);
   await expect(screen).toHaveAttribute('data-frame', '479');
-  expect(await settled(win)).toBe(3089);
+  // The last picture, d's last frame: on the processor, 4K takes a moment to draw after playing stops.
+  await expect.poll(() => settled(win), { timeout: 15_000 }).toBe(3089);
   // Smooth: under 1 in 100 dropped across two cuts, one of them into 4K.
-  expect(dropped / (shown + dropped)).toBeLessThan(0.01);
+  expectSpeed('timeline playback: under 1 in 100 frames dropped', () => expect(dropped / (shown + dropped)).toBeLessThan(0.01));
   await closeApp(app);
 });
 

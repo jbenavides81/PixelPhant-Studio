@@ -37,6 +37,8 @@ const VIDEOS = [
   { name: 'e-vfr.mp4', container: 'mp4', w: 1280, h: 720, num: 30, den: 1, frames: 90, first: 4000, audio: 880, vfr: [1 / 30, 1 / 20, 1 / 60, 1 / 30, 1 / 24] },
   // Speed changes (stop 2f): silence with a 1 kHz beep, 50 ms long, at the start of every second (every 30th frame).
   { name: 'n-beeps.mp4', container: 'mp4', w: 1920, h: 1080, num: 30, den: 1, frames: 300, first: 6000, audio: 1000, beeps: true },
+  // Preview copies (docs/Plan_PreviewCopyFixes.md): 4K long enough that its copy takes a while, to stop it and drop it meanwhile.
+  { name: 'x-4k30-long.mp4', container: 'mp4', w: 3840, h: 2160, num: 30, den: 1, frames: 1200, first: 7000, audio: 300 },
   { name: 'f-1080p30-vp9.webm', container: 'webm', w: 1920, h: 1080, num: 30, den: 1, frames: 60, first: 5000, audio: 220 },
 ];
 
